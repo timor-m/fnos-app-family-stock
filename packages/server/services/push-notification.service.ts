@@ -1,3 +1,5 @@
+import {maintenanceOperation} from "./data-maintenance";
+import {getMedicineSummary,medicineAvailableStock} from "./medicine-summary.service";
 import { createError } from "h3";
 import { getDatabase } from "../database/client";
 import { writeLog } from "../utils/logger";
@@ -192,8 +194,9 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
   const familyFilterSql = scopedFamilyIds.length
     ? `AND p.family_id IN (${scopedFamilyIds.map(() => "?").join(", ")})`
     : "";
-  const expiringRows = db.prepare(`
+  const expiringRows = (db.prepare(`
     SELECT
+      b.id AS batchId, c.system_key AS categoryKey,
       f.name AS familyName,
       l.name AS locationName,
       sp.name AS storagePlaceName,
@@ -205,17 +208,26 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     FROM inventory_batches b
     JOIN products p ON p.id = b.product_id
     JOIN families f ON f.id = p.family_id
+    JOIN category_templates c ON c.id=p.category_id
     JOIN locations l ON l.id = b.location_id
     LEFT JOIN storage_places sp ON sp.id = b.storage_place_id
     WHERE p.deleted_at IS NULL
       AND b.status = 'active'
       AND b.current_quantity > 0
-      AND b.expiration_date IS NOT NULL
+      AND (b.expiration_date IS NOT NULL OR c.system_key='medicine')
       ${familyFilterSql}
-      AND CAST(julianday(date(b.expiration_date)) - julianday(date('now', 'localtime')) AS INTEGER) <= ?
+      AND (c.system_key='medicine' OR CAST(julianday(date(b.expiration_date)) - julianday(date('now', 'localtime')) AS INTEGER) <= ?)
     ORDER BY daysRemaining ASC, b.expiration_date ASC
-    LIMIT 30
-  `).all(...scopedFamilyIds, days) as DigestExpiringRow[];
+  `).all(...scopedFamilyIds, days) as Array<DigestExpiringRow & {batchId:string;categoryKey:string}>).flatMap(row=>{
+    const {batchId,categoryKey,...result}=row;
+    if(categoryKey!=='medicine')return [result];
+    const summary=getMedicineSummary(batchId,row.expirationDate);
+    const expiry=summary.configured?summary.earliestExpiry:row.expirationDate;
+    if(!expiry)return [];
+    const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+    const remaining=Math.round((Date.parse(expiry)-Date.parse(today))/86400000);
+    return remaining<=days?[{...result,expirationDate:expiry,daysRemaining:remaining}]:[];
+  }).sort((a,b)=>a.daysRemaining-b.daysRemaining).slice(0,30);
 
   const expired = expiringRows.filter((row) => Number(row.daysRemaining) < 0);
   const expiring = expiringRows.filter((row) => Number(row.daysRemaining) >= 0);
@@ -223,6 +235,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
   const lowStock = includeLowStock
     ? (db.prepare(`
         SELECT
+          p.id AS productId,p.category_id AS categoryId,
           f.name AS familyName,
           p.name AS name,
           COALESCE(SUM(CASE WHEN b.status = 'active' THEN b.current_quantity ELSE 0 END), 0) AS quantity,
@@ -235,10 +248,11 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
           AND p.low_stock_threshold IS NOT NULL
           ${familyFilterSql}
         GROUP BY p.id
-        HAVING quantity <= threshold
         ORDER BY quantity ASC, p.name
-        LIMIT 20
-      `).all(...scopedFamilyIds) as DigestLowStockRow[])
+      `).all(...scopedFamilyIds) as Array<DigestLowStockRow & {productId:string;categoryId:string}>).map(row=>{
+      const {productId,categoryId,...result}=row;
+      return {...result,quantity:categoryId==='category-medicine'?medicineAvailableStock(productId):row.quantity};
+    }).filter(row=>row.quantity<=row.threshold).sort((a,b)=>a.quantity-b.quantity).slice(0,20)
     : [];
 
   const totalCount = expired.length + expiring.length + lowStock.length;
@@ -429,7 +443,7 @@ class PushNotificationRunner {
   }
 
   private async tick() {
-    if (this.working || this.stopped) return this.schedule();
+    if (this.working || this.stopped || maintenanceOperation()) return this.schedule();
     this.working = true;
     try {
       const stored = parseStoredSettings();
@@ -449,6 +463,8 @@ class PushNotificationRunner {
       this.schedule();
     }
   }
+
+  isWorking(){return this.working;}
 
   stop() {
     this.stopped = true;

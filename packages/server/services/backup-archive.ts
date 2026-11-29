@@ -1,0 +1,157 @@
+import {createHash,randomBytes} from 'node:crypto';
+import {createReadStream,createWriteStream,existsSync,readFileSync,mkdirSync,writeFileSync,chmodSync,lstatSync,readdirSync,statSync,statfsSync} from 'node:fs';
+import {dirname,join,relative,resolve} from 'node:path';
+import {Readable,Transform} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {DatabaseSync} from 'node:sqlite';
+import {create,entries} from 'tar';
+import metadata from '../../../package.json' with {type:'json'};
+import {schemaVersion} from '../database/schema';
+import {migrateDatabase} from '../database/client';
+import {createDecipheriv} from 'node:crypto';
+
+export const backupLimits={compressed:2*1024**3,expanded:10*1024**3,files:50000,manifest:8*1024**2};
+export type BackupManifest={format:'family-stock-backup';formatVersion:1;appName:string;appVersion:string;schemaVersion:number;createdAt:string;sourceId:string;files:Array<{path:string;size:number;sha256:string}>;counts:Record<string,number>};
+const fail=(message:string):never=>{throw new Error(message);};
+export function safeArchivePath(value:string){
+  if(typeof value!=='string'||!value||value.length>300||value.includes('\\')||value.startsWith('/')||value.split('/').some(part=>!part||part==='.'||part==='..'||!/^[A-Za-z0-9._-]+$/.test(part)))return false;
+  return value==='manifest.json'||value==='db/family-stock.sqlite'||/^(images|secrets)\/.+/.test(value);
+}
+export async function fileHash(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
+export function backupOrigin(root:string){
+  const path=join(root,'secrets','backup-origin.key');mkdirSync(dirname(path),{recursive:true,mode:0o700});
+  if(!existsSync(path))writeFileSync(path,randomBytes(32),{flag:'wx',mode:0o600});
+  const key=readFileSync(path);if(key.length!==32)fail('备份安装标识损坏，请保留数据并检查密钥目录');
+  return createHash('sha256').update(key).digest('hex');
+}
+export function regularFiles(root:string,prefix:string):string[]{
+  const directory=join(root,prefix);if(!existsSync(directory))return [];
+  const result:string[]=[];
+  for(const name of readdirSync(directory)){
+    const file=join(directory,name);const stat=lstatSync(file);
+    if(stat.isSymbolicLink())fail('备份目录包含符号链接，请先检查数据目录');
+    const path=`${prefix}/${name}`;
+    if(stat.isDirectory())result.push(...regularFiles(root,path));
+    else if(stat.isFile()){if(!safeArchivePath(path))fail('备份目录包含不支持的文件名');result.push(path);}
+    else fail('备份目录包含不支持的特殊文件');
+    if(result.length>backupLimits.files)fail('备份文件数量超过上限');
+  }
+  return result;
+}
+export function ensureDiskSpace(root:string,bytes:number){const stat=statfsSync(root);if(stat.bavail*stat.bsize<bytes+16*1024**2)fail('可用磁盘空间不足，请清理后重试');}
+function validateEncryptedSettings(db:DatabaseSync,root:string){
+  const rows=db.prepare('SELECT value_json FROM app_settings').all() as Array<{value_json:string}>;
+  let key:Buffer|undefined;
+  function check(value:unknown,field=""):void{
+    if(typeof value==='string'&&value!==''&&/Encrypted$/i.test(field)){
+      const [version,iv,tag,cipher,...extra]=value.split(':');
+      if(version!=='v1'||extra.length||!iv||!tag||!cipher)fail('备份中的加密配置格式无效');
+      key??=readFileSync(join(root,'secrets','ai-settings.key'));
+      if(key.length!==32)fail('备份加密密钥无效');
+      const decipher=createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'base64url'));decipher.setAuthTag(Buffer.from(tag,'base64url'));
+      decipher.update(Buffer.from(cipher,'base64url'));decipher.final();
+    }else if(value&&typeof value==='object')for(const [key,child] of Object.entries(value))check(child,key);
+  }
+  for(const row of rows)check(JSON.parse(row.value_json));
+}
+function validateDatabaseSchema(db:DatabaseSync){
+  const trusted=new DatabaseSync(':memory:');
+  try{
+    migrateDatabase(trusted);
+    const expected=new Map((trusted.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as Array<{type:string;name:string;sql:string}>).map(row=>[row.name,row]));
+    const normalize=(sql:string)=>(sql||'').replace(/IF NOT EXISTS/gi,'').replace(/\s+/g,' ').trim().toLowerCase();
+    for(const row of db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as Array<{type:string;name:string;sql:string}>){
+      const known=expected.get(row.name);
+      if(!known||known.type!==row.type||row.type==='view'||/CREATE\s+VIRTUAL/i.test(row.sql))fail('备份包含不支持的数据库结构，请核对应用版本');
+      if(['trigger','index'].includes(row.type)&&normalize(row.sql)!==normalize(known.sql))fail('备份数据库触发器或索引不符合应用定义');
+      if(row.type==='table'){
+        const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"';
+        const columns=new Map((trusted.prepare(`PRAGMA table_info(${quote(row.name)})`).all() as Array<{name:string;type:string;pk:number}>).map(column=>[column.name,column]));
+        for(const column of db.prepare(`PRAGMA table_info(${quote(row.name)})`).all() as Array<{name:string;type:string;pk:number}>){
+          const wanted=columns.get(column.name);if(!wanted||wanted.type.toLowerCase()!==column.type.toLowerCase()||wanted.pk!==column.pk)fail('备份数据库字段不兼容，请核对应用版本');
+        }
+      }
+    }
+  }finally{trusted.close();}
+}
+export function inspectBackupDatabase(root:string,expectedVersion?:number){
+  const db=new DatabaseSync(join(root,'db','family-stock.sqlite'),{readOnly:true});
+  try{
+    db.exec('PRAGMA trusted_schema=OFF');
+    validateDatabaseSchema(db);
+    if((db.prepare('PRAGMA integrity_check').get() as {integrity_check:string}).integrity_check!=='ok')fail('数据库完整性校验未通过');
+    if(db.prepare('PRAGMA foreign_key_check').all().length)fail('数据库关联校验未通过');
+    const version=(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as {version:number}).version;
+    if(!Number.isInteger(version)||version<5||version>schemaVersion||expectedVersion!==undefined&&version!==expectedVersion)fail('备份数据库版本不兼容，请使用支持此备份的应用版本');
+    const counts:Record<string,number>={};
+    for(const table of ['users','families','products','inventory_batches','inventory_transactions','media_assets'])counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    const media=db.prepare('SELECT storage_path AS original,thumbnail_path AS thumb,sha256,mime_type AS mimeType FROM media_assets').all() as Array<{original:string;thumb:string|null;sha256:string;mimeType:string}>;
+    for(const row of media){
+      if(!['image/jpeg','image/png','image/webp'].includes(row.mimeType))fail('备份包含不支持的图片类型');
+      for(const path of [row.original,row.thumb]){
+        if(path==null)continue;
+        if(!/\.(jpg|jpeg|png|webp)$/i.test(path)||!safeArchivePath(`images/${path}`)||!existsSync(join(root,'images',path)))fail('备份图片引用缺失或路径无效');
+      }
+    }
+    validateEncryptedSettings(db,root);
+    return {version,counts,media};
+  }finally{db.close();}
+}
+export async function makeArchive(stage:string,file:string,sourceId:string){
+  const paths=['db/family-stock.sqlite',...regularFiles(stage,'images'),...regularFiles(stage,'secrets')].sort();
+  const total=paths.reduce((sum,path)=>sum+statSync(join(stage,path)).size,0);
+  if(paths.length>backupLimits.files||total>backupLimits.expanded)fail('数据超过本版备份容量上限（展开 10 GB / 50000 文件）');
+  ensureDiskSpace(dirname(file),total);
+  const inspected=inspectBackupDatabase(stage);
+  const files=[];
+  for(const path of paths)files.push({path,size:statSync(join(stage,path)).size,sha256:await fileHash(join(stage,path))});
+  const manifest:BackupManifest={format:'family-stock-backup',formatVersion:1,appName:metadata.name,appVersion:metadata.version,schemaVersion:inspected.version,createdAt:new Date().toISOString(),sourceId,files,counts:inspected.counts};
+  writeFileSync(join(stage,'manifest.json'),JSON.stringify(manifest),{mode:0o600});
+  await create({cwd:stage,file,gzip:true,portable:true,noMtime:true,strict:true},['manifest.json',...paths]);
+  chmodSync(file,0o600);
+  if(statSync(file).size>backupLimits.compressed)fail('压缩备份超过 2 GB，本版暂不支持导入');
+  return manifest;
+}
+export async function validateArchive(file:string,destination:string){
+  if(statSync(file).size>backupLimits.compressed)fail('备份包超过 2 GB 上限');
+  mkdirSync(destination,{recursive:true,mode:0o700});
+  const seen=new Map<string,{size:number;sha256:string}>();let total=0;let entryCount=0;
+  const source=Readable.toWeb(createReadStream(file));
+  for await(const entry of entries(source,{strict:true,maxMetaEntrySize:65536,maxDecompressionRatio:1000})){
+    if(++entryCount>backupLimits.files+1000)fail('备份文件数量超过上限');
+    const name=entry.path.replace(/\/$/,'');
+    if(entry.type==='Directory'){
+      if(!['db','images','secrets'].includes(name)&&!safeArchivePath(name))fail('备份包包含不允许的目录');
+      continue;
+    }
+    if(entry.type!=='File'||!safeArchivePath(entry.path)||seen.has(entry.path))fail('备份包包含重复文件、链接或不安全路径');
+    if(!Number.isSafeInteger(entry.size)||entry.size<0||entry.size>backupLimits.compressed||(entry.path==='manifest.json'&&entry.size>backupLimits.manifest))fail('备份文件大小无效');
+    total+=entry.size;if(total>backupLimits.expanded)fail('备份展开容量超过 10 GB 上限');
+    ensureDiskSpace(destination,entry.size);
+    const path=resolve(destination,entry.path);if(!path.startsWith(resolve(destination)+'/'))fail('备份路径越界');
+    mkdirSync(dirname(path),{recursive:true,mode:0o700});
+    let length=0;const hash=createHash('sha256');
+    await pipeline(Readable.fromWeb(entry.body),new Transform({transform(chunk,_,callback){length+=chunk.length;if(length>entry.size)return callback(new Error('备份文件数据长度异常'));hash.update(chunk);callback(null,chunk);}}),createWriteStream(path,{flags:'wx',mode:0o600}));
+    if(length!==entry.size)fail('备份文件被截断');
+    seen.set(entry.path,{size:length,sha256:hash.digest('hex')});
+  }
+  if(!seen.has('manifest.json'))fail('缺少备份清单');
+  const manifest=JSON.parse(readFileSync(join(destination,'manifest.json'),'utf8')) as BackupManifest;
+  if(manifest.format!=='family-stock-backup'||manifest.formatVersion!==1||manifest.appName!==metadata.name||!Array.isArray(manifest.files)||!/^[a-f0-9]{64}$/.test(manifest.sourceId))fail('不是受支持的家藏备份包');
+  if(typeof manifest.appVersion!=='string'||manifest.appVersion.length>100||typeof manifest.createdAt!=='string'||manifest.createdAt.length>40||!Number.isFinite(Date.parse(manifest.createdAt)))fail('备份版本或时间信息无效');
+  if(manifest.files.length!==seen.size-1||manifest.files.length>backupLimits.files)fail('备份清单与实际文件不一致');
+  const claimed=new Set<string>();
+  for(const record of manifest.files){
+    if(!safeArchivePath(record.path)||record.path==='manifest.json'||claimed.has(record.path))fail('备份清单包含不安全或重复路径');claimed.add(record.path);
+    const actual=seen.get(record.path);if(!actual||actual.size!==record.size||actual.sha256!==record.sha256)fail('备份校验失败：文件缺失、损坏或被修改');
+  }
+  if(!claimed.has('db/family-stock.sqlite')||!claimed.has('secrets/backup-origin.key'))fail('备份缺少数据库或安装标识');
+  const originKey=readFileSync(join(destination,'secrets','backup-origin.key'));if(originKey.length!==32)fail('备份安装标识损坏');
+  const sourceId=createHash('sha256').update(originKey).digest('hex');
+  if(sourceId!==manifest.sourceId)fail('备份安装标识不一致');
+  const inspected=inspectBackupDatabase(destination,manifest.schemaVersion);
+  for(const row of inspected.media){if(await fileHash(join(destination,'images',row.original))!==row.sha256)fail('物品原图与数据库校验值不一致');}
+  if(JSON.stringify(inspected.counts)!==JSON.stringify(manifest.counts))fail('备份数据数量与清单不一致');
+  for(const name of ['images','secrets'])mkdirSync(join(destination,name),{recursive:true,mode:0o700});
+  return manifest;
+}

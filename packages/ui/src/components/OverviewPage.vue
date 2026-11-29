@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {computed} from 'vue';
+import {inventoryExpiry,pendingActionCount,draftNeedsAction} from '../utils/inventory-presentation';
 import { AlertTriangle, Boxes, CheckCircle2, Clock3, PackageOpen, PackagePlus } from "@lucide/vue";
 import InventoryTable from "./InventoryTable.vue";
 import {
@@ -7,16 +9,20 @@ import {
   formatDate,
   formatQuantity
 } from "../utils/format";
-import type { Dashboard, InventoryItem, LowStockItem } from "../types/api";
+import type { Dashboard, IntakeDraft, InventoryItem, LowStockItem } from "../types/api";
 
-defineProps<{
+const props=defineProps<{
   dashboard: Dashboard;
+  intakeDrafts?:IntakeDraft[];
   recentItems: InventoryItem[];
   filtered: boolean;
   quickActionBusyId?: string;
 }>();
 
+const actionCount=computed(()=>pendingActionCount(props.dashboard,props.intakeDrafts||[]));
+const processingCount=computed(()=>(props.intakeDrafts||[]).filter(item=>!['completed','cancelled'].includes(item.status)&&!draftNeedsAction(item)).length);
 const emit = defineEmits<{
+  (event: "show-pending"):void;
   (event: "navigate", view: "inventory" | "expiry" | "intakes"): void;
   (event: "show-low-stock"): void;
   (event: "operate", item: InventoryItem): void;
@@ -47,7 +53,7 @@ function placeText(item: InventoryItem) {
       <div class="metric-icon green"><Boxes :size="20" /></div>
       <span>在库商品</span>
       <strong>{{ dashboard.summary.productCount }}</strong>
-      <small>共 {{ formatQuantity(dashboard.summary.totalQuantity) }} 件库存</small>
+      <small>共 {{ dashboard.summary.activeBatchCount }} 个在库批次</small>
     </article>
 
     <article
@@ -84,15 +90,15 @@ function placeText(item: InventoryItem) {
       class="metric-card"
       role="button"
       tabindex="0"
-      aria-label="查看待处理录入"
-      @click="emit('navigate', 'intakes')"
-      @keydown.enter.prevent="emit('navigate', 'intakes')"
-      @keydown.space.prevent="emit('navigate', 'intakes')"
+      aria-label="查看待处理"
+      @click="emit('show-pending')"
+      @keydown.enter.prevent="emit('show-pending')"
+      @keydown.space.prevent="emit('show-pending')"
     >
       <div class="metric-icon blue"><PackageOpen :size="20" /></div>
-      <span>待处理录入</span>
-      <strong>{{ dashboard.summary.pendingCount }}</strong>
-      <small>识别中或等待确认</small>
+      <span>待处理</span>
+      <strong>{{ actionCount }}</strong>
+      <small>需要核对或处理 · {{ processingCount }} 项后台处理中</small>
     </article>
   </section>
 
@@ -107,7 +113,7 @@ function placeText(item: InventoryItem) {
       </header>
 
       <div v-if="dashboard.expiring.length" class="expiry-list">
-        <article v-for="item in dashboard.expiring.slice(0, 5)" :key="item.batchId">
+        <button v-for="item in dashboard.expiring.slice(0, 5)" :key="item.batchId" type="button" @click="emit('operate', item)">
           <div class="item-symbol">{{ item.name.slice(0, 1) }}</div>
           <div class="item-main">
             <strong>{{ item.name }}</strong>
@@ -117,9 +123,9 @@ function placeText(item: InventoryItem) {
             <span :class="['status-chip', expiryClass(item.daysRemaining)]">
               {{ expiryLabel(item.daysRemaining) }}
             </span>
-            <small>{{ formatDate(item.expirationDate) }}</small>
+            <small>{{ inventoryExpiry(item).label }} · {{ formatDate(inventoryExpiry(item).date) }}</small>
           </div>
-        </article>
+        </button>
       </div>
       <div v-else class="empty-state compact">
         <CheckCircle2 :size="28" />

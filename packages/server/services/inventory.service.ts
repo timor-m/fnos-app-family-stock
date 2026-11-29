@@ -1,3 +1,5 @@
+import {parseMedicineProfile} from "./medicine-profile";
+import {isMedicineDate,type MedicineProfile} from "../../shared/medicine";
 import { createError } from "h3";
 import { getDatabase } from "../database/client";
 import { getFamilyRole } from "../utils/access-control";
@@ -5,6 +7,8 @@ import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
 
 export type ManualStockInInput = {
+  medicine?: MedicineProfile;
+  medicineBatchNumber?: string | null;
   productId?: string | null;
   familyId: string;
   locationId: string;
@@ -181,6 +185,7 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   validateDate(purchasedAt, "购买日期");
   validateDate(productionDate, "生产日期");
   validateDate(expirationDate, "到期日期");
+  if(categoryId === "category-medicine" && expirationDate && !isMedicineDate(expirationDate)) throw createError({statusCode:400,statusMessage:"药品有效期不是有效的日历日期"});
   if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue <= 0)) {
     throw createError({
       statusCode: 400,
@@ -195,6 +200,8 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   }
 
   return {
+    medicine: categoryId === "category-medicine" && body.medicine !== undefined ? parseMedicineProfile(body.medicine) : undefined,
+    medicineBatchNumber: categoryId === "category-medicine" ? optionalText(body.medicineBatchNumber)?.slice(0,200) : null,
     productId: optionalText(body.productId),
     familyId,
     locationId,
@@ -263,6 +270,7 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
   validateDate(purchasedAt, "购买日期");
   validateDate(productionDate, "生产日期");
   validateDate(expirationDate, "到期日期");
+  if(categoryId === "category-medicine" && expirationDate && !isMedicineDate(expirationDate)) throw createError({statusCode:400,statusMessage:"药品有效期不是有效的日历日期"});
   if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue <= 0)) {
     throw createError({
       statusCode: 400,
@@ -349,6 +357,9 @@ export function createManualStockIn(
     }
   }
 
+  if (existingProductId && input.categoryId !== 'category-medicine' && db.prepare('SELECT 1 FROM medicine_lots l JOIN inventory_batches b ON b.id=l.batch_id WHERE b.product_id=?').get(existingProductId)) {
+    throw createError({statusCode:409,statusMessage:'此商品已有药品生命周期记录，补货时不能改变品类'});
+  }
   const productId = existingProductId || createId("product");
   const batchId = createId("batch");
   const transactionId = createId("txn");
@@ -444,6 +455,14 @@ export function createManualStockIn(
       input.locationId,
       user.id
     );
+    if (input.categoryId === 'category-medicine') {
+      db.prepare('UPDATE inventory_batches SET medicine_batch_number=? WHERE id=?').run(input.medicineBatchNumber||null,batchId);
+      if (input.medicine && Object.values(input.medicine).some(Boolean)) {
+        const existing=db.prepare('SELECT data_json AS json FROM medicine_profiles WHERE product_id=?').get(productId) as {json:string}|undefined;
+        const profile={...JSON.parse(existing?.json||'{}'),...Object.fromEntries(Object.entries(input.medicine).filter(([,value])=>value!==''))};
+        db.prepare('INSERT INTO medicine_profiles(product_id,data_json) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data_json=excluded.data_json').run(productId,JSON.stringify(profile));
+      }
+    }
     if (manageTransaction) {
       db.exec("COMMIT");
     }
@@ -495,6 +514,10 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       });
     }
 
+    if (db.prepare('SELECT 1 FROM medicine_lots l JOIN inventory_batches b ON b.id=l.batch_id WHERE b.product_id=?').get(batch.productId)) {
+      const original=db.prepare('SELECT b.unit,c.system_key AS category FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=?').get(batchId) as {unit:string;category:string};
+      if (input.unit!==original.unit || input.categoryId!=='category-medicine') throw createError({statusCode:409,statusMessage:'已建立药品包装记录，不能直接改变品类或库存单位'});
+    }
     const category = db.prepare("SELECT 1 FROM category_templates WHERE id = ?").get(input.categoryId);
     if (!category) {
       throw createError({
@@ -645,7 +668,7 @@ export function parseStockOperationInput(body: Record<string, unknown>): StockOp
   };
 }
 
-export function applyStockOperation(batchId: string, input: StockOperationInput, user: RequestUser, options: { manageTransaction?: boolean } = {}) {
+export function applyStockOperation(batchId: string, input: StockOperationInput, user: RequestUser, options: { manageTransaction?: boolean; medicineLifecycle?: boolean } = {}) {
   const db = getDatabase();
   const manageTransaction = options.manageTransaction !== false;
   if (manageTransaction) db.exec("BEGIN IMMEDIATE");
@@ -681,6 +704,10 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         statusMessage: "库存批次不存在"
       });
     }
+    if (!options.medicineLifecycle && db.prepare("SELECT 1 FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=? AND c.system_key='medicine'").get(batchId)) {
+      throw createError({statusCode:409,statusMessage:'请在药品详情中确认实际包装，并记录使用、清理或移动包装'});
+    }
+
     if (batch.status !== "active" || Number(batch.currentQuantity) <= 0) {
       throw createError({
         statusCode: 409,
@@ -738,7 +765,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         });
       }
 
-      resultingQuantity = currentQuantity - input.quantity;
+      resultingQuantity = options.medicineLifecycle ? Number((currentQuantity - input.quantity).toFixed(9)) : currentQuantity - input.quantity;
       const depletedStatus =
         input.operationType === "discard" && resultingQuantity === 0 ? "discarded" : resultingQuantity === 0 ? "depleted" : "active";
       db.prepare(`
@@ -879,6 +906,39 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
     if (manageTransaction) db.exec("ROLLBACK");
     throw error;
   }
+}
+
+// Undo only the caller's latest consumption; a later stock movement makes the old action stale.
+export function undoStockConsumption(batchId: string, transactionId: string, user: RequestUser) {
+  const db = getDatabase();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db.prepare(`
+      SELECT t.quantity, t.unit, t.family_id AS familyId, t.product_id AS productId,
+        b.current_quantity AS currentQuantity, b.location_id AS locationId, b.status,
+        t.rowid AS transactionOrder
+      FROM inventory_transactions t JOIN inventory_batches b ON b.id=t.batch_id
+      JOIN products p ON p.id=b.product_id
+      JOIN category_templates c ON c.id=p.category_id
+      JOIN family_members fm ON fm.family_id=t.family_id AND fm.user_id=?
+      WHERE t.id=? AND t.batch_id=? AND t.operator_user_id=?
+        AND t.transaction_type='consume' AND c.system_key!='medicine'
+    `).get(user.id,transactionId,batchId,user.id) as {
+      quantity:number;unit:string;familyId:string;productId:string;currentQuantity:number;
+      locationId:string;status:string;transactionOrder:number
+    } | undefined;
+    if (!row) throw createError({statusCode:404,statusMessage:'可撤销的消耗记录不存在'});
+    const latest = db.prepare('SELECT rowid AS n FROM inventory_transactions WHERE batch_id=? ORDER BY rowid DESC LIMIT 1').get(batchId) as {n:number};
+    if(latest.n!==row.transactionOrder || !['active','depleted'].includes(row.status))
+      throw createError({statusCode:409,statusMessage:'库存已有后续操作，无法撤销这次消耗，请刷新后核对'});
+    const quantity=Number((Number(row.currentQuantity)+Number(row.quantity)).toFixed(9));
+    db.prepare("UPDATE inventory_batches SET current_quantity=?,status='active',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(quantity,batchId);
+    const id=createId('txn');
+    db.prepare(`INSERT INTO inventory_transactions(id,family_id,product_id,batch_id,transaction_type,quantity,unit,from_location_id,reason,operator_user_id)
+      VALUES(?,?,?,?,'adjust',?,?,?,?,?)`).run(id,row.familyId,row.productId,batchId,row.quantity,row.unit,row.locationId,`撤销消耗 ${transactionId}`,user.id);
+    db.exec('COMMIT');
+    return {batchId,currentQuantity:quantity,transactionIds:[id]};
+  } catch(error) { db.exec('ROLLBACK'); throw error; }
 }
 
 export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string) {

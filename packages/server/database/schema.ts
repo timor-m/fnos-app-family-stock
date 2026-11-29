@@ -1,4 +1,4 @@
-export const schemaVersion = 6;
+export const schemaVersion = 8;
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS agent_grants (
@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS inventory_batches (
   product_id TEXT NOT NULL REFERENCES products(id),
   location_id TEXT NOT NULL REFERENCES locations(id),
   storage_place_id TEXT REFERENCES storage_places(id),
+  medicine_batch_number TEXT,
   current_quantity REAL NOT NULL DEFAULT 0 CHECK (current_quantity >= 0),
   unit TEXT NOT NULL,
   purchased_at TEXT,
@@ -118,6 +119,40 @@ CREATE TABLE IF NOT EXISTS inventory_batches (
 
 CREATE INDEX IF NOT EXISTS inventory_batches_location_idx ON inventory_batches(location_id, status);
 CREATE INDEX IF NOT EXISTS inventory_batches_expiration_idx ON inventory_batches(expiration_date, status);
+
+CREATE TABLE IF NOT EXISTS medicine_profiles (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  data_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS medicine_lots (
+  batch_id TEXT PRIMARY KEY REFERENCES inventory_batches(id),
+  origin_batch_id TEXT NOT NULL REFERENCES inventory_batches(id),
+  batch_number TEXT NOT NULL DEFAULT '',
+  units_per_stock REAL NOT NULL CHECK (units_per_stock > 0),
+  base_unit TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS medicine_packages (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES inventory_batches(id),
+  parent_id TEXT REFERENCES medicine_packages(id),
+  label TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity >= 0),
+  seal_state TEXT NOT NULL DEFAULT 'unknown' CHECK (seal_state IN ('unknown','sealed','opened')),
+  opened_at TEXT,
+  opened_days INTEGER CHECK (opened_days IS NULL OR opened_days > 0),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','used_up','discarded'))
+);
+CREATE INDEX IF NOT EXISTS medicine_packages_batch_idx ON medicine_packages(batch_id);
+CREATE TABLE IF NOT EXISTS medicine_events (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES inventory_batches(id),
+  package_id TEXT REFERENCES medicine_packages(id),
+  event_type TEXT NOT NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  operator_user_id TEXT NOT NULL REFERENCES users(id),
+  occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS medicine_events_batch_idx ON medicine_events(batch_id);
 
 CREATE TABLE IF NOT EXISTS inventory_transactions (
   id TEXT PRIMARY KEY,
@@ -235,6 +270,18 @@ CREATE TABLE IF NOT EXISTS field_candidates (
 CREATE INDEX IF NOT EXISTS field_candidates_intake_idx
   ON field_candidates(intake_id, field_key, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS restored_users (
+  historical_id TEXT PRIMARY KEY REFERENCES users(id), source_id TEXT NOT NULL, display_name TEXT NOT NULL, restore_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS restored_memberships (
+  restore_id TEXT NOT NULL, family_id TEXT NOT NULL REFERENCES families(id), historical_id TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL,
+  PRIMARY KEY(restore_id,family_id,historical_id)
+);
+CREATE TABLE IF NOT EXISTS restore_assignments (
+  family_id TEXT NOT NULL REFERENCES families(id), user_id TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL,
+  assigned_by TEXT NOT NULL REFERENCES users(id), assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(family_id,user_id)
+);
 CREATE TABLE IF NOT EXISTS app_settings (
   setting_key TEXT PRIMARY KEY,
   value_json TEXT NOT NULL,

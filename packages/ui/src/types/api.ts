@@ -1,3 +1,4 @@
+import type {MedicineSummary} from "../../../shared/medicine";
 export type StoragePlace = {
   id: string;
   name: string;
@@ -40,6 +41,9 @@ export type Category = {
 };
 
 export type InventoryItem = {
+  medicineGenericName?:string|null;
+  medicine?:MedicineSummary;
+  managementExpirationDate?:string|null;
   batchId: string;
   productId: string;
   name: string;
@@ -109,7 +113,11 @@ export type LowStockItem = {
   threshold: number;
 };
 
+export type InventoryGroup={productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type Dashboard = {
+  depletedLowStock?: LowStockItem[];
+  inventoryGroups?:InventoryGroup[];
+  medicineReview?: InventoryItem[];
   summary: {
     productCount: number;
     activeBatchCount: number;

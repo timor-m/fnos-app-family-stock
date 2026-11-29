@@ -19,6 +19,8 @@ export default defineEventHandler((event) => {
     inventoryOffset,
     search,
     storagePlaceId,
-    stock
+    stock,
+    productId:typeof query.productId==='string'?query.productId:undefined,
+    unit:typeof query.unit==='string'?query.unit:undefined
   }));
 });

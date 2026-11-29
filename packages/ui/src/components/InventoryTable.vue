@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {inventoryExpiry} from '../utils/inventory-presentation';
 import { CheckCheck, Minus, MoreHorizontal, PackageOpen } from "@lucide/vue";
 import type { InventoryItem } from "../types/api";
 
@@ -58,7 +59,7 @@ function expiryClass(days: number | null) {
 }
 
 function productSubtitle(item: InventoryItem) {
-  return [item.brand, item.specification].filter(Boolean).join(" · ");
+  return [item.medicineGenericName ? `通用名：${item.medicineGenericName}` : null,item.brand, item.specification].filter(Boolean).join(" · ");
 }
 
 function locationLabel(item: InventoryItem) {
@@ -106,23 +107,29 @@ function locationLabel(item: InventoryItem) {
             <span :class="['status-chip', expiryClass(item.daysRemaining)]">
               {{ expiryLabel(item.daysRemaining) }}
             </span>
-            <small class="cell-subtitle">{{ formatDate(item.expirationDate) }}</small>
+            <small class="cell-subtitle">{{ inventoryExpiry(item).label }} · {{ formatDate(inventoryExpiry(item).date) }}</small>
           </td>
           <td v-else data-label="品类">{{ item.categoryName }}</td>
           <td data-label="存放位置">
             <span>{{ locationLabel(item) }}</span>
           </td>
-          <td class="quantity-cell" data-label="库存">{{ formatQuantity(item.quantity) }} {{ item.unit }}</td>
+          <td class="quantity-cell" data-label="库存">
+            <strong class="stock-amount">{{ formatQuantity(item.medicine?.configured?item.medicine.quantity:item.quantity) }} {{ item.medicine?.configured?item.medicine.unit:item.unit }}</strong>
+            <div v-if="item.categoryKey==='medicine'" class="package-state">
+              <template v-if="item.medicine?.configured"><span>{{ item.medicine.openedCount }} 个已开封 · {{ item.medicine.sealedCount }} 个确认未开封</span><span v-if="item.medicine.unknownCount">{{ item.medicine.unknownCount }} 个未记录开封</span><span v-if="item.medicine.unknownExpiryCount">部分期限待核对</span></template>
+              <span v-else>待确认实际包装</span>
+            </div>
+          </td>
           <td v-if="showExpiryFirst" data-label="品类">{{ item.categoryName }}</td>
-          <td v-else data-label="到期日期">
+          <td v-else class="expiry-cell" :data-label="inventoryExpiry(item).label">
             <span :class="item.daysRemaining !== null ? ['date-status', expiryClass(item.daysRemaining)] : ''">
-              {{ formatDate(item.expirationDate) }}
+              {{ formatDate(inventoryExpiry(item).date) }}
             </span>
           </td>
           <td v-if="showActions" class="action-cell" data-label="操作">
             <div class="row-actions">
               <button
-                v-if="item.quantity > 1"
+                v-if="item.categoryKey !== 'medicine' && item.quantity > 1"
                 class="quick-action-btn"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
@@ -132,6 +139,7 @@ function locationLabel(item: InventoryItem) {
                 <Minus :size="13" />1
               </button>
               <button
+                v-if="item.categoryKey !== 'medicine'"
                 class="quick-action-btn finish"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
@@ -142,13 +150,14 @@ function locationLabel(item: InventoryItem) {
               </button>
               <button
                 class="row-action"
+                :class="{ 'medicine-use-entry': item.categoryKey === 'medicine' }"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
-                :aria-label="`处理 ${item.name}`"
+                :aria-label="`${item.categoryKey === 'medicine' ? '药品详情' : '处理'} ${item.name}`"
                 :title="`处理 ${item.name}`"
                 @click="$emit('operate', item)"
               >
-                <MoreHorizontal :size="18" />
+                <span v-if="item.categoryKey === 'medicine'">{{ item.daysRemaining !== null && item.daysRemaining < 0 ? '核对 / 清理' : '记录使用' }}</span><MoreHorizontal v-else :size="18" />
               </button>
             </div>
           </td>

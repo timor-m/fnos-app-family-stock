@@ -18,6 +18,8 @@ import PageSkeleton from "../components/PageSkeleton.vue";
 import ExpiryPage from "../components/ExpiryPage.vue";
 import HistoryPage from "../components/HistoryPage.vue";
 import InventoryEditModal from "../components/InventoryEditModal.vue";
+import {emptyMedicineProfile} from "../../../shared/medicine";
+import MedicineLifecycleModal from "../components/MedicineLifecycleModal.vue";
 import InventoryOperationModal from "../components/InventoryOperationModal.vue";
 import InventoryPage from "../components/InventoryPage.vue";
 import IntakeTasksView from "../components/IntakeTasksView.vue";
@@ -28,6 +30,7 @@ import MessagesModal from "../components/MessagesModal.vue";
 import OverviewPage from "../components/OverviewPage.vue";
 import PhotoIntakeModal from "../components/PhotoIntakeModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
+import BackupSettingsPanel from "../components/BackupSettingsPanel.vue";
 import ProfilePage from "../components/ProfilePage.vue";
 import AppShell from "../layouts/AppShell.vue";
 import { formatLongDate } from "../utils/format";
@@ -39,7 +42,7 @@ import { request } from "../utils/api";
 import type { Family, FamilyMember, InventoryHistoryItem, InventoryItem, Location, LowStockItem, OcrStatus, StoragePlace } from "../types/api";
 
 type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations";
-type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs";
+type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup";
 type ManageMode =
   | "create-family"
   | "rename-family"
@@ -72,6 +75,8 @@ const {
   selectedLocationId,
   selectedStoragePlaceId,
   inventoryStock,
+  inventoryProduct,
+  inventoryUnit,
   currentFamily,
   currentLocationName,
   canManageFamily,
@@ -103,6 +108,16 @@ const manageTargetId = ref("");
 const manageParentLocationName = ref("");
 const manageName = ref("");
 const manageKind = ref("home");
+const stockReceipt=ref<{batchId:string;productId:string;categoryId:string;name:string;familyId:string}|null>(null);
+const inventoryView=ref<'summary'|'batches'>('summary');
+const medicineOpen = ref(false);
+const medicineBatchId = ref("");
+const medicineName = ref("");
+function openMedicine(batchId:string,name:string) { medicineBatchId.value=batchId; medicineName.value=name; medicineOpen.value=true; }
+function editMedicineBatch() {
+  const item = dashboard.value?.inventory.find(row=>row.batchId===medicineBatchId.value) || dashboard.value?.expiring.find(row=>row.batchId===medicineBatchId.value);
+  if (item) { medicineOpen.value=false; openEditInventory(item); }
+}
 const operationOpen = ref(false);
 const operationItem = ref<InventoryItem | null>(null);
 const operationType = ref<OperationType>("consume");
@@ -173,6 +188,7 @@ const viewPathMap: Record<ViewKey, string> = {
   locations: "/me"
 };
 const profileSectionPathMap: Record<ProfileSection, string> = {
+  backup: "/me/backup",
   agent: "/me/agent",
   agentLogs: "/me/agent/logs",
   family: "/me/families",
@@ -193,7 +209,7 @@ function routeView() {
 
 function routeProfileSection() {
   const section = route.meta.profileSection;
-  return section === "family" || section === "locations" || section === "ai" || section === "push" || section === "runtime" || section === "about" || section === "feedback" || section === "agent" || section === "agentLogs"
+  return section === "family" || section === "locations" || section === "ai" || section === "push" || section === "runtime" || section === "about" || section === "feedback" || section === "agent" || section === "agentLogs" || section === "backup"
     ? section
     : null;
 }
@@ -214,6 +230,8 @@ expandedProfileSection.value = routeProfileSection();
 const today = new Date().toISOString().slice(0, 10);
 const intakeForm = ref({
   productId: "",
+  medicine:emptyMedicineProfile(),
+  medicineBatchNumber:"",
   name: "",
   brand: "",
   categoryId: "",
@@ -251,7 +269,7 @@ function matchesSearch(item: InventoryItem) {
     return true;
   }
 
-  return [item.name, item.brand, item.specification, item.categoryName, item.locationName, item.storagePlaceName]
+  return [item.name, item.medicineGenericName, item.brand, item.specification, item.categoryName, item.locationName, item.storagePlaceName]
     .filter(Boolean)
     .some((value) => value!.toLowerCase().includes(normalizedSearch.value));
 }
@@ -284,7 +302,7 @@ const availableTransferLocations = computed(
 const intakeDirty = computed(() => intakeOpen.value && JSON.stringify(intakeForm.value) !== intakeSnapshot);
 
 const viewTitle = computed(() => {
-  if (activeView.value === "locations" && expandedProfileSection.value) return { family: "家庭分组", locations: "房屋与存放位置", ai: "AI 设置", push: "推送提醒", runtime: "运行状态", about: "关于", feedback: "反馈与进度", agent: "Agent 接入", agentLogs: "调用记录" }[expandedProfileSection.value];
+  if (activeView.value === "locations" && expandedProfileSection.value) return { backup:"备份与恢复", family: "家庭分组", locations: "房屋与存放位置", ai: "AI 设置", push: "推送提醒", runtime: "运行状态", about: "关于", feedback: "反馈与进度", agent: "Agent 接入", agentLogs: "调用记录" }[expandedProfileSection.value];
   if (activeView.value === "inventory") {
     return "全部库存";
   }
@@ -330,7 +348,7 @@ const searchPlaceholder = computed(() => {
   if (activeView.value === "overview") return "搜家里有没有";
   if (activeView.value === "history") return "搜索历史物品、品牌或地点";
   if (activeView.value === "expiry") return "搜索临期商品、品牌或地点";
-  return "搜索商品、品牌或存放位置";
+  return "搜索物品、药品通用名或位置";
 });
 
 async function loadDashboard(showRefreshing = true, options: { appendInventory?: boolean } = {}) {
@@ -341,6 +359,11 @@ async function loadDashboard(showRefreshing = true, options: { appendInventory?:
   });
 }
 
+async function selectInventoryProduct(productId:string,unit:string){
+  inventoryView.value=productId?'batches':'summary';
+  inventoryProduct.value=productId;inventoryUnit.value=unit;
+  await guarded(()=>loadDashboard());
+}
 async function loadMoreInventory() {
   if (inventoryLoadingMore.value || refreshing.value || loading.value || activeView.value !== "inventory") return;
   if (!dashboard.value?.inventoryHasMore) return;
@@ -430,6 +453,11 @@ async function guarded(load: () => Promise<void>) {
 
 async function loadFamilies(preferredFamilyId?: string) {
   await app.loadFamilies(preferredFamilyId);
+}
+
+async function refreshAfterRestore(){
+  inventoryHistory.value=[];familyMembers.value={};historyLoaded.value=false;
+  await guarded(async()=>{await loadFamilies();await loadDashboard();await refreshProcessingState();});
 }
 
 async function refreshCurrentView(options: { fromPull?: boolean } = {}) {
@@ -537,6 +565,8 @@ function clearInventoryStock() {
 }
 
 function openLowStock() {
+  inventoryView.value = "summary";
+  inventoryProduct.value="";inventoryUnit.value="";
   inventoryStock.value = "low";
   const needsReload = !selectedLocationId.value && !selectedStoragePlaceId.value && !searchQuery.value;
   selectedLocationId.value = "";
@@ -581,6 +611,8 @@ function openIntake(preset?: Partial<typeof intakeForm.value>) {
   const defaultCategory = categories.value[0];
   applyingIntakeDefaults = true;
   intakeForm.value = {
+    medicine:emptyMedicineProfile(),
+    medicineBatchNumber:"",
     productId: preset?.productId || "",
     name: preset?.name || "",
     brand: preset?.brand || "",
@@ -686,8 +718,22 @@ function closePhotoIntake() {
   void refreshProcessingState();
 }
 
-async function handlePhotoCompleted() {
-  showToast("商品已入库");
+async function viewStockReceipt(){
+  const receipt=stockReceipt.value;if(!receipt)return;
+  closePhotoIntake();searchQuery.value='';selectedLocationId.value='';selectedStoragePlaceId.value='';inventoryStock.value='';
+  setView('inventory');await nextTick();await selectInventoryProduct(receipt.productId,'');
+}
+function notifyStocked(result?:{batchId:string;productId:string;categoryId:string;name:string}) {
+  if(result)stockReceipt.value={...result,familyId:selectedFamilyId.value};
+  if(result?.categoryId==='category-medicine'){
+    showToast(`${result.name} 已入库，可按实物确认包装`, 'success', {
+      actionLabel:'确认包装',durationMs:10000,
+      onAction:()=>{closePhotoIntake();openMedicine(result.batchId,result.name);}
+    });
+  }else showToast(result?`${result.name} 已入库`:"商品已入库");
+}
+async function handlePhotoCompleted(result?:{batchId:string;productId:string;categoryId:string;name:string}) {
+  notifyStocked(result);
   await Promise.all([loadDashboard(), loadIntakes()]);
 }
 
@@ -711,7 +757,7 @@ async function submitIntake() {
   modalError.value = "";
 
   try {
-    await request("inventory/intakes", {
+    const result=await request<{batchId:string;productId:string}>("inventory/intakes", {
       method: "POST",
       body: JSON.stringify({
         ...intakeForm.value,
@@ -719,7 +765,7 @@ async function submitIntake() {
       })
     });
     intakeOpen.value = false;
-    showToast(`${intakeForm.value.name} 已入库`);
+    notifyStocked({...result,categoryId:intakeForm.value.categoryId,name:intakeForm.value.name});
     await loadDashboard();
   } catch (err) {
     modalError.value = err instanceof Error ? err.message : "入库失败";
@@ -909,6 +955,7 @@ async function removeStoragePlace(place: StoragePlace, location: Location) {
 }
 
 async function quickConsume(item: InventoryItem, mode: "one" | "all") {
+  if (item.categoryKey === "medicine") { openMedicine(item.batchId,item.name); return; }
   if (quickActionBusyId.value) return;
   const quantity = mode === "one" ? Math.min(1, item.quantity) : item.quantity;
   if (mode === "all" && item.quantity > 1) {
@@ -922,7 +969,7 @@ async function quickConsume(item: InventoryItem, mode: "one" | "all") {
 
   quickActionBusyId.value = item.batchId;
   try {
-    await request(`inventory/batches/${item.batchId}/operations`, {
+    const result = await request<{transactionIds:string[]}>(`inventory/batches/${item.batchId}/operations`, {
       method: "POST",
       body: JSON.stringify({
         operationType: "consume",
@@ -931,21 +978,16 @@ async function quickConsume(item: InventoryItem, mode: "one" | "all") {
       })
     });
     if (mode === "one") {
-      const previousQuantity = item.quantity;
       showToast(`${item.name} 已 -1${item.unit}`, "success", {
         actionLabel: "撤销",
         durationMs: 5500,
         onAction: async () => {
           try {
-            await request(`inventory/batches/${item.batchId}/operations`, {
+            await request(`inventory/batches/${item.batchId}/undo`, {
               method: "POST",
-              body: JSON.stringify({
-                operationType: "adjust",
-                targetQuantity: previousQuantity,
-                reason: "撤销快捷消耗 -1"
-              })
+              body: JSON.stringify({transactionId:result.transactionIds[0]})
             });
-            showToast(`已恢复 ${item.name} 库存为 ${previousQuantity}${item.unit}`, "dark");
+            showToast(`已撤销 ${item.name} 本次消耗`, "dark");
             await loadDashboard(false);
           } catch (err) {
             showToast(err instanceof Error ? err.message : "撤销失败", "error");
@@ -977,6 +1019,7 @@ function selectOperation(type: OperationType) {
 }
 
 function openOperation(item: InventoryItem) {
+  if (item.categoryKey === "medicine") { openMedicine(item.batchId,item.name); return; }
   operationItem.value = item;
   operationOpen.value = true;
   modalError.value = "";
@@ -1127,7 +1170,7 @@ function onVisibilityChange() {
 }
 
 function onWindowScroll() {
-  if (activeView.value !== "inventory" || !dashboard.value?.inventoryHasMore || inventoryLoadingMore.value) return;
+  if (inventoryView.value!=="batches" || activeView.value !== "inventory" || !dashboard.value?.inventoryHasMore || inventoryLoadingMore.value) return;
   const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
   const pageHeight = Math.max(
@@ -1141,6 +1184,7 @@ function onWindowScroll() {
 
 watch(selectedFamilyId, () => {
   error.value = "";
+  inventoryProduct.value="";inventoryUnit.value="";
   dashboard.value = null;
   inventoryHistory.value = [];
   historyLoaded.value = false;
@@ -1165,6 +1209,7 @@ watch(selectedFamilyId, () => {
 });
 
 watch(selectedLocationId, () => {
+  inventoryProduct.value="";inventoryUnit.value="";
   selectedStoragePlaceId.value = "";
   if (!loading.value) {
     void guarded(async () => {
@@ -1177,6 +1222,7 @@ watch(selectedLocationId, () => {
 });
 
 watch(selectedStoragePlaceId, () => {
+  inventoryProduct.value="";inventoryUnit.value="";
   if (!loading.value) {
     void guarded(async () => {
       await loadDashboard();
@@ -1185,6 +1231,7 @@ watch(selectedStoragePlaceId, () => {
 });
 
 watch(normalizedSearch, () => {
+  inventoryProduct.value="";inventoryUnit.value="";
   if (activeView.value === "overview" && normalizedSearch.value) {
     inventoryStock.value = "";
     setView("inventory");
@@ -1296,15 +1343,15 @@ onBeforeUnmount(() => {
           </div>
           <div class="page-heading-actions">
             <button
-              v-if="activeView === 'locations' && !expandedProfileSection"
+              v-if="(activeView === 'locations' && !expandedProfileSection) || activeView === 'overview'"
               class="heading-icon-button"
               type="button"
-              aria-label="查看消息"
-              title="查看消息"
+              aria-label="查看待处理"
+              title="查看待处理"
               @click="messagesOpen = true"
             >
               <Bell :size="19" />
-              <span v-if="dashboard?.summary.pendingCount" class="notification-dot"></span>
+              <span v-if="dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length)" class="notification-dot"></span>
             </button>
             <button
               v-else-if="activeView === 'inventory'"
@@ -1332,7 +1379,15 @@ onBeforeUnmount(() => {
           <TriangleAlert :size="16" />{{ error }} <button type="button" @click="refreshCurrentView()">重试</button>
         </p>
 
-        <PageSkeleton v-if="loading || (!dashboard && families.length && !error)" :overview="activeView === 'overview'" />
+        <section v-if="stockReceipt && stockReceipt.familyId===selectedFamilyId" class="stock-receipt" role="status">
+          <div><strong>{{ stockReceipt.name }} 已入库</strong><p>已保存到当前家庭库存{{ stockReceipt.categoryId==='category-medicine'?'，可继续确认实际包装':'' }}。</p></div>
+          <button type="button" class="secondary-action" @click="viewStockReceipt">查看库存</button>
+          <button v-if="stockReceipt.categoryId==='category-medicine'" type="button" class="primary-button" @click="closePhotoIntake();openMedicine(stockReceipt.batchId,stockReceipt.name)">确认包装</button>
+          <button type="button" class="icon-button" aria-label="关闭入库结果" @click="stockReceipt=null"><X :size="18" /></button>
+        </section>
+
+        <BackupSettingsPanel v-if="activeView==='locations' && expandedProfileSection==='backup'" @changed="refreshAfterRestore" />
+        <PageSkeleton v-else-if="loading || (!dashboard && families.length && !error)" :overview="activeView === 'overview'" />
 
         <div v-else-if="error && !dashboard" class="page-state error-state">
           <TriangleAlert :size="28" />
@@ -1358,6 +1413,7 @@ onBeforeUnmount(() => {
             <Plus :size="17" />
             创建第一个家庭
           </button>
+          <button v-if="session?.isAdmin || (session?.authenticated===false && session?.uid==='local-owner')" class="secondary-action" type="button" @click="router.push('/me/backup')">从备份恢复数据</button>
         </div>
 
         <template v-else-if="dashboard">
@@ -1365,6 +1421,8 @@ onBeforeUnmount(() => {
             v-if="activeView === 'overview'"
             :dashboard="dashboard"
             :recent-items="dashboard.recent.filter(matchesSearch)"
+            :intake-drafts="intakeDrafts"
+            @show-pending="messagesOpen=true"
             :filtered="normalizedSearch.length > 0"
             :quick-action-busy-id="quickActionBusyId"
             @navigate="setView"
@@ -1377,6 +1435,13 @@ onBeforeUnmount(() => {
           <InventoryPage
             v-else-if="activeView === 'inventory'"
             :items="filteredInventory"
+            :groups="dashboard.inventoryGroups || []"
+            :depleted-low-stock="dashboard.depletedLowStock"
+            @restock="restockFromLowStock"
+            v-model:view="inventoryView"
+            :selected-product="inventoryProduct"
+            :selected-unit="inventoryUnit"
+            @select-product="selectInventoryProduct"
             :filtered="normalizedSearch.length > 0"
             :inventory-count="dashboard.inventoryCount"
             :visible-count="inventoryVisibleCount"
@@ -1406,6 +1471,7 @@ onBeforeUnmount(() => {
             :refreshing="historyPending"
             @refresh="loadInventoryHistory"
             @restock="restockFromHistory"
+            @medicine="item => openMedicine(item.batchId,item.name)"
           />
 
           <ExpiryPage
@@ -1510,6 +1576,8 @@ onBeforeUnmount(() => {
       @submit="addMemberToFamily"
     />
 
+    <MedicineLifecycleModal :open="medicineOpen" :batch-id="medicineBatchId" :name="medicineName" :locations="currentFamily?.locations || []" @close="medicineOpen=false" @changed="loadDashboard()" @edit="editMedicineBatch" @navigate="medicineBatchId=$event" />
+
     <InventoryOperationModal
       :open="operationOpen"
       :item="operationItem"
@@ -1552,6 +1620,10 @@ onBeforeUnmount(() => {
     <MessagesModal
       :open="messagesOpen"
       :intake-drafts="intakeDrafts"
+      :dashboard="dashboard"
+      @show-expiry="messagesOpen=false;setView('expiry')"
+      @show-low-stock="messagesOpen=false;openLowStock()"
+      @open-medicine="item=>{messagesOpen=false;openMedicine(item.batchId,item.name)}"
       @close="messagesOpen = false"
       @open-intake="openMessageIntake"
     />

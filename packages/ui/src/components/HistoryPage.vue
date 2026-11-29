@@ -13,6 +13,7 @@ defineProps<{
 const emit = defineEmits<{
   (event: "refresh"): void;
   (event: "restock", item: InventoryHistoryItem): void;
+  (event: "medicine", item: InventoryHistoryItem): void;
 }>();
 </script>
 
@@ -30,6 +31,6 @@ const emit = defineEmits<{
     </header>
 
     <p v-if="error" class="inline-error" role="alert">{{ error }}<button type="button" @click="emit('refresh')">重试</button></p>
-    <InventoryHistoryList :items="items" :filtered="filtered" @restock="emit('restock', $event)" />
+    <InventoryHistoryList :items="items" :filtered="filtered" @restock="emit('restock', $event)" @medicine="emit('medicine', $event)" />
   </section>
 </template>

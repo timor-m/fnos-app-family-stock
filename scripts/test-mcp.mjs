@@ -35,7 +35,7 @@ try {
  assert.match(listed.tools.find(tool=>tool.name==='get_inventory_history').description,/ISO 8601 UTC/);
  assert.match(listed.tools.find(tool=>tool.name==='get_inventory_history').description,/Asia\/Shanghai/);
  const context=data(await call(client,'get_context'));assert.equal(context.family.id,'default-family');
- const categoryId=context.categories[0].id;
+ const categoryId=context.categories.find(category=>category.key==='food').id;
  const bad=await call(client,'prepare_stock_in',{requestId:'invalid',name:'牛奶',categoryId,locationId:'default-location',quantity:1,unit:'盒',userId:'forged'});assert.equal(bad.isError,true);
  const input={requestId:'milk-1',name:'MCP 测试牛奶',categoryId,locationId:'default-location',quantity:6,unit:'盒',expirationDate:'2026-12-01'};
  const prepared=data(await call(client,'prepare_stock_in',input));assert.equal(prepared.status,'pending');assert.match(prepared.confirmationUrl,/me\/agent\?operation=/);
@@ -118,6 +118,13 @@ try {
  assert.equal((await api(`agent/grants/${owner.id}`,'DELETE')).status,200);
  assert.equal((await api(`agent/operations/${revokedOp.operationId}`,'POST',{approve:true})).status,401);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_transactions').get().n,5);
+ const medicineStock=await api('inventory/intakes','POST',{familyId:'default-family',locationId:'default-location',categoryId:'category-medicine',name:'药品边界测试',quantity:1,unit:'盒',expirationDate:'2099-01-01'});
+ assert.equal(medicineStock.status,201);
+ const medGrant=await grant('药品边界助手'),medClient=await connect(medGrant.token);
+ const medItem=data(await call(medClient,'get_inventory_item',{batchId:medicineStock.data.batchId}));
+ const medDenied=await call(medClient,'prepare_stock_operation',{requestId:'medicine-lifecycle-required',batchId:medItem.batchId,expectedVersion:medItem.version,operationType:'consume',quantity:1});
+ assert.equal(medDenied.isError,true);assert.match(JSON.stringify(medDenied.content),/药品/);
+
  const logPage=(await api('agent/logs?limit=2')).data;assert.equal(logPage.items.length,2);assert.ok(logPage.total>2);assert.equal(logPage.hasMore,true);
  const secondPage=(await api('agent/logs?limit=2&offset=2')).data;assert.notEqual(secondPage.items[0].id,logPage.items[0].id);
  const failures=(await api('agent/logs?status=failed')).data;assert.ok(failures.items.length>0);assert.ok(failures.items.every(row=>row.status==='failed'));
@@ -128,6 +135,6 @@ try {
  const enabled=await grant('停用验证助手',['inventory:read']);await connect(enabled.token);
  assert.equal((await api('agent/settings','PUT',{enabled:false,publicUrl:endpoint})).status,200);
  assert.equal((await fetch(endpoint,{method:'POST',headers:{Authorization:`Bearer ${enabled.token}`,'content-type':'application/json'},body:'{}'})).status,401);
- console.log('PASS: official MCP client initialization, 8 tools, hashed tokens, isolated family/scopes, pending confirmation, idempotency, version conflict, stock-in/consume/transfer/discard, expired/rejected operations, audit, origin, revocation, membership change and global disable.');
+ console.log('PASS: official MCP client initialization, 8 tools, hashed tokens, isolated family/scopes, pending confirmation, idempotency, version conflict, stock-in/consume/transfer/discard, expired/rejected operations, audit, origin, revocation, membership change, medicine lifecycle boundary and global disable.');
 } catch(error) {console.error(error);console.error(serverOutput.slice(-3500));process.exitCode=1;}
 finally {for(const client of clients)await client.close().catch(()=>{});db?.close();child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));rmSync(storage,{recursive:true,force:true});}

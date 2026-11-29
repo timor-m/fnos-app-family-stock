@@ -29,20 +29,20 @@ try {
  child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);
  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(output)),15000);const poll=()=>{if(output.includes('Nitro listening')){clearTimeout(timer);resolve();}else if(child.exitCode!==null){clearTimeout(timer);reject(Error(output));}else setTimeout(poll,30);};poll();});
  const base=`http://127.0.0.1:${port}/app/fnos-app-family-stock`;
- const response=await fetch(`${base}/api/about`);assert.equal(response.status,200);const about=await response.json();assert.equal(about.data.database.schemaVersion,6);
+ const response=await fetch(`${base}/api/about`);assert.equal(response.status,200);const about=await response.json();assert.equal(about.data.database.schemaVersion,8);
  current=new DatabaseSync(databasePath);
  assert.equal(current.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(current.prepare('PRAGMA foreign_key_check').all().length,0);
  assert.equal(current.prepare('SELECT name FROM families WHERE id=?').get('upgrade-family').name,'保留测试家庭');
  assert.equal(current.prepare('SELECT current_quantity,version FROM inventory_batches WHERE id=?').get('upgrade-batch').current_quantity,7);
  assert.equal(current.prepare('SELECT COUNT(*) AS n FROM inventory_transactions WHERE id=?').get('upgrade-tx').n,1);
- assert.equal(current.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,6);
+ assert.equal(current.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,8);
  assert.ok(current.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_grants'").get());
  const backupPath=join(storage,'backups',`before-update-${metadata.version}.sqlite`);assert.ok(existsSync(backupPath));assert.equal(statSync(backupPath).mode&0o777,0o600);
  backup=new DatabaseSync(backupPath);assert.equal(backup.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(backup.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,5);
  assert.equal(backup.prepare('SELECT current_quantity FROM inventory_batches WHERE id=?').get('upgrade-batch').current_quantity,7);
  assert.equal(backup.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_grants'").get(),undefined);
- console.log('PASS: real production startup migrates frozen v5 to v6, preserves family/location/inventory/history, verifies foreign keys, and creates a 0600 intact pre-migration backup.');
+ console.log('PASS: real production startup migrates frozen v5 to v8, preserves family/location/inventory/history, verifies foreign keys, and creates a 0600 intact pre-migration backup.');
 } catch(error){console.error(error);console.error(output.slice(-3000));process.exitCode=1;}
 finally{old?.close();current?.close();backup?.close();if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}rmSync(storage,{recursive:true,force:true});}

@@ -1,3 +1,4 @@
+import {rollbackInterruptedRestore} from "./restore-journal";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import metadata from "../../../package.json" with { type: "json" };
@@ -6,6 +7,7 @@ import { getAppConfig } from "../utils/runtime-config";
 import { schemaSql, schemaVersion, systemCategories } from "./schema";
 
 let database: DatabaseSync | null = null;
+let startupRecovered=false;
 
 function ensureStorageDirectories(storageDir: string) {
   for (const directory of ["db", "images", "models", "backups", "logs"]) {
@@ -36,6 +38,7 @@ function seedSystemData(db: DatabaseSync) {
     );
   }
 
+  if(db.prepare("SELECT 1 FROM app_settings WHERE setting_key='restore.access-managed'").get())return;
   db.prepare(`
     INSERT OR IGNORE INTO users (id, display_name)
     VALUES ('local-owner', '家庭管理员')
@@ -54,11 +57,12 @@ function seedSystemData(db: DatabaseSync) {
   `).run();
 }
 
-function migrate(db: DatabaseSync) {
+export function migrateDatabase(db: DatabaseSync) {
   db.exec(schemaSql);
   const operationColumns = db.prepare("PRAGMA table_info(agent_operations)").all() as Array<{name:string}>;
   if (!operationColumns.some(column => column.name === "snapshot_json")) db.exec("ALTER TABLE agent_operations ADD COLUMN snapshot_json TEXT NOT NULL DEFAULT '{}'");
   const batchColumns = db.prepare("PRAGMA table_info(inventory_batches)").all() as Array<{name:string}>;
+  if (!batchColumns.some(column => column.name === "medicine_batch_number")) db.exec("ALTER TABLE inventory_batches ADD COLUMN medicine_batch_number TEXT");
   if (!batchColumns.some(column => column.name === "version")) db.exec("ALTER TABLE inventory_batches ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
   db.exec(`CREATE TRIGGER IF NOT EXISTS inventory_batch_version AFTER UPDATE ON inventory_batches
     WHEN NEW.version = OLD.version BEGIN UPDATE inventory_batches SET version = OLD.version + 1 WHERE id = NEW.id; END;
@@ -99,6 +103,7 @@ export function getDatabase() {
   }
 
   const config = getAppConfig();
+  if(!startupRecovered){rollbackInterruptedRestore(config.storageDir);startupRecovered=true;}
   ensureStorageDirectories(config.storageDir);
   const databasePath = join(config.storageDir, "db", "family-stock.sqlite");
   mkdirSync(dirname(databasePath), { recursive: true });
@@ -113,7 +118,7 @@ export function getDatabase() {
     }
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("PRAGMA journal_mode = WAL");
-    migrate(db);
+    migrateDatabase(db);
     database = db;
   } catch (error) { db.close(); throw error; }
 
@@ -131,4 +136,8 @@ export function getDatabaseStatus() {
     integrity: result.integrity_check,
     schemaVersion
   };
+}
+
+export function closeDatabaseForRestore(){
+  if(database){database.exec('PRAGMA wal_checkpoint(TRUNCATE)');database.close();database=null;}
 }

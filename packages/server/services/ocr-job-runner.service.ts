@@ -1,3 +1,4 @@
+import {maintenanceOperation} from "./data-maintenance";
 import { join } from "node:path";
 import { getDatabase } from "../database/client";
 import { createId } from "../utils/identifier";
@@ -306,7 +307,7 @@ class OcrJobRunner {
   }
 
   private async tick() {
-    if (this.working || this.stopped) {
+    if (this.working || this.stopped || maintenanceOperation()) {
       this.schedule();
       return;
     }
@@ -367,6 +368,8 @@ class OcrJobRunner {
       }
     };
   }
+
+  isWorking(){return this.working;}
 
   stop() {
     this.stopped = true;

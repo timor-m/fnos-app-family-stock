@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import {computed,nextTick,ref,watch} from 'vue';
+import {formatQuantity} from '../utils/format';
 import { ChevronDown, LoaderCircle, MapPin, PackagePlus, X } from "@lucide/vue";
 import InventoryTable from "./InventoryTable.vue";
-import type { InventoryItem, Location, StoragePlace } from "../types/api";
+import type { LowStockItem, InventoryGroup, InventoryItem, Location, StoragePlace } from "../types/api";
 
-defineProps<{
+const props=defineProps<{
   items: InventoryItem[];
+  depletedLowStock?: LowStockItem[];
+  groups?:InventoryGroup[];
+  selectedProduct?:string;
+  selectedUnit?:string;
   filtered: boolean;
   inventoryCount: number;
   visibleCount: number;
@@ -18,8 +24,17 @@ defineProps<{
   quickActionBusyId?: string;
 }>();
 
+const view=defineModel<'summary'|'batches'>('view',{default:'summary'});
+const groupScroll=ref(0);
+const selectedGroup=computed(()=>props.groups?.find(group=>group.productId===props.selectedProduct&&(!props.selectedUnit||group.unit===props.selectedUnit)));
+function selectGroup(productId:string,unit:string){groupScroll.value=window.scrollY;view.value='batches';emit('select-product',productId,unit);}
+async function showSummary(){view.value='summary';emit('select-product','','');await nextTick();window.scrollTo({top:groupScroll.value});}
+watch(()=>props.selectedProduct,(value,previous)=>{if(value)view.value='batches';else if(previous)view.value='summary';},{immediate:true});
+
 const emit = defineEmits<{
+  (event: "restock", item: LowStockItem): void;
   (event: "open-intake"): void;
+  (event:"select-product",productId:string,unit:string):void;
   (event: "load-more"): void;
   (event: "operate", item: InventoryItem): void;
   (event: "quick-consume", item: InventoryItem, mode: "one" | "all"): void;
@@ -33,10 +48,10 @@ const emit = defineEmits<{
   <section class="data-section table-section full-section inventory-section">
     <header class="section-heading">
       <div>
-        <h2>库存批次</h2>
+        <h2>{{ view==='summary'?`共 ${(groups?.length || 0) + (depletedLowStock?.length || 0)} 项`:selectedGroup?.name || '批次明细' }}</h2>
         <p>
-          共 {{ inventoryCount }} 个有效批次
-          <template v-if="inventoryCount > visibleCount">
+          共 {{ inventoryCount }} 个在库批次
+          <template v-if="view==='batches' && inventoryCount > visibleCount">
             · 已显示 {{ visibleCount }} 个
           </template>
         </p>
@@ -90,7 +105,26 @@ const emit = defineEmits<{
       </button>
     </div>
 
-    <InventoryTable
+    <div class="intake-mode-switch inventory-view-switch" role="group" aria-label="库存视图">
+      <button type="button" :aria-pressed="view==='summary'" :class="{active:view==='summary'}" @click="showSummary">物品汇总</button>
+      <button type="button" :aria-pressed="view==='batches'" :class="{active:view==='batches'}" @click="view='batches'">批次明细</button>
+    </div>
+    <div v-if="view==='summary'" class="inventory-group-summary">
+      <p v-if="!groups?.length && !depletedLowStock?.length" class="empty-state">{{ filtered?'没有匹配的物品，试试其他名称或位置':'暂无在库物品' }}</p>
+      <article v-for="item in depletedLowStock" :key="item.productId" class="depleted-stock-row">
+        <div><strong>{{ item.name }}</strong><p>已用完 · 余量 0{{ item.unit }}</p></div>
+        <button class="secondary-action" type="button" @click="emit('restock',item)">补货</button>
+      </article>
+      <button v-for="group in groups" :key="JSON.stringify([group.productId,group.unit])" class="inventory-group-row" type="button" :aria-pressed="selectedProduct===group.productId && selectedUnit===group.unit" @click="selectGroup(group.productId,group.unit)">
+        <strong>{{ group.name }} · 在库合计 {{ formatQuantity(group.quantity) }}{{ group.unit }}</strong>
+        <span>{{ group.locations.join('、') }} · {{ group.batchCount }} 个批次</span>
+        <span v-if="group.medicineGenericName || group.brand || group.specification">{{ [group.medicineGenericName?`通用名：${group.medicineGenericName}`:'',group.brand,group.specification].filter(Boolean).join(' · ') }}</span>
+        <small v-if="group.medicine">在库合计包含待核对及过期余量，使用前请查看包装。</small>
+        <span>最早已知期限：{{ group.earliestExpiry || '未记录' }} · 查看批次明细</span>
+      </button>
+    </div>
+    <button v-if="view==='batches' && selectedProduct" class="stock-filter" type="button" @click="showSummary">返回物品汇总 <X :size="13" /></button>
+    <InventoryTable v-if="view==='batches'"
       :items="items"
       :filtered="filtered"
       :quick-action-busy-id="quickActionBusyId"
@@ -99,7 +133,7 @@ const emit = defineEmits<{
       @quick-consume="(item, mode) => emit('quick-consume', item, mode)"
     />
 
-    <div v-if="inventoryCount" class="load-more-sentinel">
+    <div v-if="view==='batches' && inventoryCount" class="load-more-sentinel">
       <button
         v-if="hasMore"
         type="button"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, MapPinned, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
 import AboutPanel from "./AboutPanel.vue";
@@ -10,7 +11,7 @@ import PushSettingsPanel from "./PushSettingsPanel.vue";
 import RuntimeStatusPanel from "./RuntimeStatusPanel.vue";
 import type { AiStatus, Dashboard, Family, FamilyMember, Location, OcrStatus, SessionUser, StoragePlace, SystemStatus } from "../types/api";
 
-type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs";
+type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup";
 type ManageMode =
   | "create-family"
   | "rename-family"
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   (event: "refresh-runtime"): void;
 }>();
 
+const isAppAdmin=computed(()=>Boolean(props.session?.isAdmin || (props.session?.authenticated===false && props.session?.uid==='local-owner')));
 const profileInitial = computed(() => props.profileName.slice(0, 1) || "家");
 
 const totalStoragePlaceCount = computed(() =>
@@ -86,6 +88,11 @@ function locationInventoryCount(locationId: string) {
     </section>
 
     <section class="settings-menu" aria-label="我的配置">
+      <article v-if="isAppAdmin && (!expandedProfileSection || expandedProfileSection==='backup')" class="data-section settings-menu-item">
+        <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section','backup')"><Database :size="19" /><div><strong>备份与恢复</strong><span>完整备份、校验、恢复与迁移后权限分配</span></div><ChevronRight :size="16" /></button>
+        <div v-if="expandedProfileSection==='backup'" class="profile-panel"><BackupSettingsPanel /></div>
+      </article>
+      <p v-if="!isAppAdmin && expandedProfileSection==='backup'" class="form-warning">仅设备管理员可管理备份与恢复。</p>
       <article v-if="canManageFamily && (!expandedProfileSection || expandedProfileSection === 'family')" class="data-section settings-menu-item">
         <button
           class="profile-entry"

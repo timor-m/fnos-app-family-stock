@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MedicineIntakeFields from "./MedicineIntakeFields.vue";
+import {emptyMedicineProfile,type MedicineProfile} from "../../../shared/medicine";
 import { ref as overlayRef, toRef } from "vue";
 import { useOverlay } from "../composables/useOverlay";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
@@ -104,7 +106,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   updated: [];
-  completed: [];
+  completed: [result?:{batchId:string;productId:string;categoryId:string;name:string}];
   "storage-place-created": [];
   "next-saved": [];
 }>();
@@ -128,10 +130,13 @@ const captureMode = ref<"quick" | "detailed">("quick");
 const fileInputs: Partial<Record<ImageRole, HTMLInputElement>> = {};
 let pollTimer: number | null = null;
 let saveTimer: number | null = null;
-let savePromise: Promise<void> | null = null;
-let savePending = false;
+const saveError = ref('');
+let savePromise: Promise<boolean> | null = null;
+let leavingDraft = false;
 
 const form = ref({
+  medicine:emptyMedicineProfile(),
+  medicineBatchNumber:"",
   name: "",
   brand: "",
   categoryId: "",
@@ -219,6 +224,8 @@ const purchaseExtraFilled = computed(() =>
 function onPurchaseExtraToggle(event: Event) {
   purchaseExtraOpen.value = (event.target as HTMLDetailsElement).open;
 }
+const manualReviewPanel=ref<HTMLElement|null>(null);
+function focusManualReview(){manualReviewPanel.value?.scrollIntoView({block:'start',behavior:'smooth'});manualReviewPanel.value?.focus({preventScroll:true});}
 const canReextractAi = computed(() =>
   Boolean(
     draftId.value &&
@@ -245,6 +252,7 @@ const canRerunOcr = computed(() =>
 );
 
 function reset() {
+  saveError.value = '';
   for (const item of Object.values(uploads.value)) {
     if (item.preview.startsWith("blob:")) URL.revokeObjectURL(item.preview);
   }
@@ -259,6 +267,8 @@ function reset() {
   purchaseExtraOpen.value = false;
   captureMode.value = "quick";
   form.value = {
+    medicine:emptyMedicineProfile(),
+    medicineBatchNumber:"",
     name: "",
     brand: "",
     categoryId: "",
@@ -293,6 +303,7 @@ function mediaUrl(mediaId: string) {
 }
 
 function setFromValues(values: Record<string, unknown>) {
+  if (values.medicine && typeof values.medicine === "object") form.value.medicine={...emptyMedicineProfile(),...values.medicine as MedicineProfile};
   const keys = Object.keys(form.value) as Array<keyof typeof form.value>;
   for (const key of keys) {
     const value = values[key];
@@ -444,28 +455,30 @@ async function ensureDraft() {
   return created.id;
 }
 
-function saveDraftValues(): Promise<void> {
-  if (!draftId.value || detail.value?.status === "completed") return Promise.resolve();
-  if (savePromise) {
-    savePending = true;
-    return savePromise.then(() => (savePending ? saveDraftValues() : undefined));
-  }
+function saveDraftValues(): Promise<boolean> {
+  if (!draftId.value || detail.value?.status === "completed") return Promise.resolve(true);
+  if (savePromise) return savePromise;
 
-  savePending = false;
+  const id = draftId.value;
+  const payload = () => JSON.stringify({ values: { ...form.value, quantity: Number(form.value.quantity) || 1 } });
   savingDraft.value = true;
-  const values = { ...form.value, quantity: Number(form.value.quantity) || 1 };
-  savePromise = request(`intakes/${draftId.value}`, {
-    method: "PATCH",
-    body: JSON.stringify({ values })
-  })
-    .then(() => undefined)
-    .catch((err) => {
-      error.value = err instanceof Error ? err.message : "草稿保存失败";
-    })
-    .finally(() => {
+  savePromise = (async () => {
+    try {
+      let body: string;
+      do {
+        body = payload();
+        await request(`intakes/${id}`, { method: "PATCH", body });
+      } while (draftId.value === id && body !== payload());
+      saveError.value = "";
+      return true;
+    } catch (err) {
+      saveError.value = err instanceof Error ? err.message : "草稿保存失败";
+      return false;
+    } finally {
       savingDraft.value = false;
       savePromise = null;
-    });
+    }
+  })();
   return savePromise;
 }
 
@@ -615,7 +628,7 @@ async function rerunOcr() {
   rerunningOcr.value = true;
   error.value = "";
   try {
-    await saveDraftValues();
+    if (!await saveDraftValues()) return;
     await request(`intakes/${draftId.value}/ocr/rerun`, { method: "POST", body: "{}" });
     acceptedCandidateIds.value = new Set();
     seenCandidateIds.value = new Set();
@@ -634,7 +647,7 @@ async function reextractAi() {
   reextractingAi.value = true;
   error.value = "";
   try {
-    await saveDraftValues();
+    if (!await saveDraftValues()) return;
     await request(`intakes/${draftId.value}/ai/reextract`, { method: "POST", body: "{}" });
     acceptedCandidateIds.value = new Set();
     seenCandidateIds.value = new Set();
@@ -654,7 +667,7 @@ async function completeIntake() {
   try {
     const allCandidateIds = detail.value?.candidates.map((item) => item.id) || [];
     const accepted = [...acceptedCandidateIds.value];
-    await request(`intakes/${draftId.value}/complete`, {
+    const result=await request<{batchId:string;productId:string}>(`intakes/${draftId.value}/complete`, {
       method: "POST",
       body: JSON.stringify({
         values: {
@@ -667,7 +680,7 @@ async function completeIntake() {
         rejectedCandidateIds: allCandidateIds.filter((id) => !accepted.includes(id))
       })
     });
-    emit("completed");
+    emit("completed",{...result,categoryId:form.value.categoryId,name:form.value.name});
     emit("updated");
     emit("close");
   } catch (err) {
@@ -677,28 +690,32 @@ async function completeIntake() {
   }
 }
 
-async function saveAndCaptureNext() {
-  if (hasUploading.value || submitting.value || !draftId.value) return;
-  if (saveTimer) window.clearTimeout(saveTimer);
-  await saveDraftValues();
-  const keptLocationId = form.value.locationId;
-  const keptStoragePlaceId = form.value.storagePlaceId;
-  const keptMode = captureMode.value;
-  emit("updated");
-  emit("next-saved");
-  reset();
-  form.value.locationId = keptLocationId;
-  form.value.storagePlaceId = keptStoragePlaceId;
-  captureMode.value = keptMode;
+async function finishDraft(captureNext: boolean) {
+  if (leavingDraft || hasUploading.value || submitting.value) return;
+  leavingDraft = true;
+  try {
+    if (saveTimer) window.clearTimeout(saveTimer);
+    if (!await saveDraftValues()) return;
+    if (!captureNext) {
+      emit("close");
+      return;
+    }
+    const {locationId, storagePlaceId} = form.value;
+    const keptMode = captureMode.value;
+    emit("updated");
+    emit("next-saved");
+    reset();
+    form.value.locationId = locationId;
+    form.value.storagePlaceId = storagePlaceId;
+    captureMode.value = keptMode;
+  } finally {
+    leavingDraft = false;
+  }
 }
 
-async function close() {
-  if (hasUploading.value || submitting.value) return;
-  if (saveTimer) window.clearTimeout(saveTimer);
-  await saveDraftValues();
-  emit("close");
+function close() {
+  return finishDraft(false);
 }
-
 
 function formatCandidateValue(candidate: Candidate) {
   if (candidate.fieldKey === "categoryId") {
@@ -983,7 +1000,8 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             <span v-else-if="detail.status === 'completed'">AI 信息完整，已自动入库成功</span>
             <span v-else>已上传 {{ detail.media.length }} 张，完成 {{ detail.jobs.filter((job) => job.jobType === 'ocr' && job.status === 'completed').length }} 个 OCR 任务</span>
           </div>
-          <div v-if="detail.status === 'failed' || detail.processingStage === 'waiting_runtime' || canRerunOcr || canReextractAi" class="pipeline-actions">
+          <button v-if="detail.status==='failed' && canReview" type="button" class="primary-button" @click="focusManualReview">直接手动确认入库</button>
+          <details v-if="detail.status === 'failed' || detail.processingStage === 'waiting_runtime' || canRerunOcr || canReextractAi"><summary>识别与重试选项</summary><div class="pipeline-actions">
             <button v-if="canRerunOcr" type="button" :disabled="rerunningOcr" @click="rerunOcr">
               <LoaderCircle v-if="rerunningOcr" class="spin" :size="15" />
               <RefreshCw v-else :size="15" />
@@ -998,6 +1016,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               <RefreshCw :size="15" />重试
             </button>
           </div>
+          </details>
         </div>
 
         <section class="purchase-section">
@@ -1035,7 +1054,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </div>
         </section>
 
-        <section v-if="canReview" class="review-section">
+        <section v-if="canReview" ref="manualReviewPanel" tabindex="-1" class="review-section">
           <header>
             <div>
               <h3>确认识别结果</h3>
@@ -1088,6 +1107,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               v-model="form.shelfLifeValue"
               v-model:unit="form.shelfLifeUnit"
             />
+            <MedicineIntakeFields v-if="form.categoryId === 'category-medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
             <ExpiryDateField
               v-if="selectedCategory?.fields.expirationEnabled"
               v-model="form.expirationDate"
@@ -1100,14 +1120,15 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
         <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
         <footer class="modal-footer">
-          <p v-if="detail?.status === 'completed'"><CheckCircle2 :size="15" />已自动入库，可关闭窗口</p>
-          <p v-else-if="draftId && !canReview"><CheckCircle2 :size="15" />草稿已保存，可稍后继续</p>
+          <p v-if="saveError" role="alert">{{ saveError }} · 本次修改尚未保存 <button type="button" :disabled="savingDraft" @click="saveDraftValues">重试保存</button></p>
+          <p v-else-if="detail?.status === 'completed'"><CheckCircle2 :size="15" />已自动入库，可关闭窗口</p>
+          <p v-else-if="draftId && !canReview"><CheckCircle2 :size="15" />{{ savingDraft ? "正在保存草稿" : "可关闭后继续填写" }}</p>
           <button
             v-if="draftId && detail?.status !== 'completed'"
             class="secondary-action"
             type="button"
             :disabled="hasUploading || submitting"
-            @click="saveAndCaptureNext"
+            @click="finishDraft(true)"
           >
             <Camera :size="15" />
             保存并拍下一件

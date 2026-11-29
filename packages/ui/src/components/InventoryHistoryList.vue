@@ -10,6 +10,7 @@ defineProps<{
 
 const emit = defineEmits<{
   (event: "restock", item: InventoryHistoryItem): void;
+  (event: "medicine", item: InventoryHistoryItem): void;
 }>();
 
 const operationMap: Record<InventoryHistoryItem["transactionType"], { label: string; tone: string }> = {
@@ -72,6 +73,7 @@ function locationText(item: InventoryHistoryItem) {
           </div>
           <div class="history-right-actions">
             <div class="history-quantity">原数量 {{ quantityText(item) }}</div>
+            <button v-if="item.categoryKey === 'medicine'" type="button" class="secondary-action" @click="emit('medicine',item)">查看药品记录</button>
             <button class="quick-action-btn finish" type="button" @click="emit('restock', item)">
               <PackagePlus :size="13" />补货
             </button>

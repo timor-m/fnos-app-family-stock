@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { Camera, LoaderCircle, PackagePlus, Pencil, TriangleAlert } from "@lucide/vue";
+import MedicineIntakeFields from "./MedicineIntakeFields.vue";
+import type {MedicineProfile} from "../../../shared/medicine";
 import ChannelField from "./form/ChannelField.vue";
 import ChoiceChips from "./form/ChoiceChips.vue";
 import DateField from "./form/DateField.vue";
@@ -14,6 +16,8 @@ import QuantityInput from "./QuantityInput.vue";
 import type { Category, Location } from "../types/api";
 
 type ManualIntakeForm = {
+  medicine:MedicineProfile;
+  medicineBatchNumber:string;
   productId?: string;
   name: string;
   brand: string;
@@ -125,6 +129,7 @@ function onExtraToggle(event: Event) {
           <UnitField v-model="form.unit" required />
         </div>
 
+        <MedicineIntakeFields v-if="selectedCategory?.key === 'medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
         <ExpiryDateField
           v-if="selectedCategory?.fields.expirationEnabled"
           v-model="form.expirationDate"

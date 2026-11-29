@@ -1,3 +1,4 @@
+import {trackDataRequest} from "./data-maintenance";
 import { defineEventHandler, assertBodySize } from "h3";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -6,6 +7,7 @@ import { agentSettings, authenticateAgent } from "./agent-access.service";
 import { callAgentTool, listAgentTools } from "./agent-tools.service";
 
 export const handleAgentMcp = defineEventHandler(async event=>{
+ trackDataRequest(release=>{event.node.res.once('finish',release);event.node.res.once('close',release);});
  const settings=agentSettings(),origin=event.req.headers.get('origin');
  if(origin && (!settings.publicUrl || origin!==new URL(settings.publicUrl).origin)) return new Response('Origin is not allowed',{status:403});
  let grant;

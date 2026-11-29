@@ -690,7 +690,13 @@ button:disabled {
   margin-top: 10px;
 }
 
-.expiry-list article {
+.expiry-list > button {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
   display: grid;
   min-height: 58px;
   grid-template-columns: 38px minmax(0, 1fr) auto;
@@ -2657,7 +2663,7 @@ button:disabled {
     font-size: 12px;
   }
 
-  .expiry-list article {
+  .expiry-list > button {
     grid-template-columns: 34px minmax(0, 1fr) auto;
     gap: 8px;
   }
@@ -3655,3 +3661,90 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 .feedback-subpage.profile-subpage .profile-panel { padding:0; }
 
 .confirm-backdrop.confirm-backdrop { z-index:400; }
+
+/* Category-specific medicine detail, within the existing inventory entry. */
+.medicine-lifecycle-modal { width: min(760px, calc(100vw - 32px)); }
+.medicine-lifecycle-body { padding: 0 24px 24px; overflow-wrap: anywhere; }
+.medicine-lifecycle-body h3 { margin: 16px 0 12px; }
+.medicine-lifecycle-body details { margin-top: 18px; border-top: 1px solid #dfe6e2; padding-top: 14px; }
+.medicine-lifecycle-body summary { cursor: pointer; font-weight: 600; margin-bottom: 12px; }
+.medicine-lifecycle-summary { padding: 14px; background: #f5f8f6; border-radius: 12px; }
+.medicine-packages { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.medicine-packages > button { display: flex; flex-direction: column; gap: 7px; padding: 14px; text-align: left; border: 1px solid #dfe6e2; border-radius: 12px; background: white; }
+.medicine-packages > button.selected { border-color: #39775d; background: #edf7f1; }
+.medicine-packages span,.medicine-packages small { font-size: 12px; color: #64716a; }
+.medicine-use,.medicine-setup { padding: 16px 0; }
+.medicine-use > .field { margin-bottom: 14px; }
+.medicine-check { display: flex; gap: 8px; align-items: flex-start; padding: 12px 0; line-height: 1.6; }
+.medicine-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.medicine-history article { padding: 12px 0; border-bottom: 1px solid #e3e9e5; font-size: 13px; }
+.medicine-lifecycle-body textarea { white-space: pre-wrap; }
+@media(max-width:600px) { .medicine-packages { grid-template-columns: 1fr; } .medicine-lifecycle-modal { width: 100%; } .medicine-lifecycle-body { padding: 0 16px 20px; } }
+.inventory-table .row-action.medicine-use-entry { width: auto; min-width: 84px; min-height: 32px; height: auto; padding: 7px 10px; white-space: nowrap; font-size: 12px; color: #2e7155; background: #edf7f1; border-color: #d4e7dc; }
+
+.backup-settings-panel { min-width: 0; }
+.backup-settings-panel header p,.backup-settings-panel .backup-block > p { color: var(--muted); line-height: 1.7; }
+.backup-block { padding: 20px 0; border-top: 1px solid var(--line); margin-top: 16px; }
+.backup-block h3 { margin: 0 0 12px; }
+.backup-block .field { margin: 12px 0; }
+.backup-list > article { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 14px 0; }
+.backup-list small { display: block; color: var(--muted); margin-top: 6px; }
+.backup-preview,.backup-family { background: var(--surface-soft); padding: 16px; border-radius: 12px; margin-top: 16px; overflow-wrap: anywhere; }
+.backup-preview dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.backup-preview dt { color: var(--muted); font-size: 12px; }
+.backup-preview dd { margin: 6px 0; }
+.backup-job,.backup-message { background: #edf7f1; border: 1px solid #d4e7dc; border-radius: 10px; padding: 12px; margin: 16px 0; }
+.backup-job span { display: block; margin-top: 6px; }
+.backup-family summary { cursor: pointer; }
+@media(max-width:600px) { .backup-list > article { align-items: flex-start; flex-direction: column; } .backup-preview dl { grid-template-columns: 1fr; } }
+.backup-file-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+
+.inventory-group-summary { margin: 12px 0; padding: 0 18px 12px; }
+.inventory-group-summary > summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
+.inventory-group-row { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 14px; margin: 8px 0; border: 1px solid var(--line, #dde4dc); border-radius: 12px; background: transparent; color: inherit; overflow-wrap: anywhere; }
+.inventory-group-row[aria-pressed="true"] { border-color: var(--green); }
+.inventory-group-row span { font-size: 14px; }
+
+.stock-amount { display: block; font-size: 16px; white-space: nowrap; }
+.package-state { display: grid; gap: 4px; margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.inventory-view-switch { margin: 12px 18px; }
+.inventory-view-switch button { min-height: 44px; font-size: 14px; }
+.stock-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface, #fff); }
+.stock-receipt > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.stock-receipt p { margin: 5px 0 0; color: var(--muted); }
+@media (max-width: 760px), (pointer: coarse) {
+  .inventory-table tr { grid-template-columns: minmax(0, 1fr); padding: 16px 12px; gap: 9px; }
+  .inventory-table td { width: 100%; border-radius: 0; background: transparent; padding: 0; font-size: 14px; line-height: 1.5; }
+  .inventory-table td::before { min-width: 56px; font-size: 13px; }
+  .inventory-table .table-product strong { font-size: 16px; line-height: 1.5; }
+  .inventory-table .table-product small { white-space: normal; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .inventory-table td.quantity-cell { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; text-align: left; }
+  .quantity-cell .package-state { grid-column: 2; margin-top: 0; }
+  .inventory-table .stock-amount { font-size: 18px; }
+  .inventory-table .cell-subtitle { font-size: 13px; text-align: left; }
+  .inventory-table .row-action, .inventory-table .row-action.medicine-use-entry, .inventory-table .quick-action-btn { min-width: 44px; min-height: 44px; height: auto; font-size: 14px; }
+  .stock-receipt .primary-button, .stock-receipt .secondary-action { min-height: 44px; }
+}
+
+.inventory-group-row { background: var(--surface); border-color: var(--line-strong); line-height: 1.5; cursor: pointer; }
+.inventory-group-row:hover { border-color: var(--green); background: var(--surface-soft); }
+.inventory-group-row:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.inventory-group-row strong { font-size: 15px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .inventory-view-switch { margin: 12px; }
+  .inventory-view-switch button { font-size: 16px; }
+  .inventory-group-summary { padding: 0 12px 12px; }
+  .inventory-group-row strong { font-size: 16px; }
+}
+
+.depleted-stock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.depleted-stock-row p { margin: 4px 0 0; }
+.depleted-stock-row button { min-height: 44px; flex-shrink: 0; }

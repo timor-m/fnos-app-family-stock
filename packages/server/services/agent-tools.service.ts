@@ -71,6 +71,7 @@ function prepare(grant:AgentGrant,tool:string,args:Record<string,any>) {
   for(const key of ['expirationDate','productionDate','purchasedAt']) {if(args[key]&&(!Number.isFinite(Date.parse(`${args[key]}T00:00:00Z`))||new Date(`${args[key]}T00:00:00Z`).toISOString().slice(0,10)!==args[key])) agentError('日期无效');}
  } else {
   const item=batch(grant,args.batchId); if(item.version!==args.expectedVersion) agentError('STALE_VERSION：库存已变动，请重新查询',409);
+  if(db.prepare("SELECT 1 FROM products WHERE id=? AND category_id='category-medicine'").get(item.productId)) agentError('药品需按实际包装记录使用，请在应用中打开药品详情',409);
   if(item.status!=='active'||item.quantity<args.quantity) agentError('库存不足',409);
   parseStockOperationInput(params);if(args.operationType==='transfer') validatePlace(grant,args.toLocationId,args.toStoragePlaceId);
   snapshot={displayName:item.name,unit:item.unit,locationName:item.locationName,beforeQuantity:item.quantity,afterQuantity:item.quantity-args.quantity,toLocationName:args.toLocationId?(db.prepare('SELECT name FROM locations WHERE id=?').get(args.toLocationId) as any)?.name:undefined};

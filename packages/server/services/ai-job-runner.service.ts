@@ -1,3 +1,4 @@
+import {maintenanceOperation} from "./data-maintenance";
 import { getDatabase } from "../database/client";
 import { createId } from "../utils/identifier";
 import { getAppConfig } from "../utils/runtime-config";
@@ -491,6 +492,7 @@ function autoStockReadiness(
 ) {
   const category = getCategoryAutoMeta(categoryId);
   if (!category) return { ok: false, reason: "品类不存在" };
+  if (category.systemKey === "medicine") return {ok:false,reason:"药品分类、规格及有效期需要人工确认"};
   const fields = parseJson<{ required?: string[]; expirationEnabled?: boolean }>(category.fieldsJson, {});
   const values = auto.values;
   const name = typeof values.name === "string" ? values.name.trim() : "";
@@ -828,7 +830,7 @@ class AiJobRunner {
   }
 
   private async tick() {
-    if (this.working || this.stopped) return this.schedule();
+    if (this.working || this.stopped || maintenanceOperation()) return this.schedule();
     this.working = true;
     try {
       this.recoverExpiredJobs();
@@ -878,6 +880,8 @@ class AiJobRunner {
       runnerStarted: this.started && !this.stopped
     };
   }
+
+  isWorking(){return this.working;}
 
   stop() {
     this.stopped = true;

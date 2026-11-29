@@ -30,6 +30,8 @@ const session = ref<SessionUser | null>(null);
 const selectedFamilyId = ref("");
 const selectedLocationId = ref("");
 const selectedStoragePlaceId = ref("");
+const inventoryProduct = ref("");
+const inventoryUnit = ref("");
 const inventoryStock = ref<"" | "low">("");
 const dataVersion = ref(0);
 const historyPending = ref(false);
@@ -105,6 +107,8 @@ async function loadDashboard(options: { appendInventory?: boolean; search?: stri
     if (options.search) params.set("search", options.search);
     if (selectedLocationId.value) params.set("locationId", selectedLocationId.value);
     if (selectedStoragePlaceId.value) params.set("storagePlaceId", selectedStoragePlaceId.value);
+    if(inventoryProduct.value)params.set("productId",inventoryProduct.value);
+    if(inventoryUnit.value)params.set("unit",inventoryUnit.value);
     if (inventoryStock.value) params.set("stock", inventoryStock.value);
     const nextDashboard = await request<Dashboard>(`dashboard?${params.toString()}`, { signal: dashboardController.signal });
     if (sequence !== dashboardSequence || familyId !== selectedFamilyId.value) return;
@@ -172,6 +176,7 @@ async function refreshProcessingState() {
 }
 
 function clearFamilyScopedState() {
+  inventoryProduct.value="";inventoryUnit.value="";
   selectedLocationId.value = "";
   selectedStoragePlaceId.value = "";
   familyMembers.value = {};
@@ -200,6 +205,8 @@ export function useAppContext() {
     selectedLocationId,
     selectedStoragePlaceId,
     inventoryStock,
+    inventoryProduct,
+    inventoryUnit,
     dataVersion,
     currentFamily,
     currentLocationName,

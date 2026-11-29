@@ -156,7 +156,10 @@ export function parseOcrLines(
       continue;
     }
 
-    const productNameMatch = text.match(/(?:产品名称|品名|商品名称)[：:]\s*(.+)$/i);
+    if (/国药准字\s*[A-Za-z]\s*\d{8}/.test(text)) {
+      candidates.push(candidate("categoryId", "category-medicine", imageId, line, 0.98));
+    }
+    const productNameMatch = text.match(/(?:产品名称|品名|商品名称|通用名称)[：:]\s*(.+)$/i);
     if (productNameMatch) {
       const name = cleanProductName(productNameMatch[1]);
       if (name && !/^(见瓶体|见包装|详见包装)$/i.test(name)) {

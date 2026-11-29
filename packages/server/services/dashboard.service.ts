@@ -1,3 +1,4 @@
+import {getMedicineSummary,medicineAvailableStock} from "./medicine-summary.service";
 import { getDatabase } from "../database/client";
 import { getFamilyRole } from "../utils/access-control";
 import type { RequestUser } from "../utils/request-user";
@@ -17,6 +18,7 @@ type InventoryRow = {
   batchId: string;
   productId: string;
   name: string;
+  medicineGenericName: string | null;
   brand: string | null;
   specification: string | null;
   ingredients: string | null;
@@ -62,6 +64,8 @@ type DashboardOptions = {
   search?: string;
   storagePlaceId?: string;
   stock?: "low";
+  productId?: string;
+  unit?: string;
 };
 
 function clampPageLimit(value: number | undefined) {
@@ -76,7 +80,7 @@ function clampPageOffset(value: number | undefined) {
 
 function matchesInventorySearch(row: InventoryRow & { coverImageUrl: string | null }, search: string) {
   if (!search) return true;
-  return [row.name, row.brand, row.specification, row.categoryName, row.locationName, row.storagePlaceName]
+  return [row.name, row.medicineGenericName, row.brand, row.specification, row.categoryName, row.locationName, row.storagePlaceName]
     .filter(Boolean)
     .some((value) => value!.toLowerCase().includes(search));
 }
@@ -98,6 +102,9 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
         lowStockCount: 0,
         pendingCount: 0
       },
+      depletedLowStock: [],
+      inventoryGroups: [],
+      medicineReview: [],
       expiring: [],
       lowStock: [],
       recent: [],
@@ -126,6 +133,7 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
       b.id AS batchId,
       p.id AS productId,
       p.name,
+      CASE WHEN c.system_key='medicine' THEN (SELECT json_extract(mp.data_json, '$.genericName') FROM medicine_profiles mp WHERE mp.product_id=p.id) ELSE NULL END AS medicineGenericName,
       p.brand,
       p.specification,
       p.ingredients,
@@ -180,12 +188,16 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
       b.created_at DESC
   `).all(...locationParams) as InventoryRow[];
 
-  const inventory = inventoryRows.map((row) => ({
-    ...row,
-    coverImageUrl: row.coverImageId ? `${gatewayPrefix}/api/media/${row.coverImageId}?variant=thumb` : null
-  }));
+  const inventory = inventoryRows.map((row) => {
+    const result={...row,coverImageUrl:row.coverImageId ? `${gatewayPrefix}/api/media/${row.coverImageId}?variant=thumb` : null};
+    if(row.categoryKey!=='medicine')return result;
+    const medicine=getMedicineSummary(row.batchId,row.expirationDate);
+    const managementExpirationDate=medicine.configured?medicine.earliestExpiry:row.expirationDate;
+    const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+    return {...result,medicine,managementExpirationDate,daysRemaining:managementExpirationDate?Math.round((Date.parse(managementExpirationDate)-Date.parse(today))/86400000):null};
+  });
   const searchedInventory = inventory.filter((row) => matchesInventorySearch(row, search));
-  const lowStockRows = db.prepare(`
+  const lowStockRows = (db.prepare(`
     SELECT
       p.id AS productId,
       p.category_id AS categoryId,
@@ -201,14 +213,25 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
       AND p.deleted_at IS NULL
       AND p.low_stock_threshold IS NOT NULL
     GROUP BY p.id
-    HAVING quantity <= threshold
     ORDER BY quantity ASC, p.name
-  `).all(familyId) as LowStockRow[];
+  `).all(familyId) as LowStockRow[]).map(row=>({...row,quantity:row.categoryId==='category-medicine'?medicineAvailableStock(row.productId):row.quantity})).filter(row=>row.quantity<=row.threshold);
   const lowStockIds = new Set(lowStockRows.map((row) => row.productId));
   const listedInventory = options.stock === "low"
     ? searchedInventory.filter((row) => lowStockIds.has(row.productId))
     : searchedInventory;
-  const inventoryPage = listedInventory.slice(inventoryOffset, inventoryOffset + inventoryLimit);
+  const groups=new Map<string,{productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean}>();
+  for(const row of listedInventory){
+    const key=JSON.stringify([row.productId,row.unit]);
+    const group=groups.get(key)||{productId:row.productId,name:row.name,brand:row.brand,specification:row.specification,medicineGenericName:row.medicineGenericName,unit:row.unit,quantity:0,batchCount:0,locations:[],earliestExpiry:null,medicine:row.categoryKey==='medicine'};
+    group.quantity=Number((group.quantity+Number(row.quantity)).toFixed(9));group.batchCount++;
+    const location=[row.locationName,row.storagePlaceName].filter(Boolean).join(' · ');
+    if(!group.locations.includes(location))group.locations.push(location);
+    const expiry='managementExpirationDate' in row?row.managementExpirationDate:row.expirationDate;
+    if(expiry&&(!group.earliestExpiry||expiry<group.earliestExpiry))group.earliestExpiry=expiry;
+    groups.set(key,group);
+  }
+  const matchingInventory=listedInventory.filter(row=>(!options.productId||row.productId===options.productId)&&(!options.unit||row.unit===options.unit));
+  const inventoryPage = matchingInventory.slice(inventoryOffset, inventoryOffset + inventoryLimit);
   const productIds = new Set(inventory.map((row) => row.productId));
   const expiring = inventory.filter(
     (row) => row.daysRemaining !== null && row.daysRemaining >= 0 && row.daysRemaining <= 30
@@ -246,7 +269,11 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
 
   return {
     summary,
-    expiring: [...expired, ...expiring],
+    medicineReview: inventory.filter(row=>'medicine' in row && (!row.medicine.configured || row.medicine.unknownCount>0 || row.medicine.unknownExpiryCount>0)),
+    expiring: [...expired, ...expiring].sort((a, b) => a.daysRemaining! - b.daysRemaining!),
+    depletedLowStock: options.stock === "low" && !locationId && !options.storagePlaceId
+      ? lowStockRows.filter(row => !productIds.has(row.productId) && [row.name, row.brand, row.specification].some(value => value?.toLowerCase().includes(search)))
+      : [],
     lowStock: lowStockRows.slice(0, 8).map((row) => ({
       ...row,
       quantity: Number(row.quantity),
@@ -256,10 +283,11 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 8),
     inventory: inventoryPage,
-    inventoryCount: listedInventory.length,
+    inventoryGroups:[...groups.values()],
+    inventoryCount: matchingInventory.length,
     inventoryOffset,
     inventoryLimit,
-    inventoryHasMore: inventoryOffset + inventoryPage.length < listedInventory.length,
+    inventoryHasMore: inventoryOffset + inventoryPage.length < matchingInventory.length,
     locationBatchCounts
   };
 }
