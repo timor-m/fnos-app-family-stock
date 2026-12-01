@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { defineComponent, nextTick, ref } from 'vue';
 import ModalFrame from '../../packages/ui/src/components/form/ModalFrame.vue';
 import FormSelect from '../../packages/ui/src/components/form/FormSelect.vue';
+import DateField from '../../packages/ui/src/components/form/DateField.vue';
 import PageSkeleton from '../../packages/ui/src/components/PageSkeleton.vue';
 import { useConfirm } from '../../packages/ui/src/composables/useConfirm';
 
@@ -38,6 +39,26 @@ describe('shared overlays', () => {
     await nextTick(); (document.querySelector('#last') as HTMLElement).focus(); key('Tab');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('关闭');
     w.unmount(); expect(document.body.style.overflow).toBe('');
+  });
+  it('picks a date across the year boundary and clears the selected value', async () => {
+    const w = mount(DateField, { props: { modelValue: '2026-12-31', ariaLabel: '到期日期' }, attachTo: document.body }); wrappers.push(w);
+    await w.get('.date-field-trigger').trigger('click'); await flushPromises();
+    (document.querySelector('[aria-label="下个月"]') as HTMLElement).click(); await nextTick();
+    (document.querySelector('[aria-label="2027-01-01"]') as HTMLElement).click(); await nextTick();
+    expect(w.emitted('update:modelValue')?.[0]).toEqual(['2027-01-01']);
+    expect(document.querySelector('.date-field-panel')).toBeNull();
+    await w.setProps({ modelValue: '2027-01-01' });
+    await w.get('.date-field-clear').trigger('click');
+    expect(w.emitted('update:modelValue')?.[1]).toEqual(['']);
+  });
+  it('dismisses the options using its close button without changing the selection', async () => {
+    const w = mount(FormSelect, { props: { modelValue: 'a', options: [{ value: 'a', label: '现有位置' }] }, attachTo: document.body }); wrappers.push(w);
+    (w.get('.form-select-trigger').element as HTMLElement).focus();
+    await w.get('.form-select-trigger').trigger('click'); await flushPromises();
+    (document.querySelector('[aria-label="关闭选项选择"]') as HTMLElement).click(); await nextTick();
+    expect(document.querySelector('.form-select-panel')).toBeNull();
+    expect(w.emitted('update:modelValue')).toBeUndefined();
+    expect(document.activeElement).toBe(w.get('.form-select-trigger').element);
   });
 });
 

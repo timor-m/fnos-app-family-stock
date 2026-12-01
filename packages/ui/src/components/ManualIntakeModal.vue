@@ -84,15 +84,17 @@ function onExtraToggle(event: Event) {
     title="文字录入"
     description="名称、数量、放到哪"
     title-id="intake-title"
+    panel-class="stock-form-modal"
     @close="emit('close')"
   >
-    <form class="intake-form" @submit.prevent="emit('submit')">
+    <form class="intake-form stock-modal-form" @submit.prevent="emit('submit')">
+      <div class="stock-modal-content">
       <div class="intake-mode-switch" role="tablist" aria-label="录入方式">
         <button class="active" type="button" role="tab" aria-selected="true">
           <Pencil :size="16" />
           文字录入
         </button>
-        <button type="button" role="tab" aria-selected="false" @click="emit('switch-photo')">
+        <button type="button" role="tab" aria-selected="false" :disabled="submitting" @click="emit('switch-photo')">
           <Camera :size="16" />
           拍照录入
         </button>
@@ -162,8 +164,9 @@ function onExtraToggle(event: Event) {
 
       <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
+      </div>
       <footer class="modal-footer">
-        <button class="cancel-button" type="button" @click="emit('close')">取消</button>
+        <button class="cancel-button" type="button" :disabled="submitting" @click="emit('close')">取消</button>
         <button class="primary-button" type="submit" :disabled="submitting || !form.categoryId || !form.locationId">
           <LoaderCircle v-if="submitting" class="spin" :size="18" />
           <PackagePlus v-else :size="18" />

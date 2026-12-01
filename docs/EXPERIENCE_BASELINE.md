@@ -1,12 +1,16 @@
 # 家藏 UI 与交互基线
 
-关于页从项目元数据读取版本、运行环境与源代码链接，不返回数据路径或密钥。反馈页复用健康档案的统一 Apps 协议，应用身份为 `fnos-app-family-stock`，工单 appKey 为 `family-stock`；支持附件、进度、补充和解决验证，失败保留输入，重试复用幂等 Key。环境只发版本、部署模式、平台、架构、Node 与 schema 版本。
+关于页从项目元数据读取版本、运行环境与源代码链接，不返回数据路径或密钥。反馈页使用 `/apps/v1` 通用 Apps 协议，应用由请求头 `x-app-id: fnos-app-family-stock` 确定，提交 JSON 和附件表单不发送 `appKey`（该字段属于旧健康档案协议）；支持附件、进度、补充和解决验证，失败保留输入，重试复用幂等 Key。环境只发版本、部署模式、平台、架构、Node 与 schema 版本。
+
+2026-11-30 对照 next-admin 的 `apps/server/server/health/http.ts`、`contract.ts` 核实：写操作必填 `Idempotency-Key`（8–80 位字母、数字、下划线或连字符）；fnOS 有有效机器标识时只发送 `x-device-id`，不发送 `x-client-id`。`x-version` 和服务端生成的 `User-Agent` 是可选元信息，不转发浏览器 UA。通用提交严格接受 `category、title、description、reproductionSteps?、attachmentIds、environment?`：标题最多 80 字、描述 3000 字、复现步骤 2000 字且仅 problem 可填；附件上传只发送 `file`，由 FormData 生成 boundary。旧 `appKey: family-stock` 会导致提交和上传返回 400。
 
 2026-11-28 实连列表返回 404「应用不存在」：统一服务当时尚需登记家藏，当前未实际提交工单或上传附件。桌面和 390px 页面已检查；提交、进度与身份测试使用 mock。消融保留现有设置表与弹窗，未复制健康档案业务字段或通知队列，移除未用的反馈跨页草稿工具。
 
 本轮参照 `fnos-app-nuxt-template/docs/EXPERIENCE_BASELINE.md` 的行为规范，以及健康档案的触屏导航、设置菜单和二级页结构。保留家藏绿色、暖灰配色与现有业务接口，不迁移框架。
 
 ## 后续开发默认规则
+
+反馈提醒：前端启动时在后台检查当前安装的反馈列表（每页 50 条，读完分页），不阻塞库存加载、不增加后台轮询。版本大于 1 且超过当前浏览器已读版本的反馈会点亮顶部消息红点，并出现在待处理弹窗的“反馈更新”中；点击按编号跳转 `/me/feedback?feedback=编号`。仅详情成功加载后记录已读，失败保留提醒；已读记录沿用 `family-stock.feedback-seen`，保存在当前浏览器，其他未读反馈与库存提醒不受影响。反馈列表和顶部入口复用同一份响应式已读状态。
 
 - 复用 AppShell，触屏顶部提供家庭选择，桌面使用侧栏。设置入口使用分组菜单，具体配置使用现有 `/me/*` 路由及返回箭头，不再在菜单内展开长表单。
 - 底部安全区统一为 `--safe-bottom: max(12px, env(safe-area-inset-bottom, 0px))`。导航占位、提示和弹窗都考虑安全区；HTML 必须保留 `viewport-fit=cover`。

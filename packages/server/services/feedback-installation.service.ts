@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { getDatabase } from '../database/client';
 
 const key = 'x-client-id';
-/** Unified apps gateway id; distinct from body/storage key `family-stock`. */
+/** Unified apps gateway identity; generic feedback bodies do not carry appKey. */
 export const FEEDBACK_APP_ID = 'fnos-app-family-stock';
 const deviceIdPattern = /^[A-Za-z0-9][A-Za-z0-9._+:-]{7,127}$/;
 

@@ -8,6 +8,22 @@ vi.mock('../../packages/ui/src/utils/api', async importOriginal => ({
   request: vi.fn()
 }));
 
+it('keeps confirmation visible before recognition and enables it when the draft is ready', async () => {
+  const wrapper = mount(PhotoIntakeModal, {
+    props:{open:false, family:null, categories:[], selectedLocationId:'', intakeId:''},
+    global:{stubs:{Teleport:true}}
+  });
+  try {
+    await wrapper.setProps({open:true});
+    expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeDefined();
+    await wrapper.setProps({open:false});
+    vi.mocked(request).mockResolvedValueOnce({id:'review',version:1,status:'needs_review',processingStage:'needs_review',locationId:'home',categoryId:'food',userValues:{name:'演示商品'},media:[],jobs:[],ocrResults:[],candidates:[]});
+    await wrapper.setProps({open:true,intakeId:'review'});
+    await flushPromises();
+    expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeUndefined();
+  } finally { wrapper.unmount(); }
+});
+
 it('keeps the current draft after failed next and close, and retries the same values', async () => {
   const api = vi.mocked(request);
   api.mockResolvedValueOnce({id:'draft',status:'draft',userValues:{quantity:7},media:[],jobs:[],ocrResults:[],candidates:[]});

@@ -11,7 +11,8 @@ import { useOverlay } from "../composables/useOverlay";
 import { useUnsavedChanges } from "../composables/useUnsavedChanges";
 import { request } from "../utils/api";
 import { feedbackEnvironment, feedbackEnvironmentPayload, feedbackSnapshotDisplay, type FeedbackAbout, type FeedbackEnvironment } from "../utils/feedback-environment";
-import { requestFeedback, feedbackStatus, feedbackStatusTone, feedbackHasUnseenUpdate, feedbackCategory, createFeedbackOperation, postFeedback, type FeedbackTicket } from "../utils/feedback-service";
+import { requestFeedback, feedbackStatus, feedbackStatusTone, feedbackCategory, createFeedbackOperation, postFeedback, type FeedbackTicket } from "../utils/feedback-service";
+import { useFeedbackNotifications } from '../composables/useFeedbackNotifications';
 import { createUuid } from "../utils/uuid";
 import { useToast } from "../composables/useToast";
 
@@ -26,18 +27,14 @@ const page=ref(1), total=ref(0), eventPage=ref(1);
 const message=ref('');
 const operation=createFeedbackOperation();
 const uploaded=new WeakMap<File,{key:string;id?:number;at?:number}>();
-const seenKey='family-stock.feedback-seen';
-function readSeen(){try{const value=JSON.parse(localStorage.getItem(seenKey)||'{}');return value&&typeof value==='object'?value as Record<string,number>:{};}catch{return {};}}
-const seen=ref(readSeen());
-function remember(raw:FeedbackTicket){if(!raw.number||!Number.isSafeInteger(raw.version))return;const next={...seen.value,[raw.number]:raw.version};seen.value=next;try{localStorage.setItem(seenKey,JSON.stringify(next));}catch{/* 记不住已读版本时，列表仍显示未读标记 */}}
-function unseenReply(item:Feedback){const known=seen.value[item.id];return feedbackHasUnseenUpdate(item.raw.version,typeof known==='number'?known:undefined);}
+const { hasUnreadFeedback, updateFeedbackTickets, rememberFeedback: remember } = useFeedbackNotifications();
 function present(raw:FeedbackTicket):Feedback {return {raw,id:raw.number,title:raw.title,category:feedbackCategory[raw.category]||raw.category,status:feedbackStatus[raw.status]||raw.status,description:raw.description||'',reply:raw.fixedVersion?'修复版本 '+raw.fixedVersion:'更新于 '+new Date(raw.updatedAt).toLocaleString()};}
 let listSequence=0, detailSequence=0;
 async function loadList() {
   const seq=++listSequence;loading.value=true;listError.value='';
   const params=new URLSearchParams({page:String(page.value),pageSize:'20'});
   if(query.value.trim()) params.set(/^(?:[BSO]\d{4,20}|FB-\d{4}-\d{6,20})$/i.test(query.value.trim())?'number':'q',/^(?:[BSO]\d|FB-)/i.test(query.value.trim())?query.value.trim().toUpperCase():query.value.trim());
-  try {const result=await requestFeedback<{items:FeedbackTicket[];total:number}>('tickets?'+params);if(seq===listSequence){mine.value=result.items.map(present);total.value=result.total;}}
+  try {const result=await requestFeedback<{items:FeedbackTicket[];total:number}>('tickets?'+params);if(seq===listSequence){mine.value=result.items.map(present);total.value=result.total;updateFeedbackTickets(result.items);}}
   catch(e){if(seq===listSequence) listError.value=e instanceof Error?e.message:'反馈加载失败';}
   finally {if(seq===listSequence) loading.value=false;}
 }
@@ -70,7 +67,7 @@ watch(() => route?.query.feedback, async number => {
     const result = await requestFeedback<FeedbackTicket>('tickets/'+number+'?eventPage=1&eventPageSize=10');
     if (route?.query.feedback !== number) return;
     selected.value=present(result);remember(result);eventPage.value=1;screen.value='detail';detailError.value='';
-  } catch (cause) { detailError.value=cause instanceof Error ? cause.message : '反馈详情加载失败';toast.showToast(detailError.value); }
+  } catch (cause) { detailError.value=cause instanceof Error ? cause.message : '反馈详情加载失败';toast.showToast(detailError.value, 'error'); }
 }, { immediate: true });
 const attachments = ref<File[]>([]);
 const messageAttachments = ref<File[]>([]);
@@ -159,7 +156,7 @@ async function updateFeedback(action:'message'|'confirm'|'reopen') {
 async function copyNumber() {
   if (!selected.value) return;
   const copied = await copyTextToClipboard(selected.value.id);
-  toast.showToast(copied ? "反馈编号已复制" : "复制失败，请手动选择编号");
+  toast.showToast(copied ? "反馈编号已复制" : "复制失败，请手动选择编号", copied ? 'success' : 'error');
 }
 function openDetail(item: Feedback) { selected.value = item; screen.value = "detail";eventPage.value=1;message.value="";void loadDetail(); }
 function sortedProgress(events: FeedbackTicket['events']) {
@@ -216,7 +213,7 @@ function progressActor(actorType: string) {
             <button v-if="!query" class="feedback-secondary" @click="openForm">提交第一条反馈</button>
           </div>
           <button v-for="item in items" :key="item.id" class="feedback-row" :disabled="loading" @click="openDetail(item)">
-            <div><div class="row-meta"><span>{{ item.id }}</span><span>{{ item.category }}</span><span v-if="unseenReply(item)" class="feedback-unseen">有新回复</span></div><h3>{{ item.title }}</h3><p>{{ item.reply }}</p></div>
+            <div><div class="row-meta"><span>{{ item.id }}</span><span>{{ item.category }}</span><span v-if="hasUnreadFeedback(item.raw)" class="feedback-unseen">有新回复</span></div><h3>{{ item.title }}</h3><p>{{ item.reply }}</p></div>
             <span class="feedback-status" :class="feedbackStatusTone(item.raw.status)">{{ item.status }}</span><ChevronRight :size="17" />
           </button>
         </div>

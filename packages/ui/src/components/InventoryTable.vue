@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {inventoryExpiry} from '../utils/inventory-presentation';
-import { CheckCheck, Minus, MoreHorizontal, PackageOpen } from "@lucide/vue";
+import { CalendarDays, CheckCheck, MapPin, Minus, MoreHorizontal, PackageOpen } from "@lucide/vue";
 import type { InventoryItem } from "../types/api";
 
 defineProps<{
@@ -22,7 +22,7 @@ function formatQuantity(value: number) {
 
 function formatDate(value: string | null) {
   if (!value) {
-    return "未设置";
+    return "未设置期限";
   }
 
   return new Intl.DateTimeFormat("zh-CN", {
@@ -63,7 +63,7 @@ function productSubtitle(item: InventoryItem) {
 }
 
 function locationLabel(item: InventoryItem) {
-  return item.storagePlaceName ? `${item.locationName} · ${item.storagePlaceName}` : item.locationName;
+  return [item.locationName, item.storagePlaceName].filter(Boolean).join(' · ') || '未设置位置';
 }
 </script>
 
@@ -103,15 +103,17 @@ function locationLabel(item: InventoryItem) {
               </div>
             </div>
           </td>
-          <td v-if="showExpiryFirst" data-label="到期状态">
+          <td v-if="showExpiryFirst" class="expiry-cell" data-label="到期状态">
+            <CalendarDays class="inventory-cell-icon" :size="12" aria-hidden="true" :title="inventoryExpiry(item).label" />
             <span :class="['status-chip', expiryClass(item.daysRemaining)]">
               {{ expiryLabel(item.daysRemaining) }}
             </span>
             <small class="cell-subtitle">{{ inventoryExpiry(item).label }} · {{ formatDate(inventoryExpiry(item).date) }}</small>
           </td>
-          <td v-else data-label="品类">{{ item.categoryName }}</td>
-          <td data-label="存放位置">
-            <span>{{ locationLabel(item) }}</span>
+          <td v-else class="category-cell" data-label="品类">{{ item.categoryName || '未设置品类' }}</td>
+          <td class="location-cell" data-label="存放位置">
+            <MapPin class="inventory-cell-icon" :size="12" aria-hidden="true" />
+            <span :title="locationLabel(item)">{{ locationLabel(item) }}</span>
           </td>
           <td class="quantity-cell" data-label="库存">
             <strong class="stock-amount">{{ formatQuantity(item.medicine?.configured?item.medicine.quantity:item.quantity) }} {{ item.medicine?.configured?item.medicine.unit:item.unit }}</strong>
@@ -120,8 +122,9 @@ function locationLabel(item: InventoryItem) {
               <span v-else>待确认实际包装</span>
             </div>
           </td>
-          <td v-if="showExpiryFirst" data-label="品类">{{ item.categoryName }}</td>
+          <td v-if="showExpiryFirst" class="category-cell" data-label="品类">{{ item.categoryName || '未设置品类' }}</td>
           <td v-else class="expiry-cell" :data-label="inventoryExpiry(item).label">
+            <CalendarDays class="inventory-cell-icon" :size="12" aria-hidden="true" :title="inventoryExpiry(item).label" />
             <span :class="item.daysRemaining !== null ? ['date-status', expiryClass(item.daysRemaining)] : ''">
               {{ formatDate(inventoryExpiry(item).date) }}
             </span>

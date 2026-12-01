@@ -1,6 +1,6 @@
 import { readonly, ref } from "vue";
 
-export type ToastType = "success" | "error" | "dark";
+export type ToastType = "success" | "error" | "info";
 
 export type ToastActionOptions = {
   actionLabel?: string;

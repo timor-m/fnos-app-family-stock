@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useOverlay } from "../../composables/useOverlay";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { Check, ChevronDown } from "@lucide/vue";
+import { Check, ChevronDown, X } from "@lucide/vue";
 
 type Option = { value: string; label: string; disabled?: boolean };
 
@@ -72,7 +72,11 @@ watch(open, (value) => {
   document[action]("touchstart", onPointerDown);
   window[action]("resize", place);
   window[action]("scroll", place, true);
-  if (value) nextTick(place);
+  if (value) nextTick(async () => {
+    place();
+    await nextTick();
+    panel.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  });
 });
 
 watch(() => props.disabled, (disabled) => {
@@ -96,7 +100,7 @@ useOverlay(open, panel, () => { open.value = false; });
       :disabled="disabled"
       :aria-label="ariaLabel"
       :aria-expanded="open"
-      aria-haspopup="listbox"
+      aria-haspopup="dialog"
       @click="toggle"
     >
       <span :class="{ placeholder: !current }">{{ current?.label || placeholder }}</span>
@@ -104,23 +108,29 @@ useOverlay(open, panel, () => { open.value = false; });
     </button>
     <Teleport to="body">
       <div v-if="open" ref="layer" class="form-select-layer" @click.self="open = false">
-        <div ref="panel" tabindex="-1" class="form-select-panel" :style="panelStyle" role="listbox" :aria-label="ariaLabel">
+        <div ref="panel" tabindex="-1" class="form-select-panel" :style="panelStyle" role="dialog" aria-modal="true" :aria-label="ariaLabel">
           <span class="sheet-grabber" aria-hidden="true"></span>
-          <p v-if="!options.length" class="form-select-empty">暂无可选项</p>
-          <button
-            v-for="option in options"
-            :key="option.value"
-            type="button"
-            class="form-select-option"
-            :class="{ selected: option.value === modelValue }"
-            :disabled="option.disabled"
-            role="option"
-            :aria-selected="option.value === modelValue"
-            @click="pick(option)"
-          >
-            <span>{{ option.label }}</span>
-            <Check :size="16" class="form-select-check" :class="{ inactive: option.value !== modelValue }" />
-          </button>
+          <header class="picker-header">
+            <strong>{{ ariaLabel }}</strong>
+            <button type="button" class="icon-button" aria-label="关闭选项选择" @click="open = false"><X :size="18" /></button>
+          </header>
+          <div class="form-select-options" role="listbox" :aria-label="ariaLabel">
+            <p v-if="!options.length" class="form-select-empty">暂无可选项</p>
+            <button
+              v-for="option in options"
+              :key="option.value"
+              type="button"
+              class="form-select-option"
+              :class="{ selected: option.value === modelValue }"
+              :disabled="option.disabled"
+              role="option"
+              :aria-selected="option.value === modelValue"
+              @click="pick(option)"
+            >
+              <span>{{ option.label }}</span>
+              <Check :size="16" class="form-select-check" :class="{ inactive: option.value !== modelValue }" />
+            </button>
+          </div>
         </div>
       </div>
     </Teleport>

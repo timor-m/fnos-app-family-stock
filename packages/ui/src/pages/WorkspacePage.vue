@@ -6,8 +6,10 @@ import {
   Bell,
   Boxes,
   CheckCircle2,
+  CircleX,
   Database,
   LoaderCircle,
+  Info,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -38,6 +40,7 @@ import { useConfirm } from "../composables/useConfirm";
 import { useAppContext } from "../composables/useAppContext";
 import { usePullRefresh } from "../composables/usePullRefresh";
 import { useToast } from "../composables/useToast";
+import { useFeedbackNotifications } from '../composables/useFeedbackNotifications';
 import { request } from "../utils/api";
 import type { Family, FamilyMember, InventoryHistoryItem, InventoryItem, Location, LowStockItem, OcrStatus, StoragePlace } from "../types/api";
 
@@ -100,6 +103,11 @@ const intakeOpen = ref(false);
 const photoIntakeOpen = ref(false);
 const photoIntakeId = ref("");
 const messagesOpen = ref(false);
+const { unreadFeedback, loadFeedbackNotifications } = useFeedbackNotifications();
+function openFeedback(number: string) {
+  messagesOpen.value = false;
+  void router.push({ path: '/me/feedback', query: { feedback: number } });
+}
 const memberOpen = ref(false);
 const memberTargetFamily = ref<Family | null>(null);
 const manageOpen = ref(false);
@@ -419,7 +427,7 @@ async function installOcrRuntime() {
       }),
       installer: result.installer
     };
-    showToast(result.installer.running ? "OCR 环境开始安装" : "OCR 环境已就绪", "dark");
+    showToast(result.installer.running ? "OCR 环境开始安装" : "OCR 环境已就绪", "info");
   } catch (err) {
     showToast(err instanceof Error ? err.message : "OCR 环境安装启动失败", "error");
   } finally {
@@ -491,7 +499,7 @@ async function refreshCurrentView(options: { fromPull?: boolean } = {}) {
     }
 
     serverOnline.value = true;
-    showToast("已刷新", "dark");
+    showToast("已刷新");
   } catch (err) {
     serverOnline.value = false;
     error.value = err instanceof Error ? err.message : "刷新失败，当前显示上次的内容";
@@ -693,7 +701,7 @@ async function handleStoragePlaceCreated() {
 }
 
 function handlePhotoNextSaved() {
-  showToast("当前草稿已转入后台识别，请拍下一件", "dark");
+  showToast("当前草稿已转入后台识别，请拍下一件", "info");
 }
 
 function openPhotoIntake(intakeId = "") {
@@ -987,7 +995,7 @@ async function quickConsume(item: InventoryItem, mode: "one" | "all") {
               method: "POST",
               body: JSON.stringify({transactionId:result.transactionIds[0]})
             });
-            showToast(`已撤销 ${item.name} 本次消耗`, "dark");
+            showToast(`已撤销 ${item.name} 本次消耗`);
             await loadDashboard(false);
           } catch (err) {
             showToast(err instanceof Error ? err.message : "撤销失败", "error");
@@ -1284,6 +1292,7 @@ watch(
 
 onMounted(() => {
   void loadApp();
+  void loadFeedbackNotifications().catch(() => { /* Feedback availability does not block inventory. */ });
   intakePollTimer = window.setInterval(() => {
     if (document.hidden) return;
     void refreshProcessingState();
@@ -1351,7 +1360,7 @@ onBeforeUnmount(() => {
               @click="messagesOpen = true"
             >
               <Bell :size="19" />
-              <span v-if="dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length)" class="notification-dot"></span>
+              <span v-if="unreadFeedback.length || (dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length))" class="notification-dot"></span>
             </button>
             <button
               v-else-if="activeView === 'inventory'"
@@ -1621,6 +1630,8 @@ onBeforeUnmount(() => {
       :open="messagesOpen"
       :intake-drafts="intakeDrafts"
       :dashboard="dashboard"
+      :feedback-updates="unreadFeedback"
+      @open-feedback="openFeedback"
       @show-expiry="messagesOpen=false;setView('expiry')"
       @show-low-stock="messagesOpen=false;openLowStock()"
       @open-medicine="item=>{messagesOpen=false;openMedicine(item.batchId,item.name)}"
@@ -1628,9 +1639,10 @@ onBeforeUnmount(() => {
       @open-intake="openMessageIntake"
     />
 
-    <div v-if="toast" class="toast" :class="toast.type" role="status">
-      <TriangleAlert v-if="toast.type === 'error'" :size="18" />
-      <CheckCircle2 v-else :size="18" />
+    <div v-if="toast" class="toast" :role="toast.type === 'error' ? 'alert' : 'status'">
+      <CircleX v-if="toast.type === 'error'" :size="18" aria-hidden="true" />
+      <Info v-else-if="toast.type === 'info'" :size="18" aria-hidden="true" />
+      <CheckCircle2 v-else :size="18" aria-hidden="true" />
       <span>{{ toast.text }}</span>
       <button v-if="toast.actionLabel" class="toast-action-btn" type="button" @click="triggerToastAction">
         {{ toast.actionLabel }}

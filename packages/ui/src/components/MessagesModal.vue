@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { ref as overlayRef, toRef } from "vue";
-import { useOverlay } from "../composables/useOverlay";
 import {draftNeedsAction,inventoryExpiry} from '../utils/inventory-presentation';
-import {formatDate,formatQuantity} from '../utils/format';
+import { formatDate, formatDateTime, formatQuantity } from '../utils/format';
 import { computed } from "vue";
-import { Camera, CheckCircle2, TriangleAlert, X } from "@lucide/vue";
-import { formatDateTime } from "../utils/format";
+import { Camera, CheckCircle2, ChevronRight, MessageSquare, TriangleAlert } from "@lucide/vue";
+import { feedbackStatus, type FeedbackTicket } from '../utils/feedback-service';
+import ModalFrame from "./form/ModalFrame.vue";
 import type { Dashboard, IntakeDraft, InventoryItem } from "../types/api";
 
 const props = defineProps<{
   open: boolean;
   intakeDrafts: IntakeDraft[];
   dashboard?: Dashboard | null;
+  feedbackUpdates?: FeedbackTicket[];
 }>();
 
 const pendingDrafts = computed(() =>
@@ -19,7 +19,7 @@ const pendingDrafts = computed(() =>
 );
 
 const draftSections=computed(()=>[
-  {label:'需要确认的录入',items:pendingDrafts.value.filter(draftNeedsAction)},
+  {label:'录入任务',items:pendingDrafts.value.filter(draftNeedsAction)},
   {label:'后台处理中',items:pendingDrafts.value.filter(item=>!draftNeedsAction(item))}
 ]);
 const emit = defineEmits<{
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   (event: "show-low-stock"): void;
   (event: "open-medicine", item: InventoryItem): void;
   (event: "open-intake", intakeId: string): void;
+  (event: "open-feedback", number: string): void;
 }>();
 
 function intakeStatus(item: IntakeDraft) {
@@ -54,58 +55,85 @@ function intakeName(item: IntakeDraft) {
     : `${item.categoryName || "商品"}拍照草稿`;
 }
 
-const overlayPanel = overlayRef<HTMLElement | null>(null);
-useOverlay(toRef(props, "open"), overlayPanel, () => emit("close"));
+const inventoryReminderCount = computed(() =>
+  (props.dashboard && props.dashboard.summary.expiringCount + props.dashboard.summary.expiredCount > 0 ? 1 : 0) +
+  (props.dashboard?.summary.lowStockCount ? 1 : 0) +
+  (props.dashboard?.medicineReview?.length || 0)
+);
+const hasPending = computed(() => pendingDrafts.value.length > 0 || inventoryReminderCount.value > 0 || Boolean(props.feedbackUpdates?.length));
+const showSectionHeadings = computed(() =>
+  Number(inventoryReminderCount.value > 0) + Number(Boolean(props.feedbackUpdates?.length)) +
+  draftSections.value.filter(section => section.items.length).length > 1
+);
+const description = computed(() => [
+  pendingDrafts.value.length ? `${pendingDrafts.value.length} 条录入任务` : "",
+  inventoryReminderCount.value ? `${inventoryReminderCount.value} 项库存提醒` : "",
+  props.feedbackUpdates?.length ? `${props.feedbackUpdates.length} 条反馈更新` : ""
+].filter(Boolean).join(" · ") || "临期、库存和录入任务集中查看");
 </script>
 
 <template>
-  <Teleport to="body">
-  <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
-    <section ref="overlayPanel" tabindex="-1" class="modal compact-modal message-modal" role="dialog" aria-modal="true" aria-labelledby="messages-title">
-      <header class="modal-header">
-        <div>
-          <h2 id="messages-title">待处理</h2>
-          <p>{{ pendingDrafts.length ? `${pendingDrafts.length} 条录入任务` : "暂无录入任务" }}</p>
+  <ModalFrame :open="open" title="待处理" :description="description" title-id="messages-title" panel-class="message-modal" @close="emit('close')">
+    <div class="message-content">
+      <section v-if="feedbackUpdates?.length" class="message-section">
+        <h3 v-if="showSectionHeadings">反馈更新 <span>{{ feedbackUpdates.length }}</span></h3>
+        <div class="message-list">
+          <button v-for="item in feedbackUpdates" :key="item.number" type="button" @click="emit('open-feedback', item.number)">
+            <div class="message-reminder-icon"><MessageSquare :size="18" /></div>
+            <div class="task-main"><strong>{{ item.title }}</strong><span>{{ item.number }} · {{ feedbackStatus[item.status] || item.status }} · 有新回复或进展</span><time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
         </div>
-        <button class="icon-button" type="button" aria-label="关闭" @click="emit('close')">
-          <X :size="20" />
-        </button>
-      </header>
+      </section>
+      <section v-if="inventoryReminderCount" class="message-section">
+        <h3 v-if="showSectionHeadings">库存提醒 <span>{{ inventoryReminderCount }}</span></h3>
+        <div class="message-list">
+          <button v-if="dashboard && dashboard.summary.expiringCount + dashboard.summary.expiredCount" type="button" @click="emit('show-expiry')">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main"><strong>核对临期与过期物品</strong><span>{{ dashboard.summary.expiredCount }} 个已过期 · {{ dashboard.summary.expiringCount }} 个临期，查看并处理</span></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+          <button v-if="dashboard?.summary.lowStockCount" type="button" @click="emit('show-low-stock')">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 种物品达到提醒阈值，检查是否需要补充</span></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+          <button v-for="item in dashboard?.medicineReview || []" :key="item.batchId" type="button" @click="emit('open-medicine', item)">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main">
+              <strong>{{ item.name }} · {{ item.medicine?.configured ? '核对包装状态或期限' : '确认实际包装' }}</strong>
+              <span>{{ item.locationName }}{{ item.storagePlaceName ? ` · ${item.storagePlaceName}` : '' }} · {{ formatQuantity(item.quantity) }}{{ item.unit }} · {{ inventoryExpiry(item).label }} {{ formatDate(inventoryExpiry(item).date) }}</span>
+            </div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+        </div>
+      </section>
 
-      <h3>需要我处理</h3>
-      <div class="message-list">
-        <button v-if="dashboard && dashboard.summary.expiringCount+dashboard.summary.expiredCount" type="button" @click="emit('show-expiry')"><TriangleAlert :size="20" /><div class="task-main"><strong>核对临期与过期物品</strong><span>{{ dashboard.summary.expiredCount }} 个已过期 · {{ dashboard.summary.expiringCount }} 个临期，查看并处理</span></div></button>
-        <button v-if="dashboard?.summary.lowStockCount" type="button" @click="emit('show-low-stock')"><TriangleAlert :size="20" /><div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 种物品达到提醒阈值，检查是否需要补充</span></div></button>
-        <button v-for="item in dashboard?.medicineReview || []" :key="item.batchId" type="button" @click="emit('open-medicine',item)"><TriangleAlert :size="20" /><div class="task-main"><strong>{{ item.name }} · {{ item.medicine?.configured?'核对包装状态或期限':'确认实际包装' }}</strong><span>{{ item.locationName }}{{ item.storagePlaceName ? ` · ${item.storagePlaceName}` : '' }} · {{ formatQuantity(item.quantity) }}{{ item.unit }} · {{ inventoryExpiry(item).label }} {{ formatDate(inventoryExpiry(item).date) }} · {{ item.medicine?.configured?'缺失信息保持待核对':'物品已入库，按实物补充包装信息' }}</span></div></button>
-      </div>
       <template v-for="section in draftSections" :key="section.label">
-      <h3 v-if="section.items.length">{{ section.label }}</h3>
-      <div v-if="section.items.length" class="message-list">
-        <button
-          v-for="item in section.items"
-          :key="item.id"
-          type="button"
-          @click="emit('open-intake', item.id)"
-        >
-          <div class="task-image-count"><Camera :size="18" /><span>{{ item.imageCount }}</span></div>
-          <div class="task-main">
-            <strong>{{ intakeName(item) }}</strong>
-            <span>
-              {{ item.categoryName || "未分类" }} ·
-              {{ item.completedJobCount }}/{{ item.imageCount }} 张已处理 ·
-              {{ formatDateTime(item.updatedAt) }}
-            </span>
+        <section v-if="section.items.length" class="message-section">
+          <h3 v-if="showSectionHeadings">{{ section.label }} <span>{{ section.items.length }}</span></h3>
+          <div class="message-list">
+            <button v-for="item in section.items" :key="item.id" type="button" @click="emit('open-intake', item.id)">
+              <div class="task-image-count"><Camera :size="18" /><span>{{ item.imageCount }}</span></div>
+              <div class="task-main">
+                <strong>{{ intakeName(item) }}</strong>
+                <span>{{ item.categoryName || '未分类' }} · {{ item.completedJobCount }}/{{ item.imageCount }} 张已处理</span>
+                <div class="message-task-meta">
+                  <span :class="['status-chip', intakeStatus(item).tone]">{{ intakeStatus(item).label }}</span>
+                  <time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time>
+                </div>
+              </div>
+              <ChevronRight class="message-arrow" :size="16" />
+            </button>
           </div>
-          <span :class="['status-chip', intakeStatus(item).tone]">{{ intakeStatus(item).label }}</span>
-        </button>
-      </div>
+        </section>
       </template>
-      <div v-if="!pendingDrafts.length && !dashboard?.medicineReview?.length && !dashboard?.summary.expiringCount && !dashboard?.summary.expiredCount && !dashboard?.summary.lowStockCount" class="empty-state compact">
-        <CheckCircle2 :size="28" />
+
+      <div v-if="!hasPending" class="empty-state message-empty">
+        <CheckCircle2 :size="32" />
         <strong>暂无待处理事项</strong>
-        <span>临期、低库存、药品核对及录入任务会显示在这里</span>
+        <span>反馈更新、临期、低库存、药品核对及录入任务会显示在这里</span>
       </div>
-    </section>
-  </div>
-  </Teleport>
+    </div>
+  </ModalFrame>
 </template>

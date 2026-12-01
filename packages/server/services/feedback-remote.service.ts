@@ -1,5 +1,4 @@
 import { createError } from 'h3';
-import { getAppConfig } from '../utils/runtime-config';
 import { resolveFeedbackAppsIdentity, type FeedbackAppsIdentity } from './feedback-installation.service';
 import metadata from '../../../package.json' with { type: 'json' };
 
@@ -28,7 +27,6 @@ function upstreamErrorCode(payload: { data?: unknown; code?: unknown }): string 
 }
 
 export async function sendFeedbackRequest(path: string, options: {method?:'GET'|'POST';body?:BodyInit;key?:string;json?:boolean;image?:boolean;signal?:AbortSignal}={}, dependencies: FeedbackRemoteDependencies = defaultDependencies()) {
-  const config = getAppConfig();
   const identity = dependencies.resolveIdentity();
   const headers: Record<string,string>={...identity.headers,'x-version':metadata.version,'User-Agent':`FamilyStock/${metadata.version} (${process.platform}; ${process.arch})`};
   // Development opt-out: upstream skips installation statistics when x-debug is present.

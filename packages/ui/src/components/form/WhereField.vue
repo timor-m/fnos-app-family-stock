@@ -152,7 +152,7 @@ async function createPlace(name: string) {
       <input
         v-model.trim="customName"
         maxlength="50"
-        :placeholder="activeLocation ? `加到${activeLocation.name}，例如：客厅药箱` : '例如：客厅药箱'"
+        placeholder="位置名称，例如：客厅药箱"
         aria-label="新位置名称"
         @keydown.enter.prevent="createPlace(customName)"
       />

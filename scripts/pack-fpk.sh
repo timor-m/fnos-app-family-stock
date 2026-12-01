@@ -19,9 +19,10 @@ fi
 
 mkdir -p "${DIST_DIR}"
 APP_NAME="$(sed -n 's/^appname=//p' "${PACKAGE_DIR}/manifest" | head -n 1)"
+APP_VERSION="$(sed -n 's/^version=//p' "${PACKAGE_DIR}/manifest" | head -n 1)"
 
-if [ -z "${APP_NAME}" ]; then
-  echo "Unable to read appname from manifest."
+if [ -z "${APP_NAME}" ] || [ -z "${APP_VERSION}" ]; then
+  echo "Unable to read appname or version from manifest."
   exit 1
 fi
 
@@ -36,5 +37,5 @@ if [ ! -f "${ROOT_DIR}/${APP_NAME}.fpk" ]; then
   exit 1
 fi
 
-mv "${ROOT_DIR}/${APP_NAME}.fpk" "${DIST_DIR}/${APP_NAME}.fpk"
-echo "Generated: ${DIST_DIR}/${APP_NAME}.fpk"
+mv "${ROOT_DIR}/${APP_NAME}.fpk" "${DIST_DIR}/${APP_NAME}-${APP_VERSION}.fpk"
+echo "Generated: ${DIST_DIR}/${APP_NAME}-${APP_VERSION}.fpk"

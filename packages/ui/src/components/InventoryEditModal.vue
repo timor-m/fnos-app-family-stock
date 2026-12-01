@@ -80,10 +80,11 @@ function onPurchaseToggle(event: Event) {
     title="编辑库存信息"
     description="改信息，不改数量"
     title-id="edit-inventory-title"
-    panel-class="inventory-edit-modal"
+    panel-class="inventory-edit-modal stock-form-modal"
     @close="emit('close')"
   >
-    <form v-if="item" class="inventory-edit-form" @submit.prevent="emit('submit')">
+    <form v-if="item" class="inventory-edit-form stock-modal-form" @submit.prevent="emit('submit')">
+      <div class="stock-modal-content">
       <div class="inventory-edit-source">
         <div class="inventory-edit-cover">
           <img v-if="item.coverImageUrl" :src="item.coverImageUrl" :alt="item.name" loading="lazy" />
@@ -159,8 +160,9 @@ function onPurchaseToggle(event: Event) {
 
       <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
+      </div>
       <footer class="modal-footer">
-        <button class="cancel-button" type="button" @click="emit('close')">取消</button>
+        <button class="cancel-button" type="button" :disabled="submitting" @click="emit('close')">取消</button>
         <button class="primary-button" type="submit" :disabled="submitting || !form.categoryId">
           <LoaderCircle v-if="submitting" class="spin" :size="18" />
           <CheckCircle2 v-else :size="18" />

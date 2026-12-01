@@ -180,8 +180,8 @@ const visibleRoles = computed(() =>
         {
           key: "product" as ImageRole,
           step: "1",
-          title: "单图快拍（商品 / 标签 / 订单截图）",
-          description: "拍一张就行"
+          title: "商品或标签",
+          description: "也可用订单截图"
         }
       ]
     : roles
@@ -824,12 +824,12 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 <template>
   <Teleport to="body">
   <div v-if="open" class="modal-backdrop" @click.self="close">
-    <section ref="overlayPanel" tabindex="-1" class="modal photo-intake-modal" role="dialog" aria-modal="true" aria-labelledby="photo-intake-title">
+    <section ref="overlayPanel" tabindex="-1" class="modal photo-intake-modal stock-form-modal" role="dialog" aria-modal="true" aria-labelledby="photo-intake-title">
       <span class="sheet-grabber" aria-hidden="true"></span>
       <header class="modal-header">
         <div>
           <h2 id="photo-intake-title">{{ draftId ? "拍照录入草稿" : "拍照录入" }}</h2>
-          <p>拍完可以先关掉</p>
+          <p>图片保存后可关闭，识别会在后台继续</p>
         </div>
         <button class="icon-button" type="button" aria-label="关闭" :disabled="hasUploading" @click="close">
           <X :size="20" />
@@ -841,7 +841,8 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
         <span>正在加载草稿</span>
       </div>
 
-      <form v-else class="photo-intake-body" @submit.prevent="completeIntake">
+      <form v-else class="photo-intake-body stock-modal-form" @submit.prevent="completeIntake">
+        <div class="photo-intake-content stock-modal-content">
         <section v-if="detail" class="recognition-section">
           <button class="recognition-toggle" type="button" @click="recognitionOpen = !recognitionOpen">
             <FileSearch :size="17" />
@@ -931,7 +932,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             :aria-selected="captureMode === 'quick'"
             @click="captureMode = 'quick'"
           >
-            单图快拍（推荐）
+            单图快拍
           </button>
           <button
             type="button"
@@ -940,18 +941,18 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             :aria-selected="captureMode === 'detailed'"
             @click="captureMode = 'detailed'"
           >
-            三步精拍（主体/标签/日期）
+            三步精拍
           </button>
         </div>
 
         <section class="photo-steps" :class="{ 'quick-single': captureMode === 'quick' }" aria-label="商品图片">
           <article v-for="role in visibleRoles" :key="role.key" class="photo-step">
             <div class="step-heading">
-              <span>{{ role.step }}</span>
+              <span v-if="captureMode === 'detailed'">{{ role.step }}</span>
               <div><strong>{{ role.title }}</strong><small>{{ role.description }}</small></div>
               <Check v-if="uploads[role.key].state === 'uploaded' || detail?.media.some((item) => item.imageRole === role.key)" :size="18" />
             </div>
-            <div class="image-picker">
+            <label class="image-picker">
               <img
                 v-if="uploads[role.key].preview || detail?.media.find((item) => item.imageRole === role.key)"
                 :src="uploads[role.key].preview || mediaUrl(detail!.media.find((item) => item.imageRole === role.key)!.id)"
@@ -961,19 +962,20 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
                 <Camera :size="25" />
                 <span>拍照或选择图片</span>
               </div>
-              <label class="image-action">
+              <span class="image-action">
                 <ImagePlus :size="16" />
                 <span>{{ detail?.media.some((item) => item.imageRole === role.key) ? "重新上传" : "选择图片" }}</span>
-                <input
-                  :ref="(el) => setFileInput(role.key, el as Element | null)"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  :disabled="uploads[role.key].state === 'uploading'"
-                  @change="selectImage(role.key, $event)"
-                />
-              </label>
-            </div>
+              </span>
+              <input
+                :ref="(el) => setFileInput(role.key, el as Element | null)"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                :aria-label="`选择${role.title}图片`"
+                :disabled="uploads[role.key].state === 'uploading'"
+                @change="selectImage(role.key, $event)"
+              />
+            </label>
             <div v-if="uploads[role.key].state === 'uploading'" class="upload-progress">
               <div><span :style="{ width: `${uploads[role.key].progress}%` }"></span></div>
               <small><UploadCloud :size="13" />上传中 {{ uploads[role.key].progress }}%</small>
@@ -1000,7 +1002,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             <span v-else-if="detail.status === 'completed'">AI 信息完整，已自动入库成功</span>
             <span v-else>已上传 {{ detail.media.length }} 张，完成 {{ detail.jobs.filter((job) => job.jobType === 'ocr' && job.status === 'completed').length }} 个 OCR 任务</span>
           </div>
-          <button v-if="detail.status==='failed' && canReview" type="button" class="primary-button" @click="focusManualReview">直接手动确认入库</button>
+          <button v-if="detail.status==='failed' && canReview" type="button" @click="focusManualReview">直接手动确认入库</button>
           <details v-if="detail.status === 'failed' || detail.processingStage === 'waiting_runtime' || canRerunOcr || canReextractAi"><summary>识别与重试选项</summary><div class="pipeline-actions">
             <button v-if="canRerunOcr" type="button" :disabled="rerunningOcr" @click="rerunOcr">
               <LoaderCircle v-if="rerunningOcr" class="spin" :size="15" />
@@ -1020,18 +1022,12 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
         </div>
 
         <section class="purchase-section">
-          <header>
-            <div>
-              <h3>数量和位置</h3>
-              <p>价格和渠道可以以后再补</p>
-            </div>
-          </header>
+          <header><h3>数量和位置</h3></header>
           <div class="form-grid purchase-fields">
             <label class="field">
-              <span>数量 <em>*</em></span>
+              <span>数量 <em>*</em><small v-if="form.unit">（{{ form.unit }}）</small></span>
               <QuantityInput v-model="form.quantity" required :min="0.01" />
             </label>
-            <UnitField v-model="form.unit" required />
             <WhereField
               :locations="family?.locations || []"
               :location-id="form.locationId"
@@ -1040,6 +1036,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               @update:place-id="form.storagePlaceId = $event"
               @created="emit('storage-place-created')"
             />
+            <UnitField v-model="form.unit" class="photo-unit-field" required />
             <details class="extra-fields" :open="purchaseExtraOpen" @toggle="onPurchaseExtraToggle">
               <summary>{{ purchaseExtraOpen ? "收起价格和渠道" : "补充价格和渠道（可跳过）" }}</summary>
               <div class="form-grid">
@@ -1118,11 +1115,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
         </section>
 
         <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
+        </div>
 
         <footer class="modal-footer">
           <p v-if="saveError" role="alert">{{ saveError }} · 本次修改尚未保存 <button type="button" :disabled="savingDraft" @click="saveDraftValues">重试保存</button></p>
-          <p v-else-if="detail?.status === 'completed'"><CheckCircle2 :size="15" />已自动入库，可关闭窗口</p>
-          <p v-else-if="draftId && !canReview"><CheckCircle2 :size="15" />{{ savingDraft ? "正在保存草稿" : "可关闭后继续填写" }}</p>
           <button
             v-if="draftId && detail?.status !== 'completed'"
             class="secondary-action"
@@ -1136,7 +1132,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           <button class="cancel-button" type="button" :disabled="hasUploading || submitting" @click="close">
             {{ draftId ? "关闭" : "取消" }}
           </button>
-          <button v-if="canReview" class="primary-button" type="submit" :disabled="submitting || !form.categoryId || !form.locationId">
+          <button v-if="detail?.status !== 'completed'" class="primary-button" type="submit" :disabled="!canReview || submitting || !form.categoryId || !form.locationId" :title="!canReview ? '选择图片并完成识别后，即可确认入库' : undefined">
             <LoaderCircle v-if="submitting" class="spin" :size="18" />
             <CheckCircle2 v-else :size="18" />
             {{ submitting ? "正在入库" : "确认并入库" }}
@@ -1149,24 +1145,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 </template>
 
 <style scoped>
-.photo-intake-modal {
-  display: flex;
-  max-height: calc(100vh - 48px);
-  max-height: calc(100dvh - 48px);
-  width: min(920px, 100%);
-  flex-direction: column;
-  overflow: hidden;
-}
-.photo-intake-modal .modal-header {
-  flex: 0 0 auto;
-}
-.photo-intake-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 20px 22px;
-}
+.photo-intake-modal { width: min(920px, 100%); }
 .recognition-section {
   margin-bottom: 14px;
   border: 1px solid var(--line);
@@ -1220,18 +1199,6 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border-radius: 7px;
   background: var(--surface);
   padding: 10px 11px;
-}
-.recognition-actions strong,
-.recognition-actions span {
-  display: block;
-}
-.recognition-actions strong {
-  font-size: 12px;
-}
-.recognition-actions span {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 10px;
 }
 .recognition-action-buttons {
   display: flex;
@@ -1369,13 +1336,24 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 }
 .pipeline-state {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   margin-top: 16px;
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 11px 13px;
+}
+.pipeline-state > button,
+.pipeline-state > details {
+  grid-column: 2;
+  min-width: 0;
+}
+.pipeline-state > button { justify-self: start; }
+.pipeline-state summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-size: 12px;
 }
 .pipeline-state strong,
 .pipeline-state span {
@@ -1410,7 +1388,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .pipeline-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 7px;
 }
 .capture-mode-bar {
@@ -1422,6 +1400,11 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-soft);
+}
+.capture-mode-bar button:focus-visible,
+.image-picker:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
 }
 .capture-mode-bar button {
   border: 0;
@@ -1449,6 +1432,9 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .photo-steps.quick-single .image-picker {
   max-height: 240px;
   aspect-ratio: 16 / 9;
+}
+.quick-single .step-heading {
+  grid-template-columns: minmax(0, 1fr) 18px;
 }
 .photo-step {
   min-width: 0;
@@ -1495,11 +1481,14 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border: 1px dashed var(--line-strong);
   border-radius: 6px;
   background: var(--surface-soft);
+  cursor: pointer;
 }
 .image-picker img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .image-placeholder {
   display: grid;
@@ -1525,12 +1514,16 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   font-weight: 700;
   cursor: pointer;
 }
-.image-action input {
+.image-picker input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
+  cursor: pointer;
 }
+.image-picker:has(input:disabled) { cursor: progress; }
+.image-picker input:disabled { cursor: progress; }
 .upload-progress { margin-top: 8px; }
 .upload-progress > div {
   height: 4px;
@@ -1587,19 +1580,13 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border-top: 1px solid var(--line);
   padding-top: 17px;
 }
-.purchase-section h3,
-.purchase-section p { margin: 0; }
-.purchase-section h3 { font-size: 14px; }
-.purchase-section p {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 10px;
-}
+.purchase-section h3 { margin: 0; font-size: 14px; }
 .purchase-fields {
   grid-template-columns: minmax(168px, 0.8fr) minmax(0, 1.4fr);
   gap: 12px;
   margin-top: 13px;
 }
+.purchase-fields > .photo-unit-field { grid-column: 2; grid-row: 1; }
 
 .photo-intake-body .field,
 .purchase-fields .field {
@@ -1615,14 +1602,6 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   max-width: 100%;
 }
 
-.purchase-date-field input[type="date"],
-.review-fields input[type="date"] {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  appearance: none;
-  -webkit-appearance: none;
-}
 .review-section > header {
   display: flex;
   align-items: flex-start;
@@ -1713,16 +1692,18 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   align-items: center;
   gap: 6px;
   margin: 0;
-  color: var(--green);
+  color: var(--red);
   font-size: 10px;
 }
-.photo-intake-body .modal-footer {
-  position: sticky;
-  bottom: -20px;
-  z-index: 1;
-  margin: 18px -22px -20px;
+.modal-footer > p button {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: var(--surface);
-  padding: 14px 22px max(14px, env(safe-area-inset-bottom));
+  color: var(--red);
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .photo-loading {
   display: grid;
@@ -1734,20 +1715,112 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   color: var(--muted);
   font-size: 12px;
 }
+@media (max-width: 760px), (pointer: coarse) {
+  .capture-mode-bar button,
+  .step-heading strong,
+  .recognition-toggle strong,
+  .pipeline-state strong { font-size: 14px; }
+  .step-heading small,
+  .image-placeholder,
+  .recognition-toggle small,
+  .recognition-toggle em,
+  .pipeline-state span,
+  .pipeline-state summary,
+  .review-section p,
+  .modal-footer > p,
+  .upload-progress small,
+  .upload-error,
+  .candidate-list small,
+  .candidate-list em { font-size: 12px; line-height: 1.5; }
+  .candidate-list strong,
+  .recognized-fields h3,
+  .recognized-fields dd,
+  .recognized-candidates strong,
+  .ocr-line-groups li { font-size: 14px; }
+  .recognized-fields dt,
+  .recognized-candidates small,
+  .recognized-candidates span,
+  .ocr-line-groups header small,
+  .ocr-line-groups li em { font-size: 12px; }
+  .photo-intake-modal .icon-button,
+  .recognition-toggle,
+  .recognition-actions button,
+  .pipeline-state button,
+  .pipeline-state summary,
+  .image-action,
+  .upload-retry,
+  .modal-footer button {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .photo-intake-modal .icon-button { min-width: 44px; }
+
+}
 @media (max-width: 760px) {
-  .photo-intake-modal {
-    max-height: 92vh;
-    max-height: 92dvh;
+  .photo-intake-content { display: flex; flex-direction: column; }
+  .recognition-section,
+  .pipeline-state { order: 1; }
+  .review-section { order: 2; }
+  .capture-mode-bar {
+    display: inline-grid;
+    align-self: flex-start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    margin-bottom: 10px;
+    border: 0;
+    border-radius: 10px;
+    padding: 3px;
   }
-  .photo-intake-body { padding: 16px; }
+  .capture-mode-bar button {
+    min-height: 32px;
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .capture-mode-bar button.active {
+    box-shadow: none;
+    font-weight: 600;
+  }
   .photo-intake-body .modal-footer {
-    bottom: -16px;
+    display: flex;
     flex-wrap: wrap;
-    margin: 16px -16px -16px;
-    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    gap: 6px;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
   }
-  .photo-intake-body .modal-footer > p {
-    flex: 1 0 100%;
+  .photo-intake-body .modal-footer > button {
+    flex: 1 1 0;
+    padding-inline: 8px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .photo-intake-body .modal-footer > .cancel-button { display: none; }
+  .photo-intake-body .modal-footer:not(:has(.primary-button, [role="alert"])) { display: none; }
+  .photo-intake-body .modal-footer > p { flex: 1 0 100%; flex-wrap: nowrap; }
+  .photo-intake-body .modal-footer > .secondary-action {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .image-action {
+    min-height: 36px;
+    border-color: var(--line);
+    border-radius: 8px;
+    padding-inline: 9px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .pipeline-state button,
+  .recognition-actions button,
+  .upload-retry {
+    border-color: var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding-inline: 12px;
+    font-weight: 500;
   }
   .recognition-detail,
   .recognized-fields dl {
@@ -1761,52 +1834,82 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   .recognition-actions button {
     justify-content: center;
   }
+  .recognition-action-buttons { display: grid; grid-template-columns: minmax(0, 1fr); }
   .recognized-fields.span-2 {
     grid-column: span 1;
   }
-  .photo-steps,
   .candidate-list { grid-template-columns: 1fr; }
-  .photo-step {
+  .photo-steps { gap: 6px; }
+  .photo-step .image-picker { width: 100%; }
+  .quick-single .photo-step {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 132px;
+    grid-template-columns: minmax(0, 1fr) 104px;
+    align-items: center;
     gap: 10px;
+    padding: 10px;
   }
-  .photo-step .step-heading { align-self: center; }
-  .photo-step .image-picker { width: 132px; }
-  .photo-step .upload-progress,
-  .photo-step .upload-error-row { grid-column: span 2; }
-  .pipeline-state { grid-template-columns: 20px minmax(0, 1fr); }
-  .pipeline-actions {
-    grid-column: 2;
-    justify-content: flex-start;
+  .quick-single .step-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 0;
+    margin: 0;
   }
+  .quick-single .photo-step .image-picker {
+    height: 80px;
+    max-height: none;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+  .photo-step .image-placeholder { display: none; }
+  .photo-step .image-action {
+    inset: 0;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+  }
+  .photo-step .image-picker:has(img) .image-action {
+    inset: auto 0 0;
+    border-radius: 0;
+    background: rgba(255, 255, 255, 0.94);
+  }
+  .quick-single .image-picker:has(img) .image-action { min-height: 24px; font-size: 11px; }
+  .quick-single .upload-progress,
+  .quick-single .upload-error-row { grid-column: 1 / -1; }
+  .photo-steps:not(.quick-single) .photo-step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+  }
+  .photo-steps:not(.quick-single) .step-heading {
+    display: block;
+    min-height: 0;
+    text-align: center;
+  }
+  .photo-steps:not(.quick-single) .step-heading > span,
+  .photo-steps:not(.quick-single) .step-heading > svg,
+  .photo-steps:not(.quick-single) .step-heading small { display: none; }
+  .photo-steps:not(.quick-single) .step-heading strong { font-size: 12px; line-height: 18px; }
+  .photo-steps:not(.quick-single) .image-picker { height: 64px; aspect-ratio: auto; }
+  .photo-steps:not(.quick-single) .image-action { flex-direction: column; gap: 3px; padding: 4px; font-size: 11px; }
+  .photo-steps:not(.quick-single) .image-picker:has(img) .image-action {
+    min-height: 22px;
+    flex-direction: row;
+    gap: 2px;
+    padding: 2px;
+    font-size: 10px;
+  }
+  .photo-steps:not(.quick-single) .image-picker:has(img) .image-action svg { width: 12px; height: 12px; }
+  .photo-steps:not(.quick-single) .photo-step:has(.step-heading > svg) .image-picker { border-style: solid; border-color: #8fb19c; }
+  .photo-steps:not(.quick-single) .upload-error-row { flex-direction: column; align-items: stretch; gap: 4px; }
+  .photo-steps:not(.quick-single) .upload-error { overflow-wrap: anywhere; }
+  .review-section > header { flex-wrap: wrap; }
+  .candidate-list button { grid-template-columns: 22px minmax(0, 1fr); }
+  .candidate-list em { grid-column: 2; justify-self: start; }
   .purchase-fields {
     grid-template-columns: 1fr;
   }
-  .purchase-fields .field input,
-  .purchase-fields .field select,
-  .review-fields .field input,
-  .review-fields .field select {
-    font-size: 16px;
-  }
-  .purchase-fields .field:nth-child(3),
-  .purchase-fields .field:nth-child(4),
-  .purchase-fields .span-2,
-  .purchase-date-field {
-    grid-column: auto;
-  }
-}
-@media (max-width: 430px) {
-  .photo-step {
-    grid-template-columns: minmax(0, 1fr) 112px;
-  }
-  .photo-step .image-picker { width: 112px; }
-  .photo-step .image-placeholder span { display: none; }
-  .purchase-fields {
-    grid-template-columns: 1fr;
-  }
-  .purchase-date-field input[type="date"] {
-    padding-right: 8px;
-  }
+  .photo-intake-body .purchase-fields { gap: 12px; margin-top: 10px; }
+  .purchase-fields > .photo-unit-field { grid-column: auto; grid-row: auto; }
+  .purchase-section { margin-top: 14px; padding-top: 12px; }
 }
 </style>

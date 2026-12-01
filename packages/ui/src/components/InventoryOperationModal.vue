@@ -110,41 +110,49 @@ function clearStock() {
   <ModalFrame :busy="submitting"
     :open="open && !!item"
     :title="operationTitle"
-    :description="item ? `${item.name} · 当前 ${formatQuantity(item.quantity)}${item.unit}` : ''"
     title-id="operation-title"
-    panel-class="operation-modal"
+    panel-class="operation-modal stock-form-modal"
     @close="emit('close')"
   >
-    <form v-if="item" class="intake-form" @submit.prevent="emit('submit')">
+    <form v-if="item" class="intake-form stock-modal-form" @submit.prevent="emit('submit')">
+      <div class="stock-modal-content">
         <div class="operation-segments" role="tablist" aria-label="库存操作">
           <button
             :class="{ active: operationType === 'consume' }"
+            :aria-selected="operationType === 'consume'"
             type="button"
             role="tab"
+            :disabled="submitting"
             @click="emit('select-operation', 'consume')"
           >
             <CircleMinus :size="17" />消耗
           </button>
           <button
             :class="{ active: operationType === 'discard' }"
+            :aria-selected="operationType === 'discard'"
             type="button"
             role="tab"
+            :disabled="submitting"
             @click="emit('select-operation', 'discard')"
           >
             <Trash2 :size="17" />丢弃
           </button>
           <button
             :class="{ active: operationType === 'transfer' }"
+            :aria-selected="operationType === 'transfer'"
             type="button"
             role="tab"
+            :disabled="submitting"
             @click="emit('select-operation', 'transfer')"
           >
             <ArrowRightLeft :size="17" />转移
           </button>
           <button
             :class="{ active: operationType === 'adjust' }"
+            :aria-selected="operationType === 'adjust'"
             type="button"
             role="tab"
+            :disabled="submitting"
             @click="emit('select-operation', 'adjust')"
           >
             <ClipboardCheck :size="17" />盘点
@@ -164,11 +172,11 @@ function clearStock() {
           </div>
           <strong>{{ formatQuantity(item.quantity) }} {{ item.unit }}</strong>
           <div class="operation-summary-actions">
-            <button class="edit-info-button" type="button" @click="emit('restock')">
+            <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('restock')">
               <PackagePlus :size="15" />
               同款补货
             </button>
-            <button class="edit-info-button" type="button" @click="emit('edit-info')">
+            <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('edit-info')">
               <Pencil :size="15" />
               编辑信息
             </button>
@@ -227,10 +235,11 @@ function clearStock() {
             />
             <textarea
               v-model.trim="form.reason"
+              aria-label="原因或备注"
               :required="operationType === 'discard' || operationType === 'adjust'"
               maxlength="200"
               rows="2"
-              :placeholder="operationType === 'consume' ? '选填，可留空' : operationType === 'discard' ? '点选原因，或自己写一句' : '记录本次盘点原因'"
+              :placeholder="operationType === 'consume' || operationType === 'transfer' ? '选填，可留空' : operationType === 'discard' ? '点选原因，或自己写一句' : '记录本次盘点原因'"
             ></textarea>
           </div>
         </div>
@@ -240,8 +249,9 @@ function clearStock() {
         </p>
         <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
+      </div>
         <footer class="modal-footer">
-          <button class="cancel-button" type="button" @click="emit('close')">取消</button>
+          <button class="cancel-button" type="button" :disabled="submitting" @click="emit('close')">取消</button>
           <button class="primary-button" type="submit" :disabled="submitDisabled">
             <LoaderCircle v-if="submitting" class="spin" :size="18" />
             <RotateCcw v-else-if="operationType === 'adjust'" :size="18" />

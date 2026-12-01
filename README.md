@@ -252,7 +252,7 @@ npm run download:fnpack
 npm run pack:fpk
 ```
 
-构建产物位于 `dist/`。`pack:fpk` 会自动构建、生成 `app.tgz`、检查 manifest/权限/网关/图标/OCR Worker/checksum，再调用官方 `fnpack`。
+构建产物位于 `dist/`，安装包命名为 `应用名-版本号.fpk`（例如 `fnos-app-family-stock-1.0.2.fpk`），版本号与包内 manifest 一致。`pack:fpk` 会自动构建、生成内部归档 `app.tgz`、检查 manifest/权限/网关/图标/OCR Worker/checksum，再调用官方 `fnpack`。
 
 安装后入口使用 `/app/fnos-app-family-stock`，服务监听 `${TRIM_APPDEST}/app.sock`。fnOS 网关负责校验 NAS 登录态，并转发用户身份请求头；应用继续负责家庭、成员和数据归属等业务鉴权。
 
