@@ -3090,10 +3090,6 @@ body:has([aria-modal="true"]) .toast {
   grid-template-columns: max-content minmax(0, 1fr);
 }
 
-.inventory-section .asset-list-toolbar > small {
-  grid-column: 1 / -1;
-}
-
 .asset-list-toolbar .inventory-location {
   justify-self: end;
   width: max-content;
@@ -3112,9 +3108,9 @@ body:has([aria-modal="true"]) .toast {
 
 .storage-place-chips {
   display: flex;
+  grid-column: 1 / -1;
   flex-wrap: wrap;
-  gap: 7px;
-  padding: 0 19px 12px;
+  gap: 8px;
 }
 
 .storage-place-chips button {
@@ -3128,7 +3124,7 @@ body:has([aria-modal="true"]) .toast {
   font-weight: 600;
 }
 
-.storage-place-chips button.active {
+.storage-place-chips button[aria-pressed="true"] {
   border-color: var(--green);
   background: var(--green-soft);
   color: var(--green);
@@ -4097,6 +4093,5 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 /* Both inventory and expiry render the same stock and subscription card grid. */
 :is(.inventory-section,.expiry-section) > .section-heading { padding-bottom:4px; }
 .asset-list-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:4px 18px 0; }
-.asset-list-toolbar > small { color:var(--muted); font-size:11px; }
 .asset-card-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); align-items:start; gap:10px; padding:14px 18px 18px; }
 @media(max-width:760px) { :is(.inventory-section,.expiry-section) > .section-heading { padding:14px 14px 4px; } .asset-list-toolbar { padding:4px 12px 0; } .asset-card-list { grid-template-columns:minmax(0,1fr); padding:12px; } }

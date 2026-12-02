@@ -102,26 +102,24 @@ const emit = defineEmits<{
         aria-label="筛选地点"
         @update:model-value="emit('select-location', $event)"
       />
-      <small v-if="assetType === 'all' && (selectedLocationId || selectedStoragePlaceId || lowStockOnly)">地点与库存筛选仅用于实物</small>
-    </div>
-
-    <div v-if="assetType!=='subscription' && storagePlaces && storagePlaces.length" class="storage-place-chips" role="tablist" aria-label="按细分存放位置筛选">
-      <button
-        type="button"
-        :class="{ active: !selectedStoragePlaceId }"
-        @click="emit('select-storage-place', '')"
-      >
-        全部位置
-      </button>
-      <button
-        v-for="place in storagePlaces"
-        :key="place.id"
-        type="button"
-        :class="{ active: selectedStoragePlaceId === place.id }"
-        @click="emit('select-storage-place', place.id)"
-      >
-        {{ place.name }}
-      </button>
+      <div v-if="assetType !== 'subscription' && storagePlaces?.length" class="storage-place-chips" role="group" aria-label="按细分存放位置筛选">
+        <button
+          type="button"
+          :aria-pressed="!selectedStoragePlaceId"
+          @click="emit('select-storage-place', '')"
+        >
+          全部位置
+        </button>
+        <button
+          v-for="place in storagePlaces"
+          :key="place.id"
+          type="button"
+          :aria-pressed="selectedStoragePlaceId === place.id"
+          @click="emit('select-storage-place', place.id)"
+        >
+          {{ place.name }}
+        </button>
+      </div>
     </div>
 
     <button v-if="view==='batches' && selectedProduct && assetType!=='subscription'" class="stock-filter" type="button" @click="showSummary">返回物品汇总 <X :size="13" /></button>

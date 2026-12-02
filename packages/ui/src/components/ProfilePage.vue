@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { CreditCard, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, MapPinned, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import { Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, MapPinned, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
@@ -42,7 +42,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (event: "open-subscriptions"): void;
   (event: "toggle-profile-section", section: ProfileSection): void;
   (event: "toggle-family-tree", familyId: string): void;
   (event: "open-management", mode: ManageMode, target?: { id: string; name: string; parentName?: string }): void;
@@ -89,7 +88,6 @@ function locationInventoryCount(locationId: string) {
     </section>
 
     <section class="settings-menu" aria-label="我的配置">
-      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" type="button" @click="emit('open-subscriptions')"><CreditCard :size="19"/><div><strong>订阅与会员</strong><span>费用、付费周期与续费提醒</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>
       <article v-if="isAppAdmin && (!expandedProfileSection || expandedProfileSection==='backup')" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section','backup')"><Database :size="19" /><div><strong>备份与恢复</strong><span>完整备份、校验、恢复与迁移后权限分配</span></div><ChevronRight :size="16" /></button>

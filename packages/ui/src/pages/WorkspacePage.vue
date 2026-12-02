@@ -1565,7 +1565,7 @@ onBeforeUnmount(() => {
             @open-photo-intake="openPhotoIntake"
           />
 
-          <ProfilePage @open-subscriptions="setView('subscriptions')"
+          <ProfilePage
             v-else
             :profile-name="profileName"
             :profile-uid="profileUid"

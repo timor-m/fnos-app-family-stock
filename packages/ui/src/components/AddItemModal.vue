@@ -8,7 +8,7 @@ const emit=defineEmits<{close:[];select:[kind:'photo'|'manual'|'subscription']}>
  <ModalFrame :open="open" title="新增" description="选择物品类型和录入方式" compact @close="emit('close')">
   <div class="add-types">
    <section class="add-type"><header><Package :size="20"/><div><h3>实物物品</h3><p>管理数量、存放位置和到期日期</p></div></header><p class="add-categories">{{categoryNames.join(' · ')}}</p><div class="add-methods"><button type="button" class="primary-button" @click="emit('select','photo')"><Camera :size="18"/>拍照录入</button><button type="button" class="secondary-action" @click="emit('select','manual')"><PenLine :size="18"/>文字录入</button></div></section>
-   <section class="add-type"><header><CreditCard :size="20"/><div><h3>虚拟物品</h3><p>管理费用、付费周期和续费日期</p></div></header><button class="add-subscription" type="button" :disabled="!canManageSubscriptions" @click="emit('select','subscription')"><span><strong>订阅与会员</strong><small>视频会员、云服务、软件订阅等</small></span><ChevronRight :size="18"/></button><p v-if="!canManageSubscriptions" class="add-permission">订阅与会员由家庭管理员新增，你可以在“我的”中查看。</p></section>
+   <section class="add-type"><header><CreditCard :size="20"/><div><h3>虚拟物品</h3><p>管理费用、付费周期和续费日期</p></div></header><button class="add-subscription" type="button" :disabled="!canManageSubscriptions" @click="emit('select','subscription')"><span><strong>订阅与会员</strong><small>视频会员、云服务、软件订阅等</small></span><ChevronRight :size="18"/></button><p v-if="!canManageSubscriptions" class="add-permission">订阅与会员由家庭管理员新增，你可以在“库存”中查看。</p></section>
   </div>
  </ModalFrame>
 </template>
