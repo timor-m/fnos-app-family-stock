@@ -14,7 +14,7 @@ export function agentManagementUser(event:H3Event) {
   const devOrigin=process.env.NODE_ENV!=='production'?new URL(process.env.VITE_DEV_SERVER_URL||`http://127.0.0.1:${Number(process.env.WEB_PORT||Number(getAppConfig().appPort)+1)}`).origin:null;
   const allowed=trustedGateway
    ? validOrigin&&getHeader(event,'x-family-stock-request')==='1'&&getHeader(event,'sec-fetch-site')!=='cross-site'
-   : Boolean(origin&&(origin===getRequestURL(event).origin||origin===devOrigin));
+   : Boolean(origin&&(origin===getRequestURL(event).origin||origin===devOrigin||origin===process.env.APP_ORIGIN));
   if(!allowed||getHeader(event,'sec-fetch-site')==='cross-site') throw createError({statusCode:403,statusMessage:'请从家藏页面提交操作'});
  }
  return user;

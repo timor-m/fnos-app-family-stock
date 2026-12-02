@@ -1,3 +1,4 @@
+import {listSubscriptions,subscriptionReminders} from "./subscription.service";
 import {getMedicineSummary,medicineAvailableStock} from "./medicine-summary.service";
 import { getDatabase } from "../database/client";
 import { getFamilyRole } from "../utils/access-control";
@@ -102,6 +103,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
         lowStockCount: 0,
         pendingCount: 0
       },
+      subscriptionReminders: [],
+      subscriptions: [],
       depletedLowStock: [],
       inventoryGroups: [],
       medicineReview: [],
@@ -269,6 +272,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
 
   return {
     summary,
+    subscriptions:listSubscriptions(user,familyId).filter(item=>item.status==='active'),
+    subscriptionReminders:subscriptionReminders([familyId]),
     medicineReview: inventory.filter(row=>'medicine' in row && (!row.medicine.configured || row.medicine.unknownCount>0 || row.medicine.unknownExpiryCount>0)),
     expiring: [...expired, ...expiring].sort((a, b) => a.daysRemaining! - b.daysRemaining!),
     depletedLowStock: options.stock === "low" && !locationId && !options.storagePlaceId

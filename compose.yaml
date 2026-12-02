@@ -1,0 +1,15 @@
+services:
+  family-stock:
+    build: .
+    image: family-stock:local
+    ports:
+      - "3333:3333"
+    volumes:
+      - family-stock-data:/data
+    environment:
+      TZ: Asia/Shanghai
+    restart: unless-stopped
+    init: true
+
+volumes:
+  family-stock-data:

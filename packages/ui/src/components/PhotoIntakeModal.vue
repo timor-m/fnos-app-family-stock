@@ -534,6 +534,7 @@ async function uploadWithProgress(intakeId: string, role: ImageRole, file: File)
       data.append("thumbnail", thumbnail, "cover-120.jpg");
     }
     xhr.open("POST", apiUrl(`intakes/${intakeId}/images`));
+    xhr.setRequestHeader("x-family-stock-request", "1");
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
         uploads.value[role].progress = Math.round((event.loaded / event.total) * 100);
@@ -1819,6 +1820,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
     border-color: var(--line);
     border-radius: 8px;
     background: var(--surface);
+    color: var(--green);
     padding-inline: 12px;
     font-weight: 500;
   }

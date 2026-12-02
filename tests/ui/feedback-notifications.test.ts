@@ -62,3 +62,12 @@ it('shows feedback-only reminders and routes to a ticket without marking it read
   await wrapper.setProps({feedbackUpdates:[]});
   expect(wrapper.text()).toContain('暂无待处理事项');wrapper.unmount();
 });
+
+it('isolates feedback read markers by account without changing installation identity',async()=>{
+ const {useFeedbackNotifications}=await import('../../packages/ui/src/composables/useFeedbackNotifications');const state=useFeedbackNotifications();
+ const switchTo=(scope:string)=>{window.dispatchEvent(new Event('family-stock-session-changing'));window.dispatchEvent(new CustomEvent('family-stock-session-changed',{detail:{feedbackScope:scope}}));};
+ switchTo('a'.repeat(64));state.updateFeedbackTickets([ticket('B0001',3)]);state.rememberFeedback(ticket('B0001',3));expect(state.unreadFeedback.value).toHaveLength(0);
+ switchTo('b'.repeat(64));expect(state.unreadFeedback.value).toHaveLength(0);state.updateFeedbackTickets([ticket('B0001',3)]);expect(state.unreadFeedback.value).toHaveLength(1);
+ switchTo('a'.repeat(64));state.updateFeedbackTickets([ticket('B0001',3)]);expect(state.unreadFeedback.value).toHaveLength(0);
+ expect(localStorage.getItem('family-stock.feedback-seen.'+'a'.repeat(64))).toContain('B0001');
+});

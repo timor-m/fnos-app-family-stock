@@ -5,8 +5,9 @@ import { getAppConfig } from "../utils/runtime-config";
 import { getDatabase } from "../database/client";
 import { getFamilyRole, requireAppAdmin, requireFamilyAccess } from "../utils/access-control";
 import type { RequestUser } from "../utils/request-user";
+import {localAuthRequired,findLocalAccount} from './local-auth.service';
 
-export const agentScopes = ["inventory:read", "history:read", "inventory:propose"] as const;
+export const agentScopes = ["inventory:read", "history:read", "inventory:propose", "subscription:read", "subscription:propose"] as const;
 export type AgentGrant = { id:string; userId:string; familyId:string; name:string; scopesJson:string; expiresAt:string; revokedAt:string|null; userName:string };
 const grantSelect = `SELECT g.id,g.user_id AS userId,g.family_id AS familyId,g.name,g.scopes_json AS scopesJson,
  g.expires_at AS expiresAt,g.revoked_at AS revokedAt,u.display_name AS userName FROM agent_grants g JOIN users u ON u.id=g.user_id`;
@@ -41,6 +42,10 @@ export function updateAgentSettings(user:RequestUser,body:Record<string,unknown>
 }
 export function checkGrant(grant:AgentGrant) {
  grant=getAgentGrant(grant.id);
+ if(localAuthRequired()){
+  const account=findLocalAccount(grant.userId);
+  if(!account||account.disabledAt||account.mustChangePassword)agentError('本地账号已停用、删除或需要修改密码',401);
+ }
  if(!agentSettings().enabled || grant.revokedAt || Date.parse(grant.expiresAt)<=Date.now() || !getFamilyRole(grantUser(grant),grant.familyId)) agentError("授权已停用、撤销、到期或不再拥有家庭权限",401);
  return grant;
 }
@@ -69,6 +74,7 @@ export function createAgentGrant(user:RequestUser,body:Record<string,unknown>) {
  const scopes=body.scopes===undefined?["inventory:read"]:body.scopes;
  if(!Array.isArray(scopes)||!scopes.length||scopes.some(scope=>!agentScopes.includes(scope))||new Set(scopes).size!==scopes.length) agentError("授权范围无效");
  if(scopes.includes('inventory:propose')&&!scopes.includes('inventory:read')) agentError("提出变更需要查询库存权限");
+ if(scopes.includes('subscription:propose')&&!scopes.includes('subscription:read')) agentError("提出订阅变更需要查询订阅权限");
  const days=Number(body.days||30);if(![7,30,90].includes(days)) agentError("授权有效期仅支持 7、30 或 90 天");
  const count=getDatabase().prepare("SELECT COUNT(*) AS total FROM agent_grants WHERE user_id=? AND revoked_at IS NULL AND expires_at>?").get(user.id,new Date().toISOString()) as {total:number};if(count.total>=20) agentError("最多保留 20 份有效授权");
  const token=`jz_${randomBytes(32).toString('base64url')}`,id=randomUUID(),createdAt=new Date().toISOString(),expiresAt=new Date(Date.now()+days*86400000).toISOString();

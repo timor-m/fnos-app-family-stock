@@ -14,7 +14,8 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
-  TriangleAlert
+  TriangleAlert,
+  X
 } from "@lucide/vue";
 import PageSkeleton from "../components/PageSkeleton.vue";
 import ExpiryPage from "../components/ExpiryPage.vue";
@@ -28,7 +29,10 @@ import IntakeTasksView from "../components/IntakeTasksView.vue";
 import ManagementModal from "../components/ManagementModal.vue";
 import ManualIntakeModal from "../components/ManualIntakeModal.vue";
 import MemberDialog from "../components/MemberDialog.vue";
+import LocalAccountPanel from '../components/LocalAccountPanel.vue';
 import MessagesModal from "../components/MessagesModal.vue";
+import AddItemModal from "../components/AddItemModal.vue";
+import SubscriptionsPage from "../components/SubscriptionsPage.vue";
 import OverviewPage from "../components/OverviewPage.vue";
 import PhotoIntakeModal from "../components/PhotoIntakeModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
@@ -42,10 +46,11 @@ import { usePullRefresh } from "../composables/usePullRefresh";
 import { useToast } from "../composables/useToast";
 import { useFeedbackNotifications } from '../composables/useFeedbackNotifications';
 import { request } from "../utils/api";
-import type { Family, FamilyMember, InventoryHistoryItem, InventoryItem, Location, LowStockItem, OcrStatus, StoragePlace } from "../types/api";
+import {subscriptionDays} from "../utils/subscriptions";
+import type { AssetType, Subscription, Family, FamilyMember, InventoryHistoryItem, InventoryItem, Location, LowStockItem, OcrStatus, StoragePlace } from "../types/api";
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations";
-type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations" | "subscriptions";
+type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account";
 type ManageMode =
   | "create-family"
   | "rename-family"
@@ -96,6 +101,8 @@ const runtimePending = ref(false);
 const runtimeError = ref("");
 const modalError = ref("");
 const activeView = ref<ViewKey>("overview");
+const addOpen=ref(false);
+const subscriptionPage=ref<InstanceType<typeof SubscriptionsPage>|null>(null);
 const expandedProfileSection = ref<ProfileSection | null>(null);
 const expandedFamilyTreeId = ref("");
 const searchQuery = ref("");
@@ -117,6 +124,8 @@ const manageParentLocationName = ref("");
 const manageName = ref("");
 const manageKind = ref("home");
 const stockReceipt=ref<{batchId:string;productId:string;categoryId:string;name:string;familyId:string}|null>(null);
+const assetType=ref<AssetType>('all');
+const subscriptionBusyId=ref('');
 const inventoryView=ref<'summary'|'batches'>('summary');
 const medicineOpen = ref(false);
 const medicineBatchId = ref("");
@@ -188,6 +197,7 @@ const {
 const route = useRoute();
 const router = useRouter();
 const viewPathMap: Record<ViewKey, string> = {
+  subscriptions: "/subscriptions",
   overview: "/overview",
   inventory: "/inventory",
   history: "/history",
@@ -196,7 +206,7 @@ const viewPathMap: Record<ViewKey, string> = {
   locations: "/me"
 };
 const profileSectionPathMap: Record<ProfileSection, string> = {
-  backup: "/me/backup",
+  account: "/me/account", backup: "/me/backup",
   agent: "/me/agent",
   agentLogs: "/me/agent/logs",
   family: "/me/families",
@@ -210,14 +220,14 @@ const profileSectionPathMap: Record<ProfileSection, string> = {
 
 function routeView() {
   const view = route.meta.view;
-  return view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "intakes" || view === "locations"
+  return view === "subscriptions" || view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "intakes" || view === "locations"
     ? view
     : "overview";
 }
 
 function routeProfileSection() {
   const section = route.meta.profileSection;
-  return section === "family" || section === "locations" || section === "ai" || section === "push" || section === "runtime" || section === "about" || section === "feedback" || section === "agent" || section === "agentLogs" || section === "backup"
+  return section === "family" || section === "locations" || section === "ai" || section === "push" || section === "runtime" || section === "about" || section === "feedback" || section === "agent" || section === "agentLogs" || section === "backup" || section === "account"
     ? section
     : null;
 }
@@ -285,6 +295,7 @@ function matchesSearch(item: InventoryItem) {
 const filteredInventory = computed(() => (dashboard.value?.inventory || []).filter(matchesSearch));
 const inventoryHasMore = computed(() => Boolean(dashboard.value?.inventoryHasMore));
 const inventoryVisibleCount = computed(() => filteredInventory.value.length);
+const filteredSubscriptions=computed(()=>(dashboard.value?.subscriptions||[]).filter(item=>item.status==='active'&&(!normalizedSearch.value||[item.name,item.notes,item.platformUrl].some(value=>value.toLowerCase().includes(normalizedSearch.value)))));
 const filteredExpiring = computed(() => (dashboard.value?.expiring || []).filter(matchesSearch));
 const filteredHistory = computed(() =>
   inventoryHistory.value.filter((item) => {
@@ -310,7 +321,8 @@ const availableTransferLocations = computed(
 const intakeDirty = computed(() => intakeOpen.value && JSON.stringify(intakeForm.value) !== intakeSnapshot);
 
 const viewTitle = computed(() => {
-  if (activeView.value === "locations" && expandedProfileSection.value) return { backup:"备份与恢复", family: "家庭分组", locations: "房屋与存放位置", ai: "AI 设置", push: "推送提醒", runtime: "运行状态", about: "关于", feedback: "反馈与进度", agent: "Agent 接入", agentLogs: "调用记录" }[expandedProfileSection.value];
+  if(activeView.value==='subscriptions')return '订阅与会员';
+  if (activeView.value === "locations" && expandedProfileSection.value) return { account:"账号安全", backup:"备份与恢复", family: "家庭分组", locations: "房屋与存放位置", ai: "AI 设置", push: "推送提醒", runtime: "运行状态", about: "关于", feedback: "反馈与进度", agent: "Agent 接入", agentLogs: "调用记录" }[expandedProfileSection.value];
   if (activeView.value === "inventory") {
     return "全部库存";
   }
@@ -330,6 +342,7 @@ const viewTitle = computed(() => {
 });
 
 const viewDescription = computed(() => {
+  if(activeView.value==='subscriptions')return `${currentFamily.value?.name||'家庭'} · 管理订阅费用与续费日期`;
   if (!currentFamily.value) {
     return session.value?.isAdmin ? "当前账号尚未创建或加入家庭分组" : "当前账号尚未加入任何家庭分组";
   }
@@ -340,7 +353,7 @@ const viewDescription = computed(() => {
     return `已耗尽、已丢弃或已转移的历史物品 · ${currentLocationName.value}`;
   }
   if (activeView.value === "expiry") {
-    return "按到期时间处理需要关注的批次";
+    return "实物到期与订阅续费，统一查看";
   }
   if (activeView.value === "locations") {
     return "个人信息、房屋地点与家庭管理入口";
@@ -355,8 +368,8 @@ const searchEnabled = computed(() => ["overview", "inventory", "history", "expir
 const searchPlaceholder = computed(() => {
   if (activeView.value === "overview") return "搜家里有没有";
   if (activeView.value === "history") return "搜索历史物品、品牌或地点";
-  if (activeView.value === "expiry") return "搜索临期商品、品牌或地点";
-  return "搜索物品、药品通用名或位置";
+  if (activeView.value === "expiry") return "搜索到期实物、订阅或地点";
+  return "搜索物品、订阅或位置";
 });
 
 async function loadDashboard(showRefreshing = true, options: { appendInventory?: boolean } = {}) {
@@ -368,6 +381,7 @@ async function loadDashboard(showRefreshing = true, options: { appendInventory?:
 }
 
 async function selectInventoryProduct(productId:string,unit:string){
+  if(productId)assetType.value='physical';
   inventoryView.value=productId?'batches':'summary';
   inventoryProduct.value=productId;inventoryUnit.value=unit;
   await guarded(()=>loadDashboard());
@@ -486,6 +500,7 @@ async function refreshCurrentView(options: { fromPull?: boolean } = {}) {
     if (selectedFamilyId.value) {
       await Promise.all([
         loadDashboard(false),
+        activeView.value === "subscriptions" ? subscriptionPage.value?.refresh() : Promise.resolve(),
         activeView.value === "history" ? loadInventoryHistory() : Promise.resolve(),
         loadIntakes(),
         loadRuntimeStatus(),
@@ -703,6 +718,26 @@ async function handleStoragePlaceCreated() {
 function handlePhotoNextSaved() {
   showToast("当前草稿已转入后台识别，请拍下一件", "info");
 }
+
+async function selectAddType(kind:'photo'|'manual'|'subscription'){
+  addOpen.value=false;await nextTick();
+  if(!currentFamily.value)return;
+  if(kind==='subscription'){
+    if(!canManageFamily.value)return;
+    await router.push({path:'/subscriptions',query:{add:'subscription'}});
+  }else if(kind==='photo')openPhotoIntake();else openIntake();
+}
+function consumeSubscriptionCreate(){const query={...route.query};delete query.add;void router.replace({path:route.path,query});}
+
+function openSubscription(item:Subscription){void router.push({path:'/subscriptions',query:{edit:item.id}});}
+function consumeSubscriptionEdit(){const query={...route.query};delete query.edit;void router.replace({path:route.path,query});}
+async function changeSubscription(item:Subscription,kind:'renew'|'delete'){
+ if(subscriptionBusyId.value||!canManageFamily.value)return;
+ if(!await askConfirm({title:kind==='renew'?'确认已续费？':'删除订阅？',message:kind==='renew'?`确认“${item.name}”已付费？下次日期会按付费周期推进一期。`:`将删除“${item.name}”及其 Logo，无法撤销。`,confirmText:kind==='renew'?'确认已续费':'删除',danger:kind==='delete'}))return;
+ const familyId=selectedFamilyId.value;if(item.familyId!==familyId)return;subscriptionBusyId.value=item.id;
+ try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(selectedFamilyId.value!==familyId)return;await loadDashboard(false);showToast(kind==='renew'?'下次续费日期已更新':'订阅已删除');}catch(err){if(selectedFamilyId.value===familyId)showToast(err instanceof Error?err.message:'订阅操作失败','error');}finally{subscriptionBusyId.value='';}
+}
+watch(assetType,value=>{if(value!=='physical'&&inventoryProduct.value){inventoryProduct.value='';inventoryUnit.value='';inventoryView.value='summary';void guarded(()=>loadDashboard(false));}});
 
 function openPhotoIntake(intakeId = "") {
   photoIntakeId.value = intakeId;
@@ -1178,7 +1213,7 @@ function onVisibilityChange() {
 }
 
 function onWindowScroll() {
-  if (inventoryView.value!=="batches" || activeView.value !== "inventory" || !dashboard.value?.inventoryHasMore || inventoryLoadingMore.value) return;
+  if (assetType.value==='subscription' || inventoryView.value!=="batches" || activeView.value !== "inventory" || !dashboard.value?.inventoryHasMore || inventoryLoadingMore.value) return;
   const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
   const pageHeight = Math.max(
@@ -1191,6 +1226,8 @@ function onWindowScroll() {
 }
 
 watch(selectedFamilyId, () => {
+  assetType.value='all';
+  addOpen.value=false;
   error.value = "";
   inventoryProduct.value="";inventoryUnit.value="";
   dashboard.value = null;
@@ -1318,13 +1355,16 @@ onBeforeUnmount(() => {
     v-model:selected-location-id="selectedLocationId"
     v-model:search-query="searchQuery"
     :active-view="activeView"
+    :show-mobile-family-switcher="activeView === 'locations' && !expandedProfileSection"
     :families="families"
     :current-family="currentFamily"
     :dashboard="dashboard"
     :server-online="serverOnline"
     :search-enabled="searchEnabled"
     :search-placeholder="searchPlaceholder"
+    :location-filter-disabled="activeView === 'expiry' && assetType === 'subscription'"
     @navigate="setView"
+    @open-add="addOpen=true"
     @open-intake="openIntake"
     @open-photo-intake="openPhotoIntake()"
   >
@@ -1360,7 +1400,7 @@ onBeforeUnmount(() => {
               @click="messagesOpen = true"
             >
               <Bell :size="19" />
-              <span v-if="unreadFeedback.length || (dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length))" class="notification-dot"></span>
+              <span v-if="unreadFeedback.length || dashboard?.subscriptionReminders?.length || (dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length))" class="notification-dot"></span>
             </button>
             <button
               v-else-if="activeView === 'inventory'"
@@ -1404,11 +1444,15 @@ onBeforeUnmount(() => {
           <button type="button" @click="loadApp">重新加载</button>
         </div>
 
+        <LocalAccountPanel v-else-if="activeView==='locations' && expandedProfileSection==='account' && session?.authMode==='local'" />
         <div v-else-if="!families.length" class="page-state no-family-state">
           <ShieldCheck :size="32" />
           <strong>尚未加入家庭分组</strong>
           <span v-if="session?.isAdmin">
-            当前账号是 fnOS 管理员，可以先创建一个家庭分组，再添加家庭成员。
+            当前账号是应用管理员，可以先创建一个家庭分组，再添加家庭成员。
+          </span>
+          <span v-else-if="session?.authMode==='local'">
+            请联系应用管理员，在“账号安全 → 本地账号管理”中为你分配家庭权限。
           </span>
           <span v-else>
             请将用户 ID「{{ profileUid }}」提供给家庭管理员，由管理员在“我的 / 家庭分组”中添加你。
@@ -1423,7 +1467,10 @@ onBeforeUnmount(() => {
             创建第一个家庭
           </button>
           <button v-if="session?.isAdmin || (session?.authenticated===false && session?.uid==='local-owner')" class="secondary-action" type="button" @click="router.push('/me/backup')">从备份恢复数据</button>
+          <button v-if="session?.authMode==='local'" class="secondary-action" type="button" @click="router.push('/me/account')">账号安全</button>
         </div>
+
+        <SubscriptionsPage :edit-requested="typeof route.query.edit==='string'?route.query.edit:undefined" @edit-handled="consumeSubscriptionEdit" :create-requested="route.query.add==='subscription'" @create-handled="consumeSubscriptionCreate" ref="subscriptionPage" v-else-if="activeView==='subscriptions'" :key="selectedFamilyId" :family-id="selectedFamilyId" :can-manage="canManageFamily" @changed="loadDashboard(false)" />
 
         <template v-else-if="dashboard">
           <OverviewPage
@@ -1444,6 +1491,13 @@ onBeforeUnmount(() => {
           <InventoryPage
             v-else-if="activeView === 'inventory'"
             :items="filteredInventory"
+            v-model:asset-type="assetType"
+            :subscriptions="filteredSubscriptions"
+            :can-manage-subscriptions="Boolean(canManageFamily)"
+            :subscription-busy-id="subscriptionBusyId"
+            @edit-subscription="openSubscription"
+            @renew-subscription="item=>changeSubscription(item,'renew')"
+            @delete-subscription="item=>changeSubscription(item,'delete')"
             :groups="dashboard.inventoryGroups || []"
             :depleted-low-stock="dashboard.depletedLowStock"
             @restock="restockFromLowStock"
@@ -1486,6 +1540,13 @@ onBeforeUnmount(() => {
           <ExpiryPage
             v-else-if="activeView === 'expiry'"
             :items="filteredExpiring"
+            v-model:asset-type="assetType"
+            :subscriptions="filteredSubscriptions"
+            :can-manage-subscriptions="Boolean(canManageFamily)"
+            :subscription-busy-id="subscriptionBusyId"
+            @edit-subscription="openSubscription"
+            @renew-subscription="item=>changeSubscription(item,'renew')"
+            @delete-subscription="item=>changeSubscription(item,'delete')"
             :filtered="normalizedSearch.length > 0"
             :quick-action-busy-id="quickActionBusyId"
             @operate="openOperation"
@@ -1536,6 +1597,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
+    <AddItemModal :open="addOpen" :can-manage-subscriptions="Boolean(canManageFamily)" :category-names="categories.map(category=>category.name)" @close="addOpen=false" @select="selectAddType" />
+
     <PhotoIntakeModal
       :open="photoIntakeOpen"
       :family="currentFamily"
@@ -1576,6 +1639,7 @@ onBeforeUnmount(() => {
     />
 
     <MemberDialog
+      :local-mode="session?.authMode==='local'"
       :open="memberOpen"
       :family="memberTargetFamily"
       :form="memberForm"
@@ -1632,6 +1696,7 @@ onBeforeUnmount(() => {
       :dashboard="dashboard"
       :feedback-updates="unreadFeedback"
       @open-feedback="openFeedback"
+      @show-subscriptions="messagesOpen=false;setView('subscriptions')"
       @show-expiry="messagesOpen=false;setView('expiry')"
       @show-low-stock="messagesOpen=false;openLowStock()"
       @open-medicine="item=>{messagesOpen=false;openMedicine(item.batchId,item.name)}"

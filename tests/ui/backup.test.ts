@@ -58,3 +58,13 @@ it('backup deletion requires its own confirmation and does not restore anything'
   expect(vi.mocked(request).mock.calls.some(([,init])=>init?.method==='DELETE')).toBe(false);
   await button(wrapper,'确认删除').trigger('click');await flushPromises();expect(vi.mocked(request).mock.calls.some(([path,init])=>path==='backups/backup'&&init?.method==='DELETE')).toBe(true);
 });
+it('Docker recovery chooses real local accounts and offers account management instead of arbitrary IDs',async()=>{
+ vi.mocked(request).mockImplementation(async path=>path==='auth/directory'?[{userId:'local_member',username:'alice',displayName:'小明'}]:{...empty(),localAccounts:true,recovery:{restoreId:'restore',families:[{id:'family',name:'旧飞牛家庭',ownerId:'local-owner',historicalMembers:[],members:[]}],users:[{id:'2000',name:'旧飞牛身份'}]}});
+ const w=mount(BackupSettingsPanel);wrappers.push(w);await flushPromises();
+ expect(w.find('input[list=backup-users]').exists()).toBe(false);expect(w.find('a[href=account]').text()).toBe('管理账号');
+ expect(button(w,'分配家庭数据权限').attributes('disabled')).toBeDefined();
+ const {default:FormSelect}=await import('../../packages/ui/src/components/form/FormSelect.vue');
+ const picker=w.findComponent(FormSelect);expect(picker.props('options')).toContainEqual({value:'local_member',label:'小明（alice）'});
+ picker.vm.$emit('update:modelValue','local_member');await flushPromises();await w.get('form.form-grid').trigger('submit');await flushPromises();
+ const assignment=vi.mocked(request).mock.calls.find(([path])=>path==='backups/assign')!;expect(JSON.parse(assignment[1]!.body as string).userId).toBe('local_member');
+});

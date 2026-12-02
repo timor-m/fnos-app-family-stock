@@ -24,6 +24,7 @@ const draftSections=computed(()=>[
 ]);
 const emit = defineEmits<{
   (event: "close"): void;
+  (event: "show-subscriptions"): void;
   (event: "show-expiry"): void;
   (event: "show-low-stock"): void;
   (event: "open-medicine", item: InventoryItem): void;
@@ -60,7 +61,7 @@ const inventoryReminderCount = computed(() =>
   (props.dashboard?.summary.lowStockCount ? 1 : 0) +
   (props.dashboard?.medicineReview?.length || 0)
 );
-const hasPending = computed(() => pendingDrafts.value.length > 0 || inventoryReminderCount.value > 0 || Boolean(props.feedbackUpdates?.length));
+const hasPending = computed(() => Boolean(props.dashboard?.subscriptionReminders?.length) || pendingDrafts.value.length > 0 || inventoryReminderCount.value > 0 || Boolean(props.feedbackUpdates?.length));
 const showSectionHeadings = computed(() =>
   Number(inventoryReminderCount.value > 0) + Number(Boolean(props.feedbackUpdates?.length)) +
   draftSections.value.filter(section => section.items.length).length > 1
@@ -68,7 +69,8 @@ const showSectionHeadings = computed(() =>
 const description = computed(() => [
   pendingDrafts.value.length ? `${pendingDrafts.value.length} 条录入任务` : "",
   inventoryReminderCount.value ? `${inventoryReminderCount.value} 项库存提醒` : "",
-  props.feedbackUpdates?.length ? `${props.feedbackUpdates.length} 条反馈更新` : ""
+  props.feedbackUpdates?.length ? `${props.feedbackUpdates.length} 条反馈更新` : "",
+  props.dashboard?.subscriptionReminders?.length ? `${props.dashboard.subscriptionReminders.length} 项待续费` : ""
 ].filter(Boolean).join(" · ") || "临期、库存和录入任务集中查看");
 </script>
 
@@ -84,6 +86,9 @@ const description = computed(() => [
             <ChevronRight class="message-arrow" :size="16" />
           </button>
         </div>
+      </section>
+      <section v-if="dashboard?.subscriptionReminders?.length" class="message-section">
+        <h3>订阅续费 <span>{{dashboard.subscriptionReminders.length}}</span></h3><div class="message-list"><button v-for="item in dashboard.subscriptionReminders" :key="item.id" type="button" @click="emit('show-subscriptions')"><div class="message-reminder-icon"><TriangleAlert :size="18"/></div><div class="task-main"><strong>{{item.name}}</strong><span>{{item.currency}} {{(item.amountCents/100).toFixed(2)}} · {{item.nextPaymentDate}} · {{item.daysRemaining<0?'已逾期':item.daysRemaining===0?'今天付费':'即将续费'}}</span></div><ChevronRight class="message-arrow" :size="16"/></button></div>
       </section>
       <section v-if="inventoryReminderCount" class="message-section">
         <h3 v-if="showSectionHeadings">库存提醒 <span>{{ inventoryReminderCount }}</span></h3>
@@ -132,7 +137,7 @@ const description = computed(() => [
       <div v-if="!hasPending" class="empty-state message-empty">
         <CheckCircle2 :size="32" />
         <strong>暂无待处理事项</strong>
-        <span>反馈更新、临期、低库存、药品核对及录入任务会显示在这里</span>
+        <span>反馈更新、订阅续费、临期、低库存、药品核对及录入任务会显示在这里</span>
       </div>
     </div>
   </ModalFrame>

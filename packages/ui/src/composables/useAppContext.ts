@@ -41,6 +41,7 @@ let dashboardSequence = 0;
 let dashboardController: AbortController | null = null;
 let historySequence = 0;
 let intakeSequence = 0;
+let accountGeneration=0;
 
 const inventoryPageSize = 20;
 
@@ -61,16 +62,27 @@ const profileName = computed(() => session.value?.username || "本地用户");
 const profileUid = computed(() => session.value?.uid || "local-owner");
 const profileRoleLabel = computed(() => (canManageFamily.value ? "管理员" : "普通成员"));
 
+window.addEventListener('family-stock-session-changing',()=>{
+  accountGeneration++;
+  dashboardController?.abort();dashboardSequence++;historySequence++;intakeSequence++;
+  families.value=[];familyMembers.value={};categories.value=[];dashboard.value=null;inventoryHistory.value=[];
+  intakeDrafts.value=[];session.value=null;ocrStatus.value=null;aiStatus.value=null;systemStatus.value=null;
+  selectedFamilyId.value='';selectedLocationId.value='';selectedStoragePlaceId.value='';
+  inventoryProduct.value='';inventoryUnit.value='';inventoryStock.value='';error.value='';loading.value=true;
+  historyLoaded.value=false;historyError.value='';
+});
+
 function notifyDataChanged() {
   dataVersion.value += 1;
 }
 
 async function loadSession() {
-  session.value = await request<SessionUser>("session");
+  const generation=accountGeneration;const data=await request<SessionUser>('session');if(generation===accountGeneration)session.value=data;
 }
 
 async function loadFamilies(preferredFamilyId?: string) {
-  const familyData = await request<Family[]>("families");
+  const generation=accountGeneration;const familyData = await request<Family[]>("families");
+  if(generation!==accountGeneration)return;
   families.value = familyData;
   const nextFamilyId =
     preferredFamilyId && familyData.some((family) => family.id === preferredFamilyId)
@@ -82,7 +94,7 @@ async function loadFamilies(preferredFamilyId?: string) {
 }
 
 async function loadCategories() {
-  categories.value = await request<Category[]>("categories");
+  const generation=accountGeneration;const data=await request<Category[]>('categories');if(generation!==accountGeneration)return [];categories.value=data;
   return categories.value;
 }
 
@@ -151,22 +163,23 @@ async function loadIntakes() {
 }
 
 async function loadOcrStatus() {
-  ocrStatus.value = await request<OcrStatus>("ocr/status");
+  const generation=accountGeneration;const data=await request<OcrStatus>('ocr/status');if(generation===accountGeneration)ocrStatus.value=data;
 }
 
 async function loadAiStatus() {
-  aiStatus.value = await request<AiStatus>("ai/status");
+  const generation=accountGeneration;const data=await request<AiStatus>('ai/status');if(generation===accountGeneration)aiStatus.value=data;
 }
 
 async function loadSystemStatus() {
-  systemStatus.value = await request<SystemStatus>("system");
+  const generation=accountGeneration;const data=await request<SystemStatus>('system');if(generation===accountGeneration)systemStatus.value=data;
 }
 
 async function loadFamilyMembers(familyId: string) {
   if (!familyId || !canManageFamily.value) return;
+  const generation=accountGeneration;const data=await request<FamilyMember[]>(`families/${familyId}/members`);if(generation!==accountGeneration)return;
   familyMembers.value = {
     ...familyMembers.value,
-    [familyId]: await request<FamilyMember[]>(`families/${familyId}/members`)
+    [familyId]: data
   };
 }
 

@@ -3,6 +3,7 @@ import { getDatabase } from "../database/client";
 import { requireFamilyAccess, requireFamilyRole } from "../utils/access-control";
 import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
+import {findLocalAccount,localAuthRequired} from './local-auth.service';
 
 type CategoryRow = {
   id: string;
@@ -227,11 +228,17 @@ export function createFamily(user: RequestUser, nameValue: unknown) {
 export function addFamilyMember(user: RequestUser, familyId: string, body: Record<string, unknown>) {
   requireFamilyRole(user, familyId);
   const userId = requiredUserId(body.userId);
-  const displayName = typeof body.displayName === "string" && body.displayName.trim()
+  let displayName = typeof body.displayName === "string" && body.displayName.trim()
     ? requiredName(body.displayName, "成员昵称")
     : userId;
   const role = memberRole(body.role);
   const db = getDatabase();
+
+  if(localAuthRequired()){
+    const account=findLocalAccount(userId);
+    if(!account||account.disabledAt)throw createError({statusCode:400,statusMessage:'请选择已启用的本地账号'});
+    displayName=account.displayName;
+  }
 
   db.exec("BEGIN IMMEDIATE");
   try {

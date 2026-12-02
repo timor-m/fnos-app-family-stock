@@ -28,7 +28,8 @@ export type AppRuntimeConfig = {
 
 export function getAppConfig(): AppRuntimeConfig {
   const appName = process.env.APP_NAME || templateConfig.appName;
-  const isDevelopment = process.env.NODE_ENV === "development" || Boolean(process.env.VITE_DEV_SERVER_URL);
+  const isGateway=process.env.APP_DEPLOYMENT!=='docker'&&Boolean(process.env.FNOS_SOCKET_PATH);
+  const isDevelopment = process.env.APP_DEPLOYMENT!=='docker'&&(process.env.NODE_ENV === "development" || Boolean(process.env.VITE_DEV_SERVER_URL));
   const developmentDataDir = resolve(process.cwd(), ".data");
   const productionAppDir = process.env.TRIM_APPDEST || process.env.APP_DEST || process.cwd();
   const productionDataDir = process.env.TRIM_PKGVAR ? resolve(process.env.TRIM_PKGVAR, "data") : `/var/apps/${appName}/var/data`;
@@ -42,9 +43,9 @@ export function getAppConfig(): AppRuntimeConfig {
   return {
     appName,
     appTitle: process.env.APP_TITLE || templateConfig.appTitle,
-    accessMode: process.env.FNOS_SOCKET_PATH ? "gateway" : "port",
+    accessMode: isGateway ? "gateway" : "port",
     gatewayPrefix: process.env.GATEWAY_PREFIX || templateConfig.gatewayPrefix,
-    appPort: process.env.FNOS_SOCKET_PATH
+    appPort: isGateway
       ? null
       : Number(process.env.NITRO_PORT || process.env.PORT || templateConfig.localDevPort),
     logLevel: process.env.LOG_LEVEL || templateConfig.logLevel,

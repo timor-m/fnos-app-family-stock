@@ -1,0 +1,16 @@
+.git
+node_modules
+.data
+.server-dist
+.ui-dist
+.fnos-build
+dist
+tmp
+snapshot
+store-posters
+store-assets
+tools
+coverage
+*.log
+.env*
+!.env.example

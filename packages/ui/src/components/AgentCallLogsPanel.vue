@@ -5,7 +5,7 @@ import {RefreshCw,Search,ScrollText} from '@lucide/vue';
 import {request} from '../utils/api';
 import PageSkeleton from './PageSkeleton.vue';
 import FormSelect from './form/FormSelect.vue';
-const toolNames:Record<string,string>={get_context:'查询家庭信息',search_inventory:'搜索库存',get_inventory_item:'查看批次',list_expiring_inventory:'查询临期',get_inventory_history:'查询流水',prepare_stock_in:'提出入库',prepare_stock_operation:'提出库存变更',get_operation:'查询执行结果'};
+const toolNames:Record<string,string>={get_context:'查询家庭信息',search_inventory:'搜索库存',get_inventory_item:'查看批次',list_expiring_inventory:'查询临期',get_inventory_history:'查询流水',prepare_stock_in:'提出入库',prepare_stock_operation:'提出库存变更',get_operation:'查询执行结果',search_subscriptions:'搜索订阅',get_subscription:'查询订阅详情',list_due_subscriptions:'查询续费提醒',prepare_subscription:'提出订阅新增或编辑',prepare_subscription_operation:'提出续费或取消订阅'};
 type Log={id:string;tool:string;status:string;elapsedMs:number;operationId:string|null;createdAt:string;agentName:string;familyName:string};
 type Page={items:Log[];total:number;limit:number;offset:number;hasMore:boolean};
 const page=ref<Page>(),pending=ref(false),error=ref(''),search=ref(''),status=ref(''),tool=ref(''),offset=ref(0);

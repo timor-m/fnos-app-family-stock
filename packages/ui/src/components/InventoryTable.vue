@@ -68,10 +68,11 @@ function locationLabel(item: InventoryItem) {
 </script>
 
 <template>
-  <div v-if="!items.length" class="empty-state">
-    <PackageOpen :size="32" />
+  <div v-if="!items.length" class="empty-state" role="status">
+    <span class="empty-state-icon"><PackageOpen :size="25" aria-hidden="true" /></span>
     <strong>{{ filtered ? "没有匹配的库存" : "暂无库存记录" }}</strong>
     <span v-if="filtered">换个词，或清掉搜索</span>
+    <span v-else>录入物品后，每次入库的数量和期限会显示在这里。</span>
   </div>
 
   <div v-else class="inventory-table-wrap">

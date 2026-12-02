@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   placeholder?: string;
   ariaLabel?: string;
   clearable?: boolean;
+  disabled?: boolean;
 }>(), {
   placeholder: "选择日期",
   ariaLabel: "日期",
@@ -87,6 +88,7 @@ function place() {
 }
 
 function openPanel() {
+  if(props.disabled)return;
   const base = selected.value || { year: new Date().getFullYear(), month: new Date().getMonth() };
   view.value = { year: base.year, month: base.month };
   open.value = true;
@@ -132,11 +134,11 @@ useOverlay(open, panel, () => { open.value = false; });
 
 <template>
   <div ref="root" class="date-field" :class="{ open }">
-    <button type="button" class="date-field-trigger" :aria-label="ariaLabel" :aria-expanded="open" aria-haspopup="dialog" @click="openPanel">
+    <button type="button" class="date-field-trigger" :disabled="disabled" :aria-label="ariaLabel" :aria-expanded="open" aria-haspopup="dialog" @click="openPanel">
       <span :class="{ placeholder: !modelValue }">{{ label }}</span>
       <CalendarDays :size="16" />
     </button>
-    <button v-if="clearable && modelValue" type="button" class="date-field-clear" aria-label="清除日期" @click="emit('update:modelValue', '')">
+    <button v-if="clearable && modelValue" type="button" class="date-field-clear" :disabled="disabled" aria-label="清除日期" @click="emit('update:modelValue', '')">
       <X :size="14" />
     </button>
     <Teleport to="body">

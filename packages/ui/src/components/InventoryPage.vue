@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from 'vue';
-import {formatQuantity} from '../utils/format';
-import { ChevronDown, ChevronRight, LoaderCircle, MapPin, PackagePlus, X } from "@lucide/vue";
-import InventoryTable from "./InventoryTable.vue";
-import type { LowStockItem, InventoryGroup, InventoryItem, Location, StoragePlace } from "../types/api";
+import { ChevronDown, LoaderCircle, PackageOpen, PackagePlus, X } from "@lucide/vue";
+import StockCard from './StockCard.vue';
+import SubscriptionCard from './SubscriptionCard.vue';
+import AssetTypeFilter from './AssetTypeFilter.vue';
+import FormSelect from './form/FormSelect.vue';
+import type { AssetType, Subscription, LowStockItem, InventoryGroup, InventoryItem, Location, StoragePlace } from "../types/api";
 
 const props=defineProps<{
   items: InventoryItem[];
+  subscriptions?:Subscription[];
+  canManageSubscriptions?:boolean;
+  subscriptionBusyId?:string;
   depletedLowStock?: LowStockItem[];
   groups?:InventoryGroup[];
   selectedProduct?:string;
@@ -24,7 +29,23 @@ const props=defineProps<{
   quickActionBusyId?: string;
 }>();
 
+const assetType=defineModel<AssetType>('assetType',{default:'all'});
 const view=defineModel<'summary'|'batches'>('view',{default:'summary'});
+const locationOptions = computed(() => [
+  { value: '', label: '全部地点' },
+  ...(props.locations ?? []).map(location => ({ value: location.id, label: location.name }))
+]);
+const activeSubscriptions=computed(()=>(props.subscriptions||[]).filter(item=>item.status==='active'));
+const physicalCount=computed(()=>view.value==='summary'?(props.groups?.length||0)+(props.depletedLowStock?.length||0):props.inventoryCount);
+const visiblePhysicalCount=computed(()=>assetType.value==='subscription'?0:physicalCount.value);
+const visibleSubscriptionCount=computed(()=>assetType.value==='physical'?0:activeSubscriptions.value.length);
+const entries=computed(()=>{
+ const physical=view.value==='summary'?props.groups||[]:props.items;
+ return [
+  ...(assetType.value==='subscription'?[]:physical.map(item=>({kind:'physical' as const,item,key:'batchId' in item?'batch-'+item.batchId:'group-'+JSON.stringify([item.productId,item.unit])}))),
+  ...(assetType.value==='physical'?[]:activeSubscriptions.value.map(item=>({kind:'subscription' as const,item,key:'subscription-'+item.id})))
+ ].sort((a,b)=>a.item.name.localeCompare(b.item.name,'zh-CN'));
+});
 const groupScroll=ref(0);
 const selectedGroup=computed(()=>props.groups?.find(group=>group.productId===props.selectedProduct&&(!props.selectedUnit||group.unit===props.selectedUnit)));
 function selectGroup(productId:string,unit:string){groupScroll.value=window.scrollY;view.value='batches';emit('select-product',productId,unit);}
@@ -33,6 +54,9 @@ watch(()=>props.selectedProduct,(value,previous)=>{if(value)view.value='batches'
 
 const emit = defineEmits<{
   (event: "restock", item: LowStockItem): void;
+  (event:'edit-subscription',item:Subscription):void;
+  (event:'renew-subscription',item:Subscription):void;
+  (event:'delete-subscription',item:Subscription):void;
   (event: "open-intake"): void;
   (event:"select-product",productId:string,unit:string):void;
   (event: "load-more"): void;
@@ -48,9 +72,9 @@ const emit = defineEmits<{
   <section class="data-section table-section full-section inventory-section">
     <header class="section-heading">
       <div>
-        <h2>{{ view==='summary'?`共 ${(groups?.length || 0) + (depletedLowStock?.length || 0)} 项`:selectedGroup?.name || '批次明细' }}</h2>
+        <h2>{{ selectedGroup&&assetType==='physical'?selectedGroup.name:`共 ${visiblePhysicalCount+visibleSubscriptionCount} 项` }}</h2>
         <p class="inventory-count">
-          <span>共 {{ inventoryCount }} 个在库批次</span>
+          <span v-if="assetType!=='subscription'">实物 {{visiblePhysicalCount}} {{view==='batches'?'个批次':'项'}}</span><span v-if="assetType!=='physical'">订阅 {{visibleSubscriptionCount}} 项</span>
           <span v-if="view==='batches' && inventoryCount > visibleCount">已显示 {{ visibleCount }} 个</span>
         </p>
         <button v-if="lowStockOnly" class="stock-filter" type="button" @click="emit('clear-stock-filter')">
@@ -58,7 +82,7 @@ const emit = defineEmits<{
           <X :size="13" />
         </button>
       </div>
-      <div class="intake-mode-switch inventory-view-switch" role="group" aria-label="库存视图">
+      <div v-if="assetType!=='subscription' && physicalCount>0" class="intake-mode-switch inventory-view-switch" role="group" aria-label="库存视图">
         <button type="button" :aria-pressed="view==='summary'" :class="{active:view==='summary'}" @click="showSummary">物品汇总</button>
         <button type="button" :aria-pressed="view==='batches'" :class="{active:view==='batches'}" @click="view='batches'">批次明细</button>
       </div>
@@ -68,74 +92,51 @@ const emit = defineEmits<{
       </button>
     </header>
 
-    <div v-if="locations && locations.length > 1" class="mobile-location-chips" role="tablist" aria-label="按房屋地点筛选">
-      <MapPin :size="14" class="chip-prefix-icon" />
-      <button
-        type="button"
-        :class="{ active: !selectedLocationId }"
-        @click="emit('select-location', '')"
-      >
-        全部地点
-      </button>
-      <button
-        v-for="loc in locations"
-        :key="loc.id"
-        type="button"
-        :class="{ active: selectedLocationId === loc.id }"
-        @click="emit('select-location', loc.id)"
-      >
-        {{ loc.name }}
-      </button>
+    <div class="asset-list-toolbar">
+      <AssetTypeFilter v-model="assetType" :physical="physicalCount" :subscriptions="activeSubscriptions.length" />
+      <FormSelect
+        v-if="assetType !== 'subscription' && locations?.length"
+        class="inventory-location"
+        :model-value="selectedLocationId || ''"
+        :options="locationOptions"
+        aria-label="筛选地点"
+        @update:model-value="emit('select-location', $event)"
+      />
+      <div v-if="assetType !== 'subscription' && storagePlaces?.length" class="storage-place-chips" role="group" aria-label="按细分存放位置筛选">
+        <button
+          type="button"
+          :aria-pressed="!selectedStoragePlaceId"
+          @click="emit('select-storage-place', '')"
+        >
+          全部位置
+        </button>
+        <button
+          v-for="place in storagePlaces"
+          :key="place.id"
+          type="button"
+          :aria-pressed="selectedStoragePlaceId === place.id"
+          @click="emit('select-storage-place', place.id)"
+        >
+          {{ place.name }}
+        </button>
+      </div>
     </div>
 
-    <div v-if="storagePlaces && storagePlaces.length" class="storage-place-chips" role="tablist" aria-label="按细分存放位置筛选">
-      <button
-        type="button"
-        :class="{ active: !selectedStoragePlaceId }"
-        @click="emit('select-storage-place', '')"
-      >
-        全部位置
-      </button>
-      <button
-        v-for="place in storagePlaces"
-        :key="place.id"
-        type="button"
-        :class="{ active: selectedStoragePlaceId === place.id }"
-        @click="emit('select-storage-place', place.id)"
-      >
-        {{ place.name }}
-      </button>
+    <button v-if="view==='batches' && selectedProduct && assetType!=='subscription'" class="stock-filter" type="button" @click="showSummary">返回物品汇总 <X :size="13" /></button>
+    <div v-if="!entries.length && !(assetType!=='subscription' && view==='summary' && depletedLowStock?.length)" class="empty-state" role="status">
+      <span class="empty-state-icon"><PackageOpen :size="25" aria-hidden="true" /></span>
+      <strong>{{ filtered?'没有匹配的物品':assetType==='subscription'?'暂无使用中的订阅':assetType==='physical'?'暂无在库物品':'暂无实物或订阅' }}</strong>
+      <span>{{ filtered?'试试其他名称或位置，或清空筛选后查看全部。':'通过“新增”录入实物或订阅，在这里统一查看。' }}</span>
+    </div>
+    <div v-else class="asset-card-list">
+      <template v-if="assetType!=='subscription' && view==='summary'"><article v-for="item in depletedLowStock" :key="item.productId" class="depleted-stock-row"><div><strong>{{item.name}}</strong><p>已用完 · 余量 0{{item.unit}}</p></div><button class="secondary-action" type="button" @click="emit('restock',item)">补货</button></article></template>
+      <template v-for="entry in entries" :key="entry.key">
+        <SubscriptionCard v-if="entry.kind==='subscription'" :item="entry.item" :can-manage="canManageSubscriptions" :busy="subscriptionBusyId===entry.item.id" @edit="emit('edit-subscription',$event)" @renew="emit('renew-subscription',$event)" @delete="emit('delete-subscription',$event)"/>
+        <StockCard v-else :item="entry.item" :busy="'batchId' in entry.item && quickActionBusyId===entry.item.batchId" @select-group="group=>selectGroup(group.productId,group.unit)" @operate="emit('operate',$event)" @quick-consume="(item,mode)=>emit('quick-consume',item,mode)"/>
+      </template>
     </div>
 
-    <div v-if="view==='summary'" class="inventory-group-summary">
-      <p v-if="!groups?.length && !depletedLowStock?.length" class="empty-state">{{ filtered?'没有匹配的物品，试试其他名称或位置':'暂无在库物品' }}</p>
-      <article v-for="item in depletedLowStock" :key="item.productId" class="depleted-stock-row">
-        <div><strong>{{ item.name }}</strong><p>已用完 · 余量 0{{ item.unit }}</p></div>
-        <button class="secondary-action" type="button" @click="emit('restock',item)">补货</button>
-      </article>
-      <button v-for="group in groups" :key="JSON.stringify([group.productId,group.unit])" class="inventory-group-row" type="button" :aria-label="`${group.name}，在库合计 ${formatQuantity(group.quantity)}${group.unit}，${group.batchCount} 个批次，查看批次明细`" :aria-pressed="selectedProduct===group.productId && selectedUnit===group.unit" @click="selectGroup(group.productId,group.unit)">
-        <span class="inventory-group-main">
-          <strong>{{ group.name }}</strong>
-          <span v-if="group.medicineGenericName || group.brand || group.specification" class="inventory-group-detail">{{ [group.medicineGenericName?`通用名：${group.medicineGenericName}`:'',group.brand,group.specification].filter(Boolean).join(' · ') }}</span>
-          <span class="inventory-group-meta"><span :title="group.locations.join('、')">{{ group.locations.join('、') || '未记录位置' }}</span><span>{{ group.batchCount }} 个批次</span></span>
-          <span class="inventory-group-expiry">最早已知期限 {{ group.earliestExpiry || '未记录' }}</span>
-        </span>
-        <span class="inventory-group-amount"><small>在库合计</small><strong>{{ formatQuantity(group.quantity) }}<span>{{ group.unit }}</span></strong></span>
-        <ChevronRight class="inventory-group-arrow" :size="16" aria-hidden="true" />
-        <small v-if="group.medicine" class="inventory-group-note">包含待核对及过期余量，使用前请查看包装。</small>
-      </button>
-    </div>
-    <button v-if="view==='batches' && selectedProduct" class="stock-filter" type="button" @click="showSummary">返回物品汇总 <X :size="13" /></button>
-    <InventoryTable v-if="view==='batches'"
-      :items="items"
-      :filtered="filtered"
-      :quick-action-busy-id="quickActionBusyId"
-      show-actions
-      @operate="emit('operate', $event)"
-      @quick-consume="(item, mode) => emit('quick-consume', item, mode)"
-    />
-
-    <div v-if="view==='batches' && inventoryCount" class="load-more-sentinel">
+    <div v-if="view==='batches' && assetType!=='subscription' && inventoryCount" class="load-more-sentinel">
       <button
         v-if="hasMore"
         type="button"
@@ -150,3 +151,9 @@ const emit = defineEmits<{
     </div>
   </section>
 </template>
+
+<style scoped>
+.depleted-stock-row{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.inventory-section>.section-heading{gap:12px}.inventory-section>.section-heading .inventory-view-switch button{min-height:32px;font-size:11px}
+@media(max-width:760px){.inventory-section>.section-heading{gap:8px}}
+</style>

@@ -13,7 +13,7 @@ export function backupAdmin(event:H3Event):RequestUser {
     const origin=getHeader(event,'origin');
     const devOrigin=process.env.NODE_ENV!=='production'?new URL(process.env.VITE_DEV_SERVER_URL||`http://127.0.0.1:${Number(process.env.WEB_PORT||Number(getAppConfig().appPort)+1)}`).origin:null;
     const valid=Boolean(origin&&URL.canParse(origin)&&new URL(origin).origin===origin&&['http:','https:'].includes(new URL(origin).protocol));
-    const allowed=process.env.FNOS_SOCKET_PATH?valid:origin===getRequestURL(event).origin||origin===devOrigin;
+    const allowed=process.env.FNOS_SOCKET_PATH?valid:origin===getRequestURL(event).origin||origin===devOrigin||Boolean(process.env.APP_ORIGIN&&origin===process.env.APP_ORIGIN);
     if(!allowed||getHeader(event,'x-family-stock-request')!=='1'||getHeader(event,'sec-fetch-site')==='cross-site')throw createError({statusCode:403,statusMessage:'请从家藏页面提交操作'});
   }
   // Never writes the live database: job polling remains safe while database directories are swapped.

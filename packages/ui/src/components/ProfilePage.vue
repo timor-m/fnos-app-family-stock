@@ -11,7 +11,7 @@ import PushSettingsPanel from "./PushSettingsPanel.vue";
 import RuntimeStatusPanel from "./RuntimeStatusPanel.vue";
 import type { AiStatus, Dashboard, Family, FamilyMember, Location, OcrStatus, SessionUser, StoragePlace, SystemStatus } from "../types/api";
 
-type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup";
+type ProfileSection = "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account";
 type ManageMode =
   | "create-family"
   | "rename-family"
@@ -88,6 +88,7 @@ function locationInventoryCount(locationId: string) {
     </section>
 
     <section class="settings-menu" aria-label="我的配置">
+      <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>
       <article v-if="isAppAdmin && (!expandedProfileSection || expandedProfileSection==='backup')" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section','backup')"><Database :size="19" /><div><strong>备份与恢复</strong><span>完整备份、校验、恢复与迁移后权限分配</span></div><ChevronRight :size="16" /></button>
         <div v-if="expandedProfileSection==='backup'" class="profile-panel"><BackupSettingsPanel /></div>
@@ -291,7 +292,7 @@ function locationInventoryCount(locationId: string) {
           <BellRing :size="19" />
           <div>
             <strong>外部推送提醒</strong>
-            <span>临期、低库存摘要与消息渠道</span>
+            <span>临期、低库存、续费提醒与消息渠道</span>
           </div>
           <ChevronRight :size="16" />
         </button>

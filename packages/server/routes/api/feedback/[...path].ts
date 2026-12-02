@@ -33,7 +33,7 @@ export default defineEventHandler(async event=>{
   // CORS preflight; this service grants no cross-origin access.
   const allowedOrigin=process.env.FNOS_SOCKET_PATH
     ? validOrigin
-    : validOrigin&&(origin===getRequestURL(event).origin||origin===devOrigin);
+    : validOrigin&&(origin===getRequestURL(event).origin||origin===devOrigin||origin===process.env.APP_ORIGIN);
   if(!allowedOrigin||getHeader(event,'x-family-stock-request')!=='1'||getHeader(event,'sec-fetch-site')==='cross-site') throw createError({statusCode:403,statusMessage:'请求来源无效'});
   const key=getHeader(event,'idempotency-key')||'';
   if(!/^[A-Za-z0-9_-]{8,80}$/.test(key)) throw createError({statusCode:400,statusMessage:'缺少有效请求标识'});

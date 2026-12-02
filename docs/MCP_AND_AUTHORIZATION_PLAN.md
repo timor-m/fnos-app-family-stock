@@ -1,6 +1,6 @@
 # 家藏 MCP 能力与授权方案
 
-状态：按后续用户目标实施中。日期：2026-11-28。
+状态：实物及订阅工具已实现，本地验证通过，尚未部署。更新日期：2026-12-03。
 
 实施范围调整：用户明确要求“授权 token 配置 → 常用功能 → 实例测试 → 安装飞牛”。本轮先交付标准 MCP Streamable HTTP + 手动 Bearer Token 管理；下文 OAuth 自动授权是后续扩展规划，不作为本轮已实现功能。具体当前用法与兼容范围以 [MCP_USAGE.md](MCP_USAGE.md) 为准。
 需求来源：https://github.com/timor-m/fnos-app-family-stock/issues/1
@@ -10,7 +10,7 @@
 目标：已有 Agent 可在授权家庭范围内查库存、查临期、提出入库或库存变更，用户确认后由家藏执行。微信、飞书是 Agent 的消息渠道，不属于 MCP 本身。
 
 - 家藏提供一个 Streamable HTTP MCP 入口，复用现有业务服务和家庭权限，不内置 Agent 编排、聊天机器人或模型选择。
-- 第一版支持查询、文字入库、消耗、丢弃、移动与操作结果查询。正式库存写入默认必须由家藏页面确认。
+- 保留实物查询、文字入库、消耗、丢弃、移动与操作结果查询；新增独立授权的订阅查询、新增/完整编辑、续费登记与取消记录。正式库存和订阅写入都必须由家藏页面确认。订阅不提供删除或实际付款工具。
 - 第一版不支持 Agent 修改家庭成员、应用配置、模型密钥、授权凭据、删除库存历史或任意 SQL/HTTP 调用；盘点调整、图片上传、OCR 任务调用后续单独扩展。
 - 授权默认只读。写入授权表示允许提出操作，不能绕过具体操作确认。
 - 一个授权只绑定一个用户、一个家庭、一个客户端。另一个家庭建立另一份授权，避免模型猜测当前家庭。
@@ -36,20 +36,29 @@
 
 外部认证单独解析成与 RequestUser 兼容的用户对象，但 isGatewayAdmin=false；不能将模型传入的 userId、角色、x-trim-* 作为身份。现有浏览器路由暂不改成通用开放 API。
 
-## 3. 第一版工具契约
+## 3. 当前工具契约（含订阅扩展）
 
-所有工具入参使用严格 JSON Schema，拒绝未知字段。身份与家庭取自凭据，不提供可任意指定的 familyId。分页默认 20、最大 50，游标需绑定查询条件与家庭。时间返回 ISO 8601、时区 Asia/Shanghai；日期字段区分购入/生产/到期日，不由服务端随意补猜。
+所有工具入参使用严格 JSON Schema，拒绝未知字段。身份与家庭取自凭据，不提供可任意指定的 familyId。分页使用 limit/offset，默认 20、最大 50，返回 hasMore/nextOffset；查询始终绑定授权家庭。时间返回 ISO 8601、时区 Asia/Shanghai；日期字段区分购入/生产/到期日，不由服务端随意补猜。
 
 | 工具 | scope | 入参与行为 |
 | --- | --- | --- |
-| get_context | inventory:read | 返回家庭名称、当前用户可用操作、地点/收纳处、品类字段、服务器时间与时区；地点多时分页 |
-| search_inventory | inventory:read | query、locationId、storagePlaceId、expiryBefore、expiryAfter、lowStock、cursor、limit；返回批次 ID、商品名称、数量单位、地点、到期日、版本 |
+| get_context | inventory:read | 返回授权家庭、地点/收纳处、品类字段、授权范围、服务器时间与时区 |
+| search_inventory | inventory:read | query、locationId、storagePlaceId、offset、limit；返回批次 ID、商品名称、数量单位、地点、到期日、版本 |
 | get_inventory_item | inventory:read | batchId；返回该批次详情与版本，跨家庭按不存在处理 |
-| list_expiring_inventory | inventory:read | withinDays（1–365，默认 30）、includeExpired、cursor、limit；返回明确日期与已过期标记，默认排除无库存批次 |
-| get_inventory_history | history:read | batchId 可选、时间范围、cursor、limit；返回库存流水，默认最近 30 天，不返回配置和凭据 |
+| list_expiring_inventory | inventory:read | withinDays（1–365，默认 30）、includeExpired、offset、limit；返回明确日期与已过期标记，默认排除无库存批次 |
+| get_inventory_history | history:read | batchId 可选、offset、limit；返回有界库存流水，不返回配置和凭据 |
 | prepare_stock_in | inventory:propose | requestId、品类、商品名称、数量、单位、地点/收纳处及品类字段；完整校验后创建待确认操作，不正式入库 |
 | prepare_stock_operation | inventory:propose | requestId、batchId、expectedVersion、operationType=consume/discard/transfer、数量与必要原因/目标地点；创建待确认操作，不扣库存 |
-| get_operation | inventory:propose | operationId；仅查询本授权操作，返回 pending/confirmed/executing/completed/rejected/expired/conflict/failed 和执行结果 |
+| search_subscriptions | subscription:read | query、status=active/cancelled/all（默认all）、offset、limit；返回本家庭订阅公共字段 |
+| get_subscription | subscription:read | subscriptionId；返回订阅详情和version，跨家庭按不存在处理 |
+| list_due_subscriptions | subscription:read | withinDays（1–365，默认30）、includeOverdue（默认true）、offset、limit；仅使用中的订阅 |
+| prepare_subscription | subscription:propose | requestId、完整订阅字段；带subscriptionId时为编辑并要求expectedVersion，否则新增；只创建待确认操作 |
+| prepare_subscription_operation | subscription:propose | requestId、subscriptionId、expectedVersion、operationType=renew/cancel；只创建续费登记或取消记录的待确认操作 |
+| get_operation | inventory:propose 或 subscription:propose | operationId；仅查询本授权操作及执行结果 |
+
+旧实物工具继续只返回实物批次，网页合并实物/订阅展示不会改变旧查询结果。订阅读取与提出变更分别使用 `subscription:read`、`subscription:propose`；两者在新增授权时默认不勾选，勾选提出变更会配套查询权限。旧 Token 不扩权，需要新能力时由用户显式新建授权并替换客户端 Token，传输和接入地址不变。
+
+订阅输入金额为最多两位小数的字符串，公共结果为 amountCents 整数与三位 currency；周期为 weekly/monthly/quarterly/yearly，日期为 Asia/Shanghai 日历日期，状态为 active/cancelled。完整编辑需先查询并带回仍要保留的可选网址/备注，未传的可选值会清空。
 
 不暴露 commit/approve 工具。prepare 的返回统一包含 operationId、结构化变更摘要、expiresAt、confirmationUrl 和 status；get_operation 不阻塞轮询，不自动重复提出操作。
 
@@ -73,6 +82,8 @@
 - 审批 POST 使用浏览器会话与 CSRF 防护，GET 绝不执行。Agent 获得的 OAuth token 不可调用审批接口。
 - 拒绝、过期、冲突不扣库存。执行失败如确认可安全重试，仍使用原 operationId；结果未知先查流水，不能再次直接执行。
 
+订阅写入复用待确认、幂等、版本冲突、到期和撤销边界，不直接调用网页 CRUD 绕过确认。摘要为 `{resourceType: 'subscription', action: 'create'|'update'|'renew'|'cancel', displayName, before, after}`；确认页清晰显示名称、金额与币种、周期、下次日期、网址、备注和状态，编辑显示前后值。确认时重新核对授权、家庭角色和订阅version。续费只登记已付费并推进日期，不进行实际支付；取消只影响家藏记录和提醒，不替用户在服务商退订；无订阅删除工具。完成结果是订阅公共字段与新version，不能显示成库存批次。
+
 后续如要飞书卡片直接确认，需新增可信渠道回调、渠道账号绑定与消息签名验证。不能让 Agent 自己填写 confirmed=true 代替用户同意。第一版不实现这条分支。
 
 ## 5. 授权模型与页面
@@ -85,9 +96,9 @@
 - 授权卡片：客户端名称、所属家庭、只读/允许提出变更、创建/到期时间、最近调用时间、有效/撤销/过期状态；支持查看记录和撤销。
 - 新授权通过客户端发起 OAuth → 家藏登录 → 授权同意页 → 返回客户端；默认只读，不预勾写入。家藏登录后重新检查该用户身份，不能继承上一个用户的家庭选择。
 - 同意页显示客户端身份、请求权限、选择家庭、授权有效期、家庭数据可能被发送到 Agent/模型服务的说明；要求的 scope 多于用户同意时按子集返回或拒绝，不隐式扩大。
-- 选择“允许提出库存变更”时必须同时授予 inventory:read；history:read 独立可选。工具列表按 scope 裁剪，每次 tools/call 仍再校验。
+- 默认只有 inventory:read。选择“允许提出库存变更”时必须同时授予 inventory:read；history:read 独立可选。订阅查询与提出变更是独立的 subscription:read/subscription:propose，均默认关闭，提出变更必须同时查询；旧授权不自动增加订阅范围。工具列表按 scope 裁剪，每次 tools/call 和确认时仍再校验。
 - 授权默认 30 天，可选 7/30/90 天；到期必须重新同意，不自动变永久授权。
-- 撤销授权、全局停用、用户移出家庭立即阻断后续调用和未执行确认操作，不能等 access token 自然过期。
+- 撤销授权、全局停用、用户移出家庭或家庭角色权限变化立即阻断受影响的调用和未执行确认操作，页面显示不可用，不能等 access token 自然过期。
 
 ### 身份与权限交集
 
@@ -153,6 +164,7 @@ MCP 调用本身不产生模型 token 统计，外部 Agent 消耗无法凭空�
 - prepare 后网页更改库存，确认冲突并要求重新确认；确认期间改用户/家庭无效。
 - Agent 不能确认自己提出的操作；分享确认 URL 不赋予别人权限；CSRF/GET 不可执行。
 - 原有网页入库、库存操作、家庭权限、SQLite 迁移与备份没有回归；日志与返回值无凭据泄露。
+- 保留原8个实物工具和旧只读授权的兼容断言；新订阅授权分别验证查询/提出权限、旧Token不扩权、日期与币种、家庭隔离、完整编辑、续费/取消用户确认、版本冲突、幂等及撤销。
 
 ## 9. 消融与模板沉淀
 
@@ -174,3 +186,7 @@ MCP 调用本身不产生模型 token 统计，外部 Agent 消耗无法凭空�
 ### 当前部署补充（1.0.4）
 
 飞牛统一网关实测会先要求网页登录，外部 Agent 使用独立 MCP TCP 端口；管理及待确认页面继续走统一网关。独立端口默认关闭，仅同机/允许局域网可选，启用后随进程启动恢复。实现仍为手动 Bearer Token，本文前面 OAuth 部分为后续规划，未交付 OAuth 自动授权。实际操作方式以 MCP_USAGE.md 为准。
+
+### 订阅扩展的消融
+
+沿用现有 Streamable HTTP、Bearer Token、pending操作表与业务服务，不新增传输或支付框架。独立权限避免默默扩大旧授权；仅增加订阅业务需要的查询、待确认变更、摘要和审计名称。网页入口精简、只读账号显示和物品类型筛选本身不要求修改 MCP 协议。

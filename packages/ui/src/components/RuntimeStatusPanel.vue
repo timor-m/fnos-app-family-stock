@@ -44,11 +44,11 @@ const ocrQueueSummary = computed(() => {
 
 const ocrVersionSummary = computed(() => {
   const worker = props.ocrStatus?.worker;
-  if (!worker) return "Python/OpenVINO：等待检测";
+  if (!worker) return "OCR 运行环境：等待检测";
   const python = worker.pythonVersion || "Python 未检测";
-  const openvino = worker.openvinoVersion || "OpenVINO 未检测";
+  const runtime = worker.engine==='rapidocr-onnxruntime' ? `ONNX Runtime ${worker.runtimeVersion||'未检测'}` : `OpenVINO ${worker.openvinoVersion||'未检测'}`;
   const rapidocr = worker.rapidocrVersion || "RapidOCR 未检测";
-  return `${python} · ${openvino} · ${rapidocr}`;
+  return `${python} · ${runtime} · ${rapidocr}`;
 });
 
 const nodeRuntimeSummary = computed(() => {
@@ -94,7 +94,7 @@ const nodeRuntimeSummary = computed(() => {
         <div class="runtime-status-icon amber"><Camera :size="18" /></div>
         <div>
           <strong>OCR 状态</strong>
-          <span>{{ ocrStatus?.worker.ready ? "RapidOCR/OpenVINO 已就绪" : (ocrStatus?.worker.errorMessage || "等待 OCR 状态") }}</span>
+          <span>{{ ocrStatus?.worker.ready ? "RapidOCR 已就绪" : (ocrStatus?.worker.errorMessage || "等待 OCR 状态") }}</span>
           <code>{{ ocrQueueSummary }}</code>
         </div>
       </article>

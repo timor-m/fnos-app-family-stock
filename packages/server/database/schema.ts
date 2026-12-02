@@ -1,6 +1,19 @@
-export const schemaVersion = 8;
+export const schemaVersion = 9;
 
 export const schemaSql = `
+CREATE TABLE IF NOT EXISTS subscriptions (
+ id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id),
+ name TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents>=0), currency TEXT NOT NULL,
+ cycle TEXT NOT NULL CHECK(cycle IN ('weekly','monthly','quarterly','yearly')),
+ next_payment_date TEXT NOT NULL, billing_anchor_day INTEGER NOT NULL,
+ platform_url TEXT NOT NULL DEFAULT '', cancel_url TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','cancelled')),
+ logo_path TEXT, logo_sha256 TEXT,
+ created_by TEXT NOT NULL REFERENCES users(id), updated_by TEXT NOT NULL REFERENCES users(id),
+ version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS subscriptions_family_due ON subscriptions(family_id,status,next_payment_date);
+
 CREATE TABLE IF NOT EXISTS agent_grants (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), family_id TEXT NOT NULL REFERENCES families(id),
  name TEXT NOT NULL, scopes_json TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, token_hint TEXT NOT NULL,
