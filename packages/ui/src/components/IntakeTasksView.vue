@@ -71,9 +71,9 @@ function intakeName(item: IntakeDraft) {
       <div>
         <strong>{{ ocrInstalling ? "OCR 运行环境安装中" : "OCR 运行环境尚未就绪" }}</strong>
         <span v-if="ocrInstalling">
-          正在安装 RapidOCR/OpenVINO，图片仍会安全保存，完成后会自动继续处理
+          正在安装 OCR 环境，图片仍会安全保存，完成后会自动继续处理
         </span>
-        <span v-else>图片仍会安全保存，管理员可一键安装 RapidOCR/OpenVINO 环境</span>
+        <span v-else>图片仍会安全保存，请管理员检查 OCR 运行环境</span>
       </div>
       <div class="ocr-runtime-actions">
         <button

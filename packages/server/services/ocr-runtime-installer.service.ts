@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createError } from 'h3';
 import { dirname } from "node:path";
 import { getAppConfig } from "../utils/runtime-config";
 import { writeLog } from "../utils/logger";
@@ -64,6 +65,7 @@ class OcrRuntimeInstaller {
     }
 
     const config = getAppConfig();
+    if (process.env.APP_DEPLOYMENT==='docker') throw createError({statusCode:409,statusMessage:'Docker OCR 环境随镜像提供，请检查容器日志或重建镜像'});
     this.status = {
       state: "installing",
       startedAt: new Date().toISOString(),

@@ -1,0 +1,95 @@
+# Docker 部署
+
+当前提供源码构建方式，尚未发布容器镜像。镜像使用 Node.js 22 和内置 RapidOCR / ONNX Runtime，支持 Linux amd64、arm64。飞牛原生包继续使用飞牛登录和 OpenVINO。
+
+```sh
+git clone https://github.com/timor-m/fnos-app-family-stock.git
+cd fnos-app-family-stock
+docker compose up -d --build
+```
+
+打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
+
+“我的 → 账号安全”上方显示当前登录账号（只读），并提供修改密码和退出登录；同页下方的“本地账号管理”仅应用管理员可见，可新增普通账号、重置密码、停用、启用和删除账号，并为每个账号分配家庭及角色（成员、家庭管理员、所有者）。普通账号没有全局账号管理权限；家庭管理员也不等于应用管理员。管理员账号不能停用或删除。
+
+账号按不可变用户 ID 关联家庭，改名不会改变权限或历史操作人。新账号默认不加入任何家庭，也不会因复用已删除用户名而获得旧权限。停用、重置、删除会撤销原登录会话及 Agent 授权，重新启用不会复活旧授权。删除仅移除登录身份和家庭关联，库存及操作历史保留；家庭所有者需先转交所有权，避免产生无人管理的家庭。
+
+账号与会话使用独立 SQLite 存储，密码只保存 scrypt 派生值，Cookie 为 HttpOnly、SameSite=Strict，有效期 7 天；修改密码会退出其他会话。飞牛应用继续使用网关账号，不启用 Docker 账号管理。
+
+## 持久化与迁移
+
+Compose 使用 `family-stock-data` 命名卷挂载 `/data`，其中包含：
+
+| 目录 | 内容 |
+| --- | --- |
+| `db/` | SQLite 数据库、反馈安装标识及应用设置 |
+| `images/` | 图片原件、缩略图和订阅 Logo |
+| `secrets/` | AI、推送密钥及备份安装标识 |
+| `auth/accounts.sqlite` | 此部署的账号、会话和登录限流；其 WAL/SHM 文件也需保留 |
+| `backups/` | 应用备份和数据库升级前备份 |
+| `logs/` | 运行日志 |
+
+更新时保留整个卷。OCR Python 环境和模型随镜像提供，不写入数据卷，也不需要首次启动联网下载。
+
+需要宿主机目录时，将卷改为 `./data:/data`，并先创建目录、将属主设为镜像运行用户 UID/GID `1000:1000`。应用以非 root 用户运行。
+
+从飞牛迁移时，先在飞牛导出完整备份，在 Docker 登录并完成管理员首次改密后，通过“备份与恢复”按“换系统 / 设备恢复”导入。应用备份包含库存、图片与加密密钥，不包含 `auth/`，恢复不会覆盖目标部署管理员和登录会话；恢复后从已启用的本地账号中重新分配家庭，旧飞牛 UID 不会自动关联；缺少账号可从恢复页进入“管理账号”。目标反馈 `x-client-id` 保持不变。详细步骤见 [备份与恢复](BACKUP_RESTORE.md)。需要整体迁移部署时，停容器后备份整个数据卷。
+
+从此前未发布的单管理员实现升级时，首次访问自动将 `auth/account.json` 迁移为 SQLite，保留旧用户名、密码、`local-owner` 用户 ID 和有效会话，不重新设置 `admin/admin`，也不改变库存和反馈标识。旧 JSON 迁移后保留为 `.migrated`；迁移中断可重试，损坏配置会报错并停止登录初始化，不会悄悄重建默认管理员。
+
+忘记管理员密码时，先停止服务，再通过受限密码文件执行离线恢复，不要删除账号数据库：
+
+```sh
+docker compose stop family-stock
+umask 077
+RESET_FILE="$(mktemp /tmp/family-stock-password.XXXXXX)"
+trap 'rm -f "$RESET_FILE"' EXIT
+printf '%s\n' '替换为新的至少8位密码' > "$RESET_FILE"
+docker compose run --rm --no-deps --user 0:0 -v "$RESET_FILE:/tmp/reset-password.txt:ro" family-stock \
+  node scripts/reset-local-admin-password.mjs --password-file /tmp/reset-password.txt --username admin
+docker compose start family-stock
+```
+
+恢复会撤销该管理员会话与 Agent 授权，并要求下次登录后修改密码；库存、图片、其他账号与反馈标识保留。
+
+## 更新与回退
+
+```sh
+git pull --ff-only
+docker compose build --pull
+docker compose up -d
+docker compose ps
+docker compose logs --tail=100
+```
+
+更新前可在应用内导出备份；数据库有结构更新时，服务会复用现有迁移流程并生成升级前 SQLite 备份。不要使用 `docker compose down -v`，该选项会删除数据卷。回退旧程序前应确认数据库版本兼容，必要时使用对应版本的完整备份恢复。
+
+镜像健康检查访问 `/app/fnos-app-family-stock/healthz`，业务 API、图片和反馈都要求登录。独立 MCP 入口继续使用自己的 Bearer Token，不能拿登录 Cookie 调用，也不能拿 Agent Token 管理网页配置。
+
+## 反馈身份
+
+- Docker 只向统一反馈服务发送 `x-app-id: fnos-app-family-stock` 和该数据卷对应的 `x-client-id`，不采用宿主机或误传入的飞牛设备 ID。
+- `x-client-id` 保存在 SQLite；登录、退出、修改密码、换浏览器、重建容器和保留数据卷更新均不改变它。独立的新数据卷生成独立标识。
+- 飞牛原生应用有有效设备标识时继续只使用 `x-device-id`；缺少有效设备标识时才回退到持久化 `x-client-id`。
+- 浏览器不生成或上报安装标识；后端统一注入，登录 Cookie 和密码不会转发给反馈服务。
+- 与健康档案一致，反馈工单按安装实例共享，`x-client-id` 不按用户、用户名、家庭或浏览器重新生成。浏览器中的反馈已读提醒按“安装实例＋账号 ID”分开保存；切换账号会清理页面缓存并作废旧账号的在途请求，已读标记不会互相覆盖。
+
+如需两个独立部署，请使用不同的数据卷；复制同一个数据卷表示迁移同一安装实例。
+
+## 验证
+
+```sh
+docker build -t family-stock:iteration .
+node scripts/test-docker.mjs
+DOCKER_TEST_IMAGE=family-stock:iteration node scripts/test-docker-restore.mjs
+```
+
+测试会创建临时容器和独立数据卷，验证登录与跨站防护、旧库迁移、上传图片后的实际 OCR、重建容器后数据/密钥/会话/反馈标识保留，以及退出和密码变更；结束后只清理自己创建的测试资源。可用 `DOCKER_TEST_IMAGE` 指定初始镜像、`DOCKER_UPDATE_IMAGE` 指定更新后的镜像，验证两次构建之间的更新。
+
+迁移测试通过飞牛模式的 Unix Socket 生成真实完整备份，再上传到独立 Docker 实例，验证目标账号与反馈标识保留、旧身份隔离、家庭授权、图片和密钥恢复、重启及回滚备份可下载。
+
+经反向代理访问时，设置 `APP_ORIGIN=https://你的域名`（仅 origin，不带路径和末尾斜线），用于校验网页请求来源；HTTPS origin 会自动启用 Secure Cookie。也可单独设置 `AUTH_COOKIE_SECURE=true`。直接通过 NAS 的 HTTP 端口访问不需要额外配置。
+
+## 运行环境边界
+
+Docker 镜像显式设置 `APP_DEPLOYMENT=docker`，启动时忽略误传入的飞牛 Socket 和 Vite 开发代理配置；只接受独立登录会话，不信任飞牛身份请求头。飞牛原生应用只接受网关用户身份，缺少用户 ID 时业务 API 返回 401，不回退开发管理员；Docker 账号管理接口在飞牛模式不可用。生产环境端口部署同样要求独立登录，只有本地开发模式保留开发身份。反馈设备标识仅在飞牛网关模式读取，其余部署使用各自持久化的安装标识。

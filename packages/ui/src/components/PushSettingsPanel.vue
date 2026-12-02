@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PageSkeleton from "./PageSkeleton.vue";
 import { useUnsavedChanges } from "../composables/useUnsavedChanges";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { BellRing, CheckCircle2, LoaderCircle, Save, Send, Shield, TriangleAlert } from "@lucide/vue";
 import FormSelect from "./form/FormSelect.vue";
 import { request } from "../utils/api";
@@ -11,7 +11,7 @@ const props = defineProps<{
   families?: Family[];
 }>();
 
-type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook";
+type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy";
 type PushSchedule = "weekly" | "daily";
 
 type PushSettings = {
@@ -19,6 +19,10 @@ type PushSettings = {
   channel: PushChannel;
   webhookConfigured: boolean;
   webhookUrlMask: string;
+  ntfyServerUrl: string;
+  ntfyTopic: string;
+  ntfyTokenConfigured: boolean;
+  ntfyConfigured: boolean;
   schedule: PushSchedule;
   weekday: number;
   sendHour: number;
@@ -36,7 +40,8 @@ const channels: Array<{ value: PushChannel; label: string; hint: string }> = [
   { value: "feishu", label: "飞书机器人", hint: "粘贴飞书自定义机器人的 Webhook 地址" },
   { value: "dingtalk", label: "钉钉机器人", hint: "粘贴钉钉群机器人的 Webhook 地址" },
   { value: "bark", label: "Bark（iOS 推送）", hint: "粘贴 Bark 推送地址（含设备路径）" },
-  { value: "webhook", label: "通用 JSON Webhook", hint: "粘贴接收 POST JSON 摘要的回调地址" }
+  { value: "webhook", label: "通用 JSON Webhook", hint: "粘贴接收 POST JSON 摘要的回调地址" },
+  { value: "ntfy", label: "ntfy", hint: "填写 ntfy 服务地址和 Topic" }
 ];
 
 const weekdays = [
@@ -57,12 +62,18 @@ const sendingNow = ref(false);
 const error = ref("");
 const notice = ref("");
 const webhookInput = ref("");
+const ntfyTokenInput = ref('');
+const clearNtfyToken = ref(false);
 
 const settings = ref<PushSettings>({
   enabled: false,
   channel: "wecom",
   webhookConfigured: false,
   webhookUrlMask: "",
+  ntfyServerUrl: 'https://ntfy.sh/',
+  ntfyTopic: '',
+  ntfyTokenConfigured: false,
+  ntfyConfigured: false,
   schedule: "weekly",
   weekday: 1,
   sendHour: 9,
@@ -74,6 +85,13 @@ const settings = ref<PushSettings>({
   lastStatus: "idle",
   lastMessage: null
 });
+const pushConfigured = computed(() => settings.value.channel === 'ntfy' ? settings.value.ntfyConfigured : settings.value.webhookConfigured);
+
+function destinationInput() {
+  return settings.value.channel === 'ntfy'
+    ? { ntfyServerUrl: settings.value.ntfyServerUrl.trim(), ntfyTopic: settings.value.ntfyTopic.trim(), ntfyToken: ntfyTokenInput.value.trim() || undefined, clearNtfyToken: clearNtfyToken.value }
+    : { webhookUrl: webhookInput.value.trim() || undefined };
+}
 
 function currentPlaceholder() {
   return channels.find((item) => item.value === settings.value.channel)?.hint || "请输入推送地址";
@@ -102,7 +120,9 @@ const { markSaved } = useUnsavedChanges(() => ({
   enabled: settings.value.enabled, channel: settings.value.channel, schedule: settings.value.schedule,
   weekday: settings.value.weekday, sendHour: settings.value.sendHour, expiringDays: settings.value.expiringDays,
   familyIds: settings.value.familyIds, includeLowStock: settings.value.includeLowStock,
-  onlyWhenNonEmpty: settings.value.onlyWhenNonEmpty, webhook: webhookInput.value
+  onlyWhenNonEmpty: settings.value.onlyWhenNonEmpty, webhook: webhookInput.value,
+  ntfyServerUrl: settings.value.ntfyServerUrl, ntfyTopic: settings.value.ntfyTopic,
+  ntfyToken: ntfyTokenInput.value, clearNtfyToken: clearNtfyToken.value
 }), saving);
 
 async function loadSettings() {
@@ -144,7 +164,7 @@ async function saveSettings() {
       body: JSON.stringify({
         enabled: settings.value.enabled,
         channel: settings.value.channel,
-        webhookUrl: webhookInput.value.trim() || undefined,
+        ...destinationInput(),
         schedule: settings.value.schedule,
         weekday: settings.value.weekday,
         sendHour: settings.value.sendHour,
@@ -155,6 +175,8 @@ async function saveSettings() {
       })
     });
     webhookInput.value = "";
+    ntfyTokenInput.value = '';
+    clearNtfyToken.value = false;
     loaded.value = true;
     markSaved();
     notice.value = "外部推送配置已保存";
@@ -175,7 +197,7 @@ async function testPush() {
       method: "POST",
       body: JSON.stringify({
         channel: settings.value.channel,
-        webhookUrl: webhookInput.value.trim() || undefined,
+        ...destinationInput(),
         expiringDays: settings.value.expiringDays,
         familyIds: settings.value.familyIds,
         includeLowStock: settings.value.includeLowStock
@@ -219,7 +241,7 @@ onMounted(() => {
     <header class="push-header">
       <div>
         <h2>外部推送提醒</h2>
-        <p>按设定时间发送临期与低库存摘要</p>
+        <p>按设定时间发送临期、低库存与订阅续费摘要</p>
       </div>
       <label class="push-switch">
         <input v-model="settings.enabled" type="checkbox" :disabled="!loaded || loading || saving" />
@@ -247,7 +269,25 @@ onMounted(() => {
           <input v-model.number="settings.expiringDays" type="number" min="1" max="90" step="1" />
         </label>
 
-        <label class="field span-2">
+        <template v-if="settings.channel === 'ntfy'">
+          <label class="field span-2">
+            <span>ntfy 服务地址</span>
+            <input v-model.trim="settings.ntfyServerUrl" aria-label="ntfy 服务地址" type="url" required placeholder="https://ntfy.sh/ 或自建服务地址" autocomplete="off" />
+          </label>
+          <label class="field span-2">
+            <span>Topic</span>
+            <input v-model.trim="settings.ntfyTopic" aria-label="ntfy Topic" required maxlength="64" pattern="[A-Za-z0-9_-]{1,64}" placeholder="请输入手机端订阅的 Topic" autocomplete="off" />
+            <small>支持字母、数字、下划线和连字符，最多 64 位。</small>
+          </label>
+          <label class="field span-2">
+            <span>Token（选填）</span>
+            <input v-model="ntfyTokenInput" aria-label="ntfy Token" type="password" :disabled="clearNtfyToken" autocomplete="new-password" :placeholder="settings.ntfyTokenConfigured ? '已加密保存，留空保持不变' : '服务需要鉴权时填写 Access Token'" />
+          </label>
+          <div v-if="settings.ntfyTokenConfigured" class="span-2">
+            <label class="push-checkbox"><input v-model="clearNtfyToken" type="checkbox" /><span>清除已保存的 Token</span></label>
+          </div>
+        </template>
+        <label v-else class="field span-2">
           <span>Webhook / 推送地址</span>
           <input
             v-model.trim="webhookInput"
@@ -317,12 +357,12 @@ onMounted(() => {
         </label>
         <label class="push-checkbox">
           <input v-model="settings.onlyWhenNonEmpty" type="checkbox" />
-          <span>无过期、临期和低库存商品时自动静默不打扰</span>
+          <span>无过期、临期、低库存和订阅续费商品时自动静默不打扰</span>
         </label>
       </div>
 
       <div class="push-meta">
-        <span><Shield :size="14" />推送地址使用本机密钥加密保存，不回传明文</span>
+        <span><Shield :size="14" />{{ settings.channel === 'ntfy' ? 'Token 使用本机密钥加密保存，不回传明文' : '推送地址使用本机密钥加密保存，不回传明文' }}</span>
         <span>
           <BellRing :size="14" />
           {{ statusLabel(settings.lastStatus) }} · {{ formatSentAt(settings.lastSentAt) }}
@@ -342,7 +382,7 @@ onMounted(() => {
         <button
           class="secondary-action"
           type="button"
-          :disabled="!settings.webhookConfigured || sendingNow || saving || testing"
+          :disabled="!pushConfigured || sendingNow || saving || testing"
           @click="sendNow"
         >
           <LoaderCircle v-if="sendingNow" class="spin" :size="15" />

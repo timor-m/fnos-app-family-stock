@@ -58,3 +58,14 @@ test("computeSchedulePeriodKey respects schedule, weekday and hour", () => {
   assert.equal(computeSchedulePeriodKey(mondayMorning, "weekly", 1, 10), null);
   assert.equal(computeSchedulePeriodKey(mondayMorning, "daily", 0, 9), "daily:2026-11-16");
 });
+
+test('ntfy uses its JSON protocol and preserves Unicode titles and message text', () => {
+  assert.deepEqual(buildPushPayload('ntfy', sampleDigest, 'family-stock'), { topic: 'family-stock', title: sampleDigest.title, message: sampleDigest.text });
+});
+
+test('ntfy limits long UTF-8 messages without splitting Chinese or emoji', () => {
+  const payload = buildPushPayload('ntfy', { ...sampleDigest, text: '家藏提醒📦'.repeat(600) }, 'family-stock') as {message: string};
+  assert.ok(Buffer.byteLength(payload.message) <= 4096);
+  assert.ok(payload.message.endsWith('…（摘要过长，请在家藏查看完整内容）'));
+  assert.ok(!payload.message.includes('\uFFFD'));
+});

@@ -114,7 +114,26 @@ export type LowStockItem = {
 };
 
 export type InventoryGroup={productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type AssetType = 'all' | 'physical' | 'subscription';
+export type Subscription = {
+  id: string;
+  familyId: string;
+  name: string;
+  amountCents: number;
+  currency: string;
+  cycle: string;
+  nextPaymentDate: string;
+  platformUrl: string;
+  cancelUrl: string;
+  notes: string;
+  status: string;
+  hasLogo: boolean;
+  logoVersion: string;
+  version: number;
+};
 export type Dashboard = {
+  subscriptions?: Subscription[];
+  subscriptionReminders?:Array<{id:string;name:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number}>;
   depletedLowStock?: LowStockItem[];
   inventoryGroups?:InventoryGroup[];
   medicineReview?: InventoryItem[];
@@ -160,6 +179,7 @@ export type OcrStatus = {
     modelVersion: string | null;
     rapidocrVersion?: string | null;
     openvinoVersion?: string | null;
+    runtimeVersion?: string | null;
     pythonVersion?: string | null;
     errorCode?: string | null;
     errorMessage: string | null;
@@ -186,6 +206,8 @@ export type OcrStatus = {
 };
 
 export type SessionUser = {
+  authMode?: 'local'|'gateway'|'development';
+  mustChangePassword?: boolean;
   authenticated: boolean;
   uid: string | null;
   username: string | null;

@@ -1,4 +1,6 @@
 import {cp} from 'node:fs/promises';
+import {DatabaseSync} from 'node:sqlite';
+import {preserveFeedbackInstallation} from './feedback-installation.service';
 import {randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,writeFileSync,renameSync,rmSync,cpSync,statSync,readdirSync,appendFileSync,chmodSync,createWriteStream} from 'node:fs';
 import {join} from 'node:path';
@@ -13,11 +15,12 @@ import {aiJobRunner} from './ai-job-runner.service';
 import {ocrJobRunner} from './ocr-job-runner.service';
 import {pushNotificationRunner} from './push-notification.service';
 import {closeAgentListener,syncAgentListener} from './agent-listener.service';
-import {backupLimits,backupOrigin,fileHash,makeArchive,validateArchive,inspectBackupDatabase,regularFiles,ensureDiskSpace,type BackupManifest} from './backup-archive';
+import {backupLimits,backupOrigin,backupDeployment,fileHash,makeArchive,validateArchive,inspectBackupDatabase,regularFiles,ensureDiskSpace,type BackupManifest} from './backup-archive';
 import {prepareRestoredDatabase,type RestoreMode} from './backup-migration';
 import {requireAppAdmin} from '../utils/access-control';
 import type {RequestUser} from '../utils/request-user';
 import {createError} from 'h3';
+import {localAuthRequired,findLocalAccount} from './local-auth.service';
 
 type Job={id:string;kind:'export'|'validate'|'restore';status:'running'|'complete'|'failed';phase:string;createdAt:string;result?:Record<string,unknown>;error?:string};
 let running:Job|null=null;
@@ -101,7 +104,7 @@ export async function uploadBackup(admin:RequestUser,body:ReadableStream<Uint8Ar
       const digest=await fileHash(join(upload,'archive.tar.gz'));
       const validation={uploadId,manifest,digest,validatedAt:new Date().toISOString()};
       writeDurableJson(join(directory(),'uploads',uploadId,'validation.json'),validation);
-      return {validationId:uploadId,manifest:publicManifest(manifest),sameInstallation:manifest.sourceId===backupOrigin(root()),expiresAt:new Date(Date.now()+3600000).toISOString()};
+      return {validationId:uploadId,manifest:publicManifest(manifest),sameInstallation:manifest.sourceId===backupOrigin(root())&&(!manifest.sourceDeployment||manifest.sourceDeployment===backupDeployment()),expiresAt:new Date(Date.now()+3600000).toISOString()};
     }catch(error){cleanup(upload);throw error;}finally{cleanup(stage);}
   },uploadId);
   return job;
@@ -114,7 +117,7 @@ export function restoreBackup(admin:RequestUser,body:Record<string,unknown>){
   if(!existsSync(recordPath))fail('请先上传并校验备份包');
   const validation=JSON.parse(readFileSync(recordPath,'utf8')) as {manifest:BackupManifest;digest:string;validatedAt:string};
   if(Date.now()-Date.parse(validation.validatedAt)>3600000)fail('校验已过期，请重新上传备份包');
-  if(mode==='same'&&validation.manifest.sourceId!==backupOrigin(root()))fail('此备份来自其他安装，请选择换系统 / 设备恢复');
+  if(mode==='same'&&(validation.manifest.sourceId!==backupOrigin(root())||validation.manifest.sourceDeployment&&validation.manifest.sourceDeployment!==backupDeployment()))fail('此备份来自其他安装，请选择换系统 / 设备恢复');
   return startJob('restore',admin,async job=>{
     const work=join(directory(),'work',job.id);const stage=join(work,'restored');let closed=false;let installed=false;let safeToResume=true;let rollbackId:string|undefined;
     try{
@@ -123,6 +126,8 @@ export function restoreBackup(admin:RequestUser,body:Record<string,unknown>){
       await validateArchive(join(upload,'archive.tar.gz'),stage);
       const origin=readFileSync(join(root(),'secrets','backup-origin.key'));
       prepareRestoredDatabase(join(stage,'db','family-stock.sqlite'),mode,admin,job.id);
+      const restored=new DatabaseSync(join(stage,'db','family-stock.sqlite'));
+      try{preserveFeedbackInstallation(restored,getDatabase());}finally{restored.close();}
       if(mode==='migration')writeFileSync(join(stage,'secrets','backup-origin.key'),origin,{mode:0o600});
       inspectBackupDatabase(stage,schemaVersion);
       await quiesce(job);
@@ -177,7 +182,7 @@ export function listBackups(admin:RequestUser){
       members:db.prepare('SELECT m.user_id AS userId,m.role,u.display_name AS name FROM family_members m JOIN users u ON u.id=m.user_id WHERE m.family_id=?').all(family.id)}));
     recovery.users=db.prepare('SELECT id,display_name AS name FROM users WHERE id NOT IN (SELECT historical_id FROM restored_users)').all();
   }
-  return {backups,running,recovery,recentJobs,limits:backupLimits};
+  return {backups,running,recovery,recentJobs,localAccounts:localAuthRequired(),limits:backupLimits};
 }
 export function assignRestoredFamily(admin:RequestUser,body:Record<string,unknown>){
   requireAppAdmin(admin);if(running||maintenanceOperation())fail('请等待当前维护任务完成',409);
@@ -185,7 +190,8 @@ export function assignRestoredFamily(admin:RequestUser,body:Record<string,unknow
   const recovery=marker?JSON.parse(marker.value):null;
   if(!recovery||!recovery.familyIds.includes(body.familyId))fail('此家庭不属于待分配的迁移数据');
   const userId=typeof body.userId==='string'?body.userId.trim():'';
-  const displayName=typeof body.displayName==='string'?body.displayName.trim():'';
+  let displayName=typeof body.displayName==='string'?body.displayName.trim():'';
+  if(localAuthRequired()){const account=findLocalAccount(userId);if(!account||account.disabledAt)fail('请选择已启用的本地账号');displayName=account.displayName;}
   const role=body.role;
   if(!/^[A-Za-z0-9._@-]{1,128}$/.test(userId)||userId.startsWith('historical-')||!['owner','admin','member'].includes(String(role))||displayName.length>80)fail('请填写有效的新系统用户 ID 和角色');
   if(db.prepare('SELECT 1 FROM restored_users WHERE historical_id=?').get(userId))fail('历史身份不能恢复为登录账号，请分配新系统账号');

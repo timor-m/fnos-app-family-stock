@@ -11,7 +11,8 @@ import {migrateDatabase} from '../database/client';
 import {createDecipheriv} from 'node:crypto';
 
 export const backupLimits={compressed:2*1024**3,expanded:10*1024**3,files:50000,manifest:8*1024**2};
-export type BackupManifest={format:'family-stock-backup';formatVersion:1;appName:string;appVersion:string;schemaVersion:number;createdAt:string;sourceId:string;files:Array<{path:string;size:number;sha256:string}>;counts:Record<string,number>};
+export function backupDeployment(){return process.env.APP_DEPLOYMENT==='docker'?'docker':process.env.FNOS_SOCKET_PATH?'fnos':'standalone';}
+export type BackupManifest={sourceDeployment?:'docker'|'fnos'|'standalone';format:'family-stock-backup';formatVersion:1;appName:string;appVersion:string;schemaVersion:number;createdAt:string;sourceId:string;files:Array<{path:string;size:number;sha256:string}>;counts:Record<string,number>};
 const fail=(message:string):never=>{throw new Error(message);};
 export function safeArchivePath(value:string){
   if(typeof value!=='string'||!value||value.length>300||value.includes('\\')||value.startsWith('/')||value.split('/').some(part=>!part||part==='.'||part==='..'||!/^[A-Za-z0-9._-]+$/.test(part)))return false;
@@ -83,8 +84,9 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
     if(db.prepare('PRAGMA foreign_key_check').all().length)fail('数据库关联校验未通过');
     const version=(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as {version:number}).version;
     if(!Number.isInteger(version)||version<5||version>schemaVersion||expectedVersion!==undefined&&version!==expectedVersion)fail('备份数据库版本不兼容，请使用支持此备份的应用版本');
+    const hasSubscriptions=Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").get());
     const counts:Record<string,number>={};
-    for(const table of ['users','families','products','inventory_batches','inventory_transactions','media_assets'])counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    for(const table of ['users','families','products','inventory_batches','inventory_transactions','media_assets',...(hasSubscriptions?['subscriptions']:[])])counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
     const media=db.prepare('SELECT storage_path AS original,thumbnail_path AS thumb,sha256,mime_type AS mimeType FROM media_assets').all() as Array<{original:string;thumb:string|null;sha256:string;mimeType:string}>;
     for(const row of media){
       if(!['image/jpeg','image/png','image/webp'].includes(row.mimeType))fail('备份包含不支持的图片类型');
@@ -93,8 +95,10 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
         if(!/\.(jpg|jpeg|png|webp)$/i.test(path)||!safeArchivePath(`images/${path}`)||!existsSync(join(root,'images',path)))fail('备份图片引用缺失或路径无效');
       }
     }
+    const logos=hasSubscriptions?db.prepare('SELECT logo_path AS path,logo_sha256 AS sha256 FROM subscriptions WHERE logo_path IS NOT NULL OR logo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
+    for(const logo of logos)if(typeof logo.path!=='string'||!/^subscriptions\/[a-f0-9-]{36}\.png$/.test(logo.path)||typeof logo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(logo.sha256)||!existsSync(join(root,'images',logo.path)))fail('订阅 Logo 引用缺失或无效');
     validateEncryptedSettings(db,root);
-    return {version,counts,media};
+    return {version,counts,media,logos};
   }finally{db.close();}
 }
 export async function makeArchive(stage:string,file:string,sourceId:string){
@@ -105,7 +109,7 @@ export async function makeArchive(stage:string,file:string,sourceId:string){
   const inspected=inspectBackupDatabase(stage);
   const files=[];
   for(const path of paths)files.push({path,size:statSync(join(stage,path)).size,sha256:await fileHash(join(stage,path))});
-  const manifest:BackupManifest={format:'family-stock-backup',formatVersion:1,appName:metadata.name,appVersion:metadata.version,schemaVersion:inspected.version,createdAt:new Date().toISOString(),sourceId,files,counts:inspected.counts};
+  const manifest:BackupManifest={sourceDeployment:backupDeployment(),format:'family-stock-backup',formatVersion:1,appName:metadata.name,appVersion:metadata.version,schemaVersion:inspected.version,createdAt:new Date().toISOString(),sourceId,files,counts:inspected.counts};
   writeFileSync(join(stage,'manifest.json'),JSON.stringify(manifest),{mode:0o600});
   await create({cwd:stage,file,gzip:true,portable:true,noMtime:true,strict:true},['manifest.json',...paths]);
   chmodSync(file,0o600);
@@ -138,6 +142,7 @@ export async function validateArchive(file:string,destination:string){
   if(!seen.has('manifest.json'))fail('缺少备份清单');
   const manifest=JSON.parse(readFileSync(join(destination,'manifest.json'),'utf8')) as BackupManifest;
   if(manifest.format!=='family-stock-backup'||manifest.formatVersion!==1||manifest.appName!==metadata.name||!Array.isArray(manifest.files)||!/^[a-f0-9]{64}$/.test(manifest.sourceId))fail('不是受支持的家藏备份包');
+  if(manifest.sourceDeployment!==undefined&&!['docker','fnos','standalone'].includes(manifest.sourceDeployment))fail('备份运行环境信息无效');
   if(typeof manifest.appVersion!=='string'||manifest.appVersion.length>100||typeof manifest.createdAt!=='string'||manifest.createdAt.length>40||!Number.isFinite(Date.parse(manifest.createdAt)))fail('备份版本或时间信息无效');
   if(manifest.files.length!==seen.size-1||manifest.files.length>backupLimits.files)fail('备份清单与实际文件不一致');
   const claimed=new Set<string>();
@@ -151,6 +156,7 @@ export async function validateArchive(file:string,destination:string){
   if(sourceId!==manifest.sourceId)fail('备份安装标识不一致');
   const inspected=inspectBackupDatabase(destination,manifest.schemaVersion);
   for(const row of inspected.media){if(await fileHash(join(destination,'images',row.original))!==row.sha256)fail('物品原图与数据库校验值不一致');}
+  for(const logo of inspected.logos)if(await fileHash(join(destination,'images',logo.path))!==logo.sha256)fail('订阅 Logo 与数据库校验值不一致');
   if(JSON.stringify(inspected.counts)!==JSON.stringify(manifest.counts))fail('备份数据数量与清单不一致');
   for(const name of ['images','secrets'])mkdirSync(join(destination,name),{recursive:true,mode:0o700});
   return manifest;

@@ -29,6 +29,7 @@ try {
  assert.equal((await api('agent/settings','PUT',{enabled:true,publicUrl:endpoint,listenPort:listenerPort})).status,200);
  const owner=await grant('实例测试助手'),client=await connect(owner.token);
  db=new DatabaseSync(join(storage,'db/family-stock.sqlite'));
+ db.exec('PRAGMA busy_timeout = 5000');
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(JSON.stringify(db.prepare('SELECT * FROM agent_grants').all()).includes(owner.token),false);
  const listed=await client.listTools();assert.equal(listed.tools.length,8);

@@ -5,6 +5,7 @@ import { getAppConfig } from "../utils/runtime-config";
 import { getDatabase } from "../database/client";
 import { getFamilyRole, requireAppAdmin, requireFamilyAccess } from "../utils/access-control";
 import type { RequestUser } from "../utils/request-user";
+import {localAuthRequired,findLocalAccount} from './local-auth.service';
 
 export const agentScopes = ["inventory:read", "history:read", "inventory:propose"] as const;
 export type AgentGrant = { id:string; userId:string; familyId:string; name:string; scopesJson:string; expiresAt:string; revokedAt:string|null; userName:string };
@@ -41,6 +42,10 @@ export function updateAgentSettings(user:RequestUser,body:Record<string,unknown>
 }
 export function checkGrant(grant:AgentGrant) {
  grant=getAgentGrant(grant.id);
+ if(localAuthRequired()){
+  const account=findLocalAccount(grant.userId);
+  if(!account||account.disabledAt||account.mustChangePassword)agentError('本地账号已停用、删除或需要修改密码',401);
+ }
  if(!agentSettings().enabled || grant.revokedAt || Date.parse(grant.expiresAt)<=Date.now() || !getFamilyRole(grantUser(grant),grant.familyId)) agentError("授权已停用、撤销、到期或不再拥有家庭权限",401);
  return grant;
 }

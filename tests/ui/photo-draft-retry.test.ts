@@ -53,3 +53,57 @@ it('keeps the current draft after failed next and close, and retries the same va
     expect(wrapper.emitted('next-saved')).toHaveLength(1);
   } finally { wrapper.unmount(); }
 });
+
+it('uploads multipart images through the Docker browser-request check without losing progress', async () => {
+  const draft = {id:'upload-draft',version:1,status:'needs_review',processingStage:'needs_review',locationId:'home',categoryId:'food',userValues:{},media:[],jobs:[],ocrResults:[],candidates:[]};
+  const api = vi.mocked(request);
+  api.mockReset();
+  api.mockResolvedValueOnce(draft).mockResolvedValueOnce({...draft,media:[{id:'photo',imageRole:'product',mimeType:'image/png'}]});
+  class UploadRequest {
+    static sent: UploadRequest;
+    headers: Record<string,string> = {};
+    method = ''; url = ''; status = 0; responseText = ''; body: FormData | null = null;
+    upload = {onprogress: null as ((event: {lengthComputable:boolean;loaded:number;total:number}) => void) | null};
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    open(method:string,url:string) { this.method=method;this.url=url; }
+    setRequestHeader(name:string,value:string) { this.headers[name.toLowerCase()]=value; }
+    send(body:FormData) {
+      this.body=body;UploadRequest.sent=this;
+      // Match the Docker middleware's required marker when the XHR actually sends.
+      this.status=this.headers['x-family-stock-request']==='1'?202:403;
+      this.responseText=JSON.stringify(this.status===202?{ok:true,data:{imageId:'photo'}}:{ok:false,error:{message:'请从家藏页面提交操作'}});
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', UploadRequest);
+  // Thumbnail creation is optional; keep this test focused on the upload transport.
+  vi.stubGlobal('Image', class {
+    onerror: (() => void) | null = null;
+    set src(_value:string) { queueMicrotask(() => this.onerror?.()); }
+  });
+  vi.spyOn(URL,'createObjectURL').mockReturnValue('blob:upload-photo');
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(() => {});
+  const wrapper = mount(PhotoIntakeModal, {
+    props:{open:false,family:null,categories:[],selectedLocationId:'home',intakeId:'upload-draft'},
+    global:{stubs:{Teleport:true}}
+  });
+  try {
+    await wrapper.setProps({open:true});await flushPromises();
+    const input=wrapper.get<HTMLInputElement>('input[type=file]');
+    const file=new File(['photo bytes'],'label.png',{type:'image/png'});
+    Object.defineProperty(input.element,'files',{value:[file],configurable:true});
+    await input.trigger('change');await flushPromises();
+    const xhr=UploadRequest.sent;
+    expect(xhr.method).toBe('POST');expect(xhr.url).toContain('/api/intakes/upload-draft/images');
+    expect(xhr.body?.get('imageRole')).toBe('product');expect(xhr.body?.get('image')).toBe(file);
+    expect(xhr.headers['content-type']).toBeUndefined(); // The browser supplies the multipart boundary.
+    xhr.upload.onprogress?.({lengthComputable:true,loaded:1,total:4});await flushPromises();
+    expect(wrapper.get('.upload-progress').text()).toContain('上传中 25%');
+    xhr.onload?.();await flushPromises();
+    expect(wrapper.find('.upload-error').exists()).toBe(false);
+    expect(wrapper.find('.upload-progress').exists()).toBe(false);
+    expect(wrapper.get('.image-action').text()).toContain('重新上传');
+    expect(input.attributes('disabled')).toBeUndefined();
+    expect(api).toHaveBeenLastCalledWith('intakes/upload-draft');
+  } finally { wrapper.unmount();vi.unstubAllGlobals(); }
+});

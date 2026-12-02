@@ -36,10 +36,6 @@ function placeText(item: InventoryItem) {
 </script>
 
 <template>
-  <section class="radar-banner" aria-label="记录范围">
-    <span>记药品、囤货、耗材和工具。生鲜不用记。</span>
-  </section>
-
   <section class="metrics" aria-label="库存统计">
     <article
       class="metric-card"

@@ -6,5 +6,5 @@ export function inventoryExpiry(item:InventoryItem){
 }
 export function draftNeedsAction(item:IntakeDraft){return ['draft','uploading','needs_review','failed'].includes(item.status)||['waiting_runtime','needs_review','failed'].includes(item.processingStage||'');}
 export function pendingActionCount(dashboard:Dashboard,drafts:IntakeDraft[]){
-  return new Set([...dashboard.expiring,...dashboard.medicineReview||[]].map(item=>item.batchId)).size+dashboard.summary.lowStockCount+drafts.filter(item=>!['completed','cancelled'].includes(item.status)&&draftNeedsAction(item)).length;
+  return (dashboard.subscriptionReminders?.length||0)+new Set([...dashboard.expiring,...dashboard.medicineReview||[]].map(item=>item.batchId)).size+dashboard.summary.lowStockCount+drafts.filter(item=>!['completed','cancelled'].includes(item.status)&&draftNeedsAction(item)).length;
 }

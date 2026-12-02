@@ -23,6 +23,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
   const {getDashboard}=await import('./dashboard.service.ts');
   const {getFamilyRole}=await import('../utils/access-control.ts');
   const {backupAdmin}=await import('../utils/backup-admin.ts');
+  const {getFeedbackInstallation}=await import('./feedback-installation.service.ts');
   const {actOnMedicine,getMedicineLifecycle}=await import('./medicine-lifecycle.service.ts');
   const admin={id:'local-owner',displayName:'本机管理员',isGatewayAuthenticated:false,isGatewayAdmin:false};
   const migratedAdmin={id:'1000',displayName:'新设备管理员',isGatewayAuthenticated:true,isGatewayAdmin:true};
@@ -68,15 +69,25 @@ test('complete backup, validation, same-install restore, migration handoff and r
       }finally{if(previous===undefined)delete process.env.FNOS_SOCKET_PATH;else process.env.FNOS_SOCKET_PATH=previous;}
     });
     await t.test('exports a portable snapshot with files, credentials and medicine records',async()=>{
+      mkdirSync(join(storage,'auth'),{recursive:true});writeFileSync(join(storage,'auth','account.json'),'deployment-login-must-stay-local');
       const initial=service.exportBackup(admin);assert.throws(()=>service.exportBackup(admin),/维护任务/);
       const job=await completed(initial);assert.equal(job.status,'complete',job.error);backupId=job.result!.backupId as string;
       originalArchive=service.backupDownload(admin,backupId).path;
       const stage=join(storage,'test-inspected');const manifest=await archive.validateArchive(originalArchive,stage);
-      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,8);
+      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,9);
       assert(manifest.files.some(row=>row.path==='secrets/ai-settings.key'));assert(manifest.files.some(row=>row.path==='images/draft/photo.jpg'));
-      assert(!manifest.files.some(row=>/ocr-venv|models|logs/.test(row.path)));
+      assert(!manifest.files.some(row=>/ocr-venv|models|logs|^auth\//.test(row.path)));
       assert.equal(readFileSync(join(stage,'images','draft','photo.jpg')).toString(),image.toString());
       const copied=new DatabaseSync(join(stage,'db','family-stock.sqlite'),{readOnly:true});assert.equal((copied.prepare('SELECT COUNT(*) AS n FROM medicine_packages').get() as {n:number}).n,2);copied.close();
+    });
+    await t.test('legacy archives remain readable and environment changes cannot use same-install restoration',async()=>{
+      const stage=join(storage,'test-inspected'),path=join(stage,'manifest.json');const manifest=JSON.parse(readFileSync(path,'utf8'));assert.equal(manifest.sourceDeployment,'standalone');
+      const old={...manifest};delete old.sourceDeployment;writeFileSync(path,JSON.stringify(old));const legacy=join(storage,'legacy.tar.gz');
+      await create({cwd:stage,file:legacy,gzip:true,portable:true},['manifest.json',...manifest.files.map((f:any)=>f.path)]);
+      assert.equal((await archive.validateArchive(legacy,join(storage,'legacy-inspected'))).sourceDeployment,undefined);
+      const previous=process.env.APP_DEPLOYMENT;process.env.APP_DEPLOYMENT='docker';
+      try{const validation=await completed(await service.uploadBackup(admin,Readable.toWeb(fs.createReadStream(originalArchive))));assert.equal(validation.result!.sameInstallation,false);assert.throws(()=>service.restoreBackup(admin,{validationId:validation.result!.validationId,mode:'same',confirmation:'恢复数据'}),/其他安装/);}
+      finally{if(previous===undefined)delete process.env.APP_DEPLOYMENT;else process.env.APP_DEPLOYMENT=previous;}
     });
     await t.test('upload validation is non-destructive and has an explicit preview',async()=>{
       const status=await completed(await service.uploadBackup(admin,Readable.toWeb(fs.createReadStream(originalArchive))));assert.equal(status.status,'complete',status.error);
@@ -96,11 +107,11 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const rollback=service.backupDownload(admin,status.result!.rollbackBackupId as string);const stage=join(storage,'test-rollback');const manifest=await archive.validateArchive(rollback.path,stage);assert.equal(manifest.counts.products,2);
     });
     await t.test('cross-install mode is mandatory and same numeric IDs cannot inherit old privileges',async()=>{
-      writeFileSync(join(storage,'secrets','backup-origin.key'),randomBytes(32));const destinationOrigin=archive.backupOrigin(storage);
+      writeFileSync(join(storage,'secrets','backup-origin.key'),randomBytes(32));const destinationOrigin=archive.backupOrigin(storage);const targetFeedback=getFeedbackInstallation();
       const validation=await completed(await service.uploadBackup(admin,Readable.toWeb(fs.createReadStream(originalArchive))));assert.equal(validation.status,'complete',validation.error);validationId=validation.result!.validationId as string;
       assert.equal(validation.result!.sameInstallation,false);assert.throws(()=>service.restoreBackup(admin,{validationId,mode:'same',confirmation:'恢复数据'}),/其他安装/);
       const status=await completed(service.restoreBackup(migratedAdmin,{validationId,mode:'migration',confirmation:'恢复数据'}));assert.equal(status.status,'complete',status.error);db=live();
-      assert.equal(archive.backupOrigin(storage),destinationOrigin);assert.equal(getFamilyRole(migratedAdmin,'default-family'),'owner');
+      assert.equal(getFeedbackInstallation(),targetFeedback);assert.equal(archive.backupOrigin(storage),destinationOrigin);assert.equal(getFamilyRole(migratedAdmin,'default-family'),'owner');
       assert.equal(getFamilyRole({...oldUser,id:'2000'},'default-family'),null);assert.equal(getDashboard({...oldUser,id:'2000'},'default-family').inventory.length,0);
       const operator=db.prepare("SELECT t.operator_user_id AS id,u.display_name AS name FROM inventory_transactions t JOIN users u ON u.id=t.operator_user_id LIMIT 1").get() as {id:string;name:string};
       assert(operator.id.startsWith('historical-'));assert.equal(operator.name,'旧设备用户');assert.notEqual(operator.id,'1000');
@@ -117,6 +128,22 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const historical=(live().prepare('SELECT historical_id AS id FROM restored_users LIMIT 1').get() as {id:string}).id;
       assert.throws(()=>service.assignRestoredFamily(migratedAdmin,{familyId:'default-family',userId:historical,role:'member'}));
       assert((service.listBackups(migratedAdmin).recovery.families[0].historicalMembers as Array<{name:string}>).some(row=>row.name==='旧普通成员'));
+    });
+    await t.test('Docker reassignment refuses old NAS IDs and disabled accounts and uses the target account name',async()=>{
+      const previous=process.env.APP_DEPLOYMENT;process.env.APP_DEPLOYMENT='docker';
+      const {localAuthDatabase,closeLocalAuthDatabase}=await import('./local-auth.database.ts');
+      try{
+        rmSync(join(storage,'auth','account.json'),{force:true});
+        const auth=localAuthDatabase();auth.prepare("INSERT INTO local_accounts(user_id,username,display_name,password_hash,password_salt)VALUES('docker-member','docker_member','目标成员','unused','unused')").run();
+        assert.equal(service.listBackups(migratedAdmin).localAccounts,true);
+        assert.throws(()=>service.assignRestoredFamily(migratedAdmin,{familyId:'default-family',userId:'2000',role:'member'}),/已启用的本地账号/);
+        auth.prepare("UPDATE local_accounts SET disabled_at=CURRENT_TIMESTAMP WHERE user_id='docker-member'").run();
+        assert.throws(()=>service.assignRestoredFamily(migratedAdmin,{familyId:'default-family',userId:'docker-member',role:'member'}),/已启用的本地账号/);
+        auth.prepare("UPDATE local_accounts SET disabled_at=NULL WHERE user_id='docker-member'").run();
+        service.assignRestoredFamily(migratedAdmin,{familyId:'default-family',userId:'docker-member',displayName:'伪造名称',role:'member'});
+        assert.equal(getFamilyRole({...oldUser,id:'docker-member'},'default-family'),'member');
+        assert.equal((live().prepare("SELECT display_name AS name FROM users WHERE id='docker-member'").get() as any).name,'目标成员');
+      }finally{closeLocalAuthDatabase();if(previous===undefined)delete process.env.APP_DEPLOYMENT;else process.env.APP_DEPLOYMENT=previous;}
     });
     await t.test('file corruption, missing keys, links and path escapes never reach live data',async()=>{
       const stage=join(storage,'test-inspected');const files=archive.regularFiles(stage,'images');

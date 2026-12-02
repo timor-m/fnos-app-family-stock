@@ -20,6 +20,11 @@ start();
 async function socketApi(path,method='GET',body,extraHeaders={}){return new Promise((resolve,reject)=>{const req=request({...(local?{hostname:'127.0.0.1',port:managementPort}:{socketPath}),path:`/app/fnos-app-family-stock/api/${path}`,method,headers:{host:local?`127.0.0.1:${managementPort}`:'gateway.local',origin:local?devOrigin:'https://gateway.local','x-trim-userid':'1000','x-trim-username':'test-user','x-trim-isadmin':'true','content-type':'application/json','x-family-stock-request':'1',...extraHeaders}},res=>{let text='';res.on('data',c=>text+=c);res.on('end',()=>{try{resolve({status:res.statusCode,...JSON.parse(text)});}catch{reject(Error(text));}});});req.on('error',reject);req.end(body===undefined?undefined:JSON.stringify(body));});}
 try{
  await ready();
+ if(!local){
+  for(const path of ['families','ocr/status','agent/settings'])assert.equal((await socketApi(path,'GET',undefined,{'x-trim-userid':''})).status,401);
+  assert.equal((await socketApi('families','POST',{name:'不应创建的家庭'},{'x-trim-userid':''})).status,401);
+  assert.equal((await socketApi('health','GET',undefined,{'x-trim-userid':''})).status,200);
+ }
  assert.equal((await socketApi('agent/settings')).data.listener.listening,false);
  assert.equal((await socketApi('agent/settings')).data.listener.available,true);
  if(!local)assert.equal((await socketApi('agent/settings','PUT',{enabled:false},{'x-family-stock-request':''})).status,403);

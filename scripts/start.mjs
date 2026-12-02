@@ -4,6 +4,10 @@ import { chmodSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import templateConfig from "../template.config.json" with { type: "json" };
 
+if (process.env.APP_DEPLOYMENT === 'docker') {
+  delete process.env.FNOS_SOCKET_PATH;
+  delete process.env.VITE_DEV_SERVER_URL;
+}
 const socketPath = process.env.FNOS_SOCKET_PATH || "";
 const port = Number(process.env.PORT || process.env.NITRO_PORT || templateConfig.localDevPort);
 const host = process.env.HOST || process.env.NITRO_HOST || "127.0.0.1";
@@ -11,7 +15,10 @@ const host = process.env.HOST || process.env.NITRO_HOST || "127.0.0.1";
 process.env.NODE_ENV ||= socketPath ? "production" : "development";
 
 const { handleUpgrade, middleware } = await import("../.server-dist/server/index.mjs");
-const server = createServer(middleware);
+const server = createServer((req,res)=>{
+  if(req.url==='/'){res.writeHead(302,{Location:templateConfig.gatewayPrefix+'/'});res.end();return;}
+  return middleware(req,res);
+});
 
 if (handleUpgrade) {
   server.on("upgrade", handleUpgrade);

@@ -13,6 +13,7 @@ export function isValidDeviceId(value: string): boolean {
 
 /** Prefer TRIM_SYS_MACHINE_ID. Invalid or placeholder values are ignored. */
 export function readFnOSMachineId(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.APP_DEPLOYMENT === 'docker' || !env.FNOS_SOCKET_PATH) return null;
   const value = env.TRIM_SYS_MACHINE_ID?.trim();
   return value && isValidDeviceId(value) ? value : null;
 }

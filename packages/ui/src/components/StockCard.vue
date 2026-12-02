@@ -1,0 +1,98 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { CalendarDays, CheckCheck, ChevronRight, MapPin, Minus, MoreHorizontal, PackageOpen } from '@lucide/vue';
+import { expiryLabel, formatQuantity } from '../utils/format';
+import { inventoryExpiry } from '../utils/inventory-presentation';
+import type { InventoryGroup, InventoryItem } from '../types/api';
+
+const props = withDefaults(defineProps<{ item: InventoryItem | InventoryGroup; busy?: boolean }>(), { busy: false });
+const emit = defineEmits<{
+  'select-group': [item: InventoryGroup];
+  operate: [item: InventoryItem];
+  'quick-consume': [item: InventoryItem, mode: 'one' | 'all'];
+}>();
+const batch = computed(() => 'batchId' in props.item ? props.item : null);
+const group = computed(() => 'batchId' in props.item ? null : props.item);
+const medicine = computed(() => batch.value ? batch.value.categoryKey === 'medicine' : Boolean(group.value?.medicine));
+const expiry = computed(() => batch.value ? inventoryExpiry(batch.value) : { date: group.value?.earliestExpiry || null, label: '最早已知期限' });
+const days = computed(() => batch.value?.daysRemaining ?? null);
+const subtitle = computed(() => [props.item.medicineGenericName ? `通用名：${props.item.medicineGenericName}` : '', props.item.brand, props.item.specification].filter(Boolean).join(' · '));
+const location = computed(() => batch.value
+  ? [batch.value.locationName, batch.value.storagePlaceName].filter(Boolean).join(' · ') || '未设置位置'
+  : group.value?.locations.join('、') || '未记录位置');
+const amount = computed(() => batch.value?.medicine?.configured ? batch.value.medicine.quantity : props.item.quantity);
+const unit = computed(() => batch.value?.medicine?.configured ? batch.value.medicine.unit : props.item.unit);
+const packaging = computed(() => {
+  if (!batch.value || !medicine.value) return '';
+  const value = batch.value.medicine;
+  if (!value?.configured) return '待确认实际包装';
+  return [`${value.openedCount} 个已开封`, `${value.sealedCount} 个确认未开封`, value.unknownCount ? `${value.unknownCount} 个未记录开封` : '', value.unknownExpiryCount ? '部分期限待核对' : ''].filter(Boolean).join(' · ');
+});
+function open() {
+  if ('batchId' in props.item) emit('operate', props.item);
+  else emit('select-group', props.item);
+}
+function consume(mode: 'one' | 'all') {
+  if ('batchId' in props.item && props.item.categoryKey !== 'medicine') emit('quick-consume', props.item, mode);
+}
+</script>
+
+<template>
+  <article class="stock-card asset-card">
+    <div class="stock-main">
+      <img v-if="batch?.coverImageUrl" class="stock-symbol" :src="batch.coverImageUrl" :alt="item.name" loading="lazy" />
+      <span v-else class="stock-symbol placeholder"><PackageOpen :size="20" aria-hidden="true" /></span>
+      <div class="stock-name"><strong>{{ item.name }}</strong><span v-if="subtitle">{{ subtitle }}</span></div>
+      <span class="stock-kind">实物</span>
+    </div>
+    <div class="stock-date"><span><CalendarDays :size="13" aria-hidden="true" />{{ expiry.label }} <time v-if="expiry.date" :datetime="expiry.date">{{ expiry.date }}</time><span v-else>未记录</span></span><small v-if="batch && days !== null" class="stock-state" :class="{ overdue: days < 0, soon: days >= 0 && days <= 7 }">{{ expiryLabel(days) }}</small></div>
+    <div class="stock-location"><MapPin :size="12" aria-hidden="true" /><span :title="location">{{ location }}</span><span v-if="batch" class="stock-category">{{ batch.categoryName || '未设置品类' }}</span></div>
+    <p v-if="packaging" class="stock-package-state">{{ packaging }}</p>
+    <p v-else-if="group?.medicine" class="stock-note">包含待核对及过期余量，使用前请查看包装。</p>
+    <footer class="stock-footer">
+      <div class="stock-amount"><small>{{ group ? '在库合计' : '库存' }}</small><strong>{{ formatQuantity(amount) }}<span>{{ unit }}</span></strong><span v-if="group" class="stock-batches">{{ group.batchCount }} 个批次</span></div>
+      <div class="stock-actions">
+        <button v-if="group" class="secondary-action" type="button" :disabled="busy" :aria-label="`${item.name}，在库合计 ${formatQuantity(item.quantity)}${item.unit}，${group.batchCount} 个批次，查看批次明细`" @click="open">查看批次<ChevronRight :size="12" /></button>
+        <template v-else-if="batch">
+          <button v-if="!medicine && item.quantity > 1" class="secondary-action quick-action-btn" type="button" :disabled="busy" :aria-label="`快捷消耗 1 ${item.unit} ${item.name}`" :title="`快捷消耗 1 ${item.unit}`" @click="consume('one')"><Minus :size="12" />1</button>
+          <button v-if="!medicine" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click="consume('all')"><CheckCheck :size="13" />用完</button>
+          <button class="secondary-action row-action" type="button" :disabled="busy" :aria-label="`${medicine ? '药品详情' : '处理'} ${item.name}`" :title="`处理 ${item.name}`" @click="open"><template v-if="medicine">{{ days !== null && days < 0 ? '核对 / 清理' : '记录使用' }}</template><MoreHorizontal v-else :size="15" /></button>
+        </template>
+      </div>
+    </footer>
+  </article>
+</template>
+
+<style scoped>
+.stock-card { min-width:0; border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:12px; }
+.stock-main { display:flex; align-items:center; gap:10px; }
+.stock-symbol { flex:0 0 36px; width:36px; height:36px; object-fit:cover; border-radius:9px; }
+.placeholder { display:grid; place-items:center; color:var(--green); background:var(--green-soft); }
+.stock-name { display:grid; flex:1; min-width:0; gap:4px; }
+.stock-name strong { color:var(--text); font-size:14px; font-weight:600; overflow-wrap:anywhere; line-height:1.4; }
+.stock-name > span { color:var(--muted); font-size:12px; overflow-wrap:anywhere; line-height:1.5; }
+.stock-kind { flex-shrink:0; border-radius:5px; background:var(--surface-soft); color:var(--muted); padding:3px 6px; font-size:10px; line-height:1.3; }
+.stock-date { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; margin-top:12px; font-size:12px; color:var(--text); }
+.stock-date > span { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.stock-date svg,.stock-location svg { flex-shrink:0; color:var(--muted); }
+.stock-state { font-size:10px; color:var(--muted); white-space:nowrap; }
+.stock-state.overdue { color:var(--red); }
+.stock-state.soon { color:#956827; }
+.stock-location { display:flex; align-items:flex-start; flex-wrap:wrap; gap:4px; margin-top:8px; font-size:11px; line-height:1.5; color:var(--muted); }
+.stock-location svg { margin-top:2px; }
+.stock-location > span { min-width:0; overflow-wrap:anywhere; }
+.stock-location .stock-category { margin-left:auto; }
+.stock-note,.stock-package-state { margin:8px 0 0; font-size:11px; line-height:1.6; color:var(--muted); overflow-wrap:anywhere; }
+.stock-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin-top:10px; padding-top:9px; border-top:1px solid var(--line); }
+.stock-amount { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 7px; min-width:0; }
+.stock-amount > small { font-size:10px; color:var(--muted); }
+.stock-amount > strong { color:var(--text); font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.stock-amount > strong > span { margin-left:3px; font-size:11px; font-weight:400; color:var(--muted); }
+.stock-batches { font-size:10px; color:var(--muted); }
+.stock-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-left:auto; }
+.stock-actions button { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:4px; width:auto; height:30px; min-height:30px; min-width:30px; border-radius:7px; padding:0 8px; font-size:11px; }
+@media(max-width:760px),(pointer:coarse) {
+  .stock-actions button { height:32px; min-height:32px; min-width:32px; }
+  .stock-actions button::before { position:absolute; content:''; inset:-4px; }
+}
+</style>
