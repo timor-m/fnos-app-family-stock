@@ -63,4 +63,3 @@ const vite=await createVite({configFile:join(root,'packages/ui/vite.config.ts'),
 await vite.listen();console.log('ISOLATED MOCK PREVIEW: http://127.0.0.1:'+webPort+prefix+'/');
 async function stop(){await vite.close();server.close();process.exit(0)}
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
-

@@ -61,7 +61,8 @@ try{
 
  const migratedSubscriptions=await api('subscriptions?familyId=nas-family');assert.equal(migratedSubscriptions.status,200);assert.equal(migratedSubscriptions.data[0].name,'飞牛视频会员');assert.equal(migratedSubscriptions.data[0].hasLogo,true);
  const migratedLogo=await fetch(base+`/api/subscriptions/${sub.data.id}/logo`,{headers:{cookie}});assert.equal(migratedLogo.status,200);assert.equal(migratedLogo.headers.get('content-type'),'image/png');assert.ok((await migratedLogo.arrayBuffer()).byteLength>0);
- const alerts=(await api('dashboard?familyId=nas-family')).data.subscriptionReminders;assert.equal(alerts[0].name,'飞牛视频会员');
+ const restoredDashboard=(await api('dashboard?familyId=nas-family')).data;assert.equal(restoredDashboard.subscriptionReminders[0].name,'飞牛视频会员');
+ assert.ok(restoredDashboard.subscriptions.some(item=>item.id===sub.data.id&&item.name==='飞牛视频会员'&&item.hasLogo));
  assert.equal((await api('backups')).data.localAccounts,true);assert.equal((await api('auth/accounts')).data.accounts.length,2);
  assert.equal((await api('backups/assign','POST',{familyId:'nas-family',userId:'2000',role:'member'})).status,400);
  assert.equal((await api('auth/account-action','POST',{userId:memberId,action:'disable'})).status,200);
