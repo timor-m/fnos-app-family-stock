@@ -1,0 +1,115 @@
+name: Publish Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub Release tag (for example v1.0.3)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: timorm/fnos-app-family-stock
+  RELEASE_TAG: ${{ inputs.tag }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Check release and build image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKER_ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$RELEASE_TAG" == "v$version" ]]
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == false ]]
+          revision=$(git rev-parse HEAD)
+          docker build --platform "linux/$DOCKER_ARCH" --provenance=false --tag family-stock:iteration \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$revision" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test image and backup restoration
+        env:
+          DOCKER_TEST_IMAGE: family-stock:iteration
+        run: |
+          node scripts/test-docker.mjs
+          node scripts/test-docker-restore.mjs
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push tested platform image
+        env:
+          DOCKER_ARCH: ${{ matrix.arch }}
+        run: |
+          tag="$IMAGE:${RELEASE_TAG#v}-$DOCKER_ARCH"
+          docker tag family-stock:iteration "$tag"
+          docker push "$tag"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$tag" > "$RUNNER_TEMP/$DOCKER_ARCH"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docker-release-tags
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: docker-digest-*
+          merge-multiple: true
+          path: digests
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish multi-platform tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version_tag="$IMAGE:${RELEASE_TAG#v}"
+          tags=(--tag "$version_tag")
+          latest_release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest_release" == "$RELEASE_TAG" ]]; then
+            tags+=(--tag "$IMAGE:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$(cat digests/amd64)" "$(cat digests/arm64)"
+          docker buildx imagetools inspect "$version_tag" --raw | jq -e \
+            '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64", "linux/arm64"]'

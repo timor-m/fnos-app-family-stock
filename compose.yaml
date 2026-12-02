@@ -1,7 +1,6 @@
 services:
   family-stock:
-    build: .
-    image: family-stock:local
+    image: ${FAMILY_STOCK_IMAGE:-timorm/fnos-app-family-stock:latest}
     ports:
       - "3333:3333"
     volumes:

@@ -1,11 +1,17 @@
 # Docker 部署
 
-当前提供源码构建方式，尚未发布容器镜像。镜像使用 Node.js 22 和内置 RapidOCR / ONNX Runtime，支持 Linux amd64、arm64。飞牛原生包继续使用飞牛登录和 OpenVINO。
+家藏的 Docker 镜像支持 Linux amd64 和 arm64，使用 Node.js 22，内置 RapidOCR 和 ONNX Runtime。Compose 默认从 Docker Hub 拉取 `timorm/fnos-app-family-stock:latest`，Docker 会根据主机架构选择镜像。[Docker Hub 镜像与标签](https://hub.docker.com/r/timorm/fnos-app-family-stock/tags)
 
 ```sh
 git clone https://github.com/timor-m/fnos-app-family-stock.git
 cd fnos-app-family-stock
-docker compose up -d --build
+docker compose up -d
+```
+
+如需固定到 1.0.3，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
+
+```dotenv
+FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.3
 ```
 
 打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
@@ -54,13 +60,18 @@ docker compose start family-stock
 
 ## 更新与回退
 
+从之前的源码构建切换到 Docker Hub 时，在原项目目录执行一次 `git pull --ff-only` 更新 Compose 配置，再执行下面的命令。继续使用原目录和 Compose 项目名即可复用已有数据卷。
+
 ```sh
-git pull --ff-only
-docker compose build --pull
+docker compose pull
 docker compose up -d
 docker compose ps
 docker compose logs --tail=100
 ```
+
+使用固定版本时，先在 `.env` 中改成目标标签，再执行以上命令。
+
+如需从源码构建，在项目根目录运行 `docker build -t family-stock:local .`，将 `.env` 中的 `FAMILY_STOCK_IMAGE` 设为 `family-stock:local`，再执行 `docker compose up -d --pull never`。更新源码后重新构建并执行同一启动命令。
 
 更新前可在应用内导出备份；数据库有结构更新时，服务会复用现有迁移流程并生成升级前 SQLite 备份。不要使用 `docker compose down -v`，该选项会删除数据卷。回退旧程序前应确认数据库版本兼容，必要时使用对应版本的完整备份恢复。
 

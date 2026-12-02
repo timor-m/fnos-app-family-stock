@@ -24,7 +24,7 @@ PC 端采用左侧家庭导航 + 顶部快捷操作，适合在桌面浏览库�
 
 ## 当前功能
 
-支持 [Docker 部署与独立登录](docs/DOCKER.md)，提供 Compose、持久化数据卷和镜像内置 OCR；当前镜像需本地构建，尚未发布。
+Docker 镜像支持 Linux amd64 和 arm64，内置 OCR，使用独立账号登录。Compose 默认拉取 `timorm/fnos-app-family-stock:latest`，也可以固定到 `1.0.3`。[Docker Hub](https://hub.docker.com/r/timorm/fnos-app-family-stock) · [部署与更新](docs/DOCKER.md)
 
 - 多家庭、多成员、多房屋地点，地点下可记存放位置。
 - 使用 fnOS 登录身份，按家庭成员校验数据权限。家庭和成员管理需要管理员。

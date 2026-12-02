@@ -78,7 +78,7 @@ jobs:
             fi
           fi
           export VERSION="${PACKAGE_VERSION}"
-          node --input-type=module -e '
+          node --input-type=module <<'JS'
             import { readFileSync, writeFileSync } from "node:fs";
             const version = process.env.VERSION;
             const template = JSON.parse(readFileSync("template.config.json", "utf8"));
@@ -88,7 +88,7 @@ jobs:
             for (const item of highlights) lines.push(`- ${item}`);
             lines.push("");
             writeFileSync("RELEASE_NOTES.md", lines.join("\n"));
-          '
+          JS
           echo "release_name=家藏 v${VERSION}" >> "$GITHUB_ENV"
           echo "release_tag=v${VERSION}" >> "$GITHUB_ENV"
 
@@ -102,3 +102,15 @@ jobs:
           files: |
             dist/*.fpk
             dist/*.fpk.sha256
+
+  docker:
+    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
