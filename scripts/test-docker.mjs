@@ -26,6 +26,18 @@ async function api(path,method='GET',body,extra={}){
 }
 const stored=key=>JSON.parse(containerNode(`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync('/data/db/family-stock.sqlite');console.log(db.prepare('SELECT value_json AS value FROM app_settings WHERE setting_key=?').get(${JSON.stringify(key)}).value);db.close();`));
 try {
+  docker(['run', '--rm', image, '/opt/ocr/bin/python', '-c', `
+import importlib.util
+import importlib.metadata
+import cv2
+assert importlib.util.find_spec("sympy") is None
+assert importlib.util.find_spec("mpmath") is None
+packages = {dist.metadata["Name"].lower() for dist in importlib.metadata.distributions()}
+assert "opencv-python-headless" in packages
+assert "opencv-python" not in packages
+assert "NONE" in next(line for line in cv2.getBuildInformation().splitlines() if line.strip().startswith("GUI:"))
+print("Slim OCR dependencies verified")
+`]);
   docker(['volume','create',volume]);docker(['volume','create',otherVolume]);
   const oldSchema=readFileSync(new URL('../tests/fixtures/family-stock-v5.sql',import.meta.url),'utf8');
   const clientId=randomBytes(32).toString('base64url');

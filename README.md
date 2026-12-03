@@ -2,7 +2,7 @@
 
 家藏是运行在 fnOS 上的家庭库存应用，用来记药品、囤货、耗材和工具：放在哪、还剩多少、什么时候到期。生鲜和零散日用品不必记。
 
-当前版本是 **1.0.3**。一个家庭可以有多名成员、多处房屋，每处房屋下可以记冰箱、药箱这类存放位置。入库可以打字，也可以拍照。拍照默认一张图；需要时再分三步拍主体、标签和日期。图片保存后可以关掉页面，OCR 和 AI 在后台继续。字段齐了会入库，缺了就留在待确认。
+当前版本是 **1.0.4**。一个家庭可以有多名成员、多处房屋，每处房屋下可以记冰箱、药箱这类存放位置。入库可以打字，也可以拍照。拍照默认一张图；需要时再分三步拍主体、标签和日期。图片保存后可以关掉页面，OCR 和 AI 在后台继续。字段齐了会入库，缺了就留在待确认。
 
 库存可以消耗、用完、丢弃、转到别的地点或盘点。临期和低库存在概览里能直接点进去。外部推送支持企微、飞书、钉钉、Bark、Webhook 和 ntfy。
 
@@ -24,7 +24,7 @@ PC 端采用左侧家庭导航 + 顶部快捷操作，适合在桌面浏览库�
 
 ## 当前功能
 
-Docker 镜像支持 Linux amd64 和 arm64，内置 OCR，使用独立账号登录。Compose 默认拉取 `timorm/fnos-app-family-stock:latest`，也可以固定到 `1.0.3`。[Docker Hub](https://hub.docker.com/r/timorm/fnos-app-family-stock) · [部署与更新](docs/DOCKER.md)
+Docker 镜像支持 Linux amd64 和 arm64，内置 OCR，使用独立账号登录。Compose 默认拉取 `timorm/fnos-app-family-stock:latest`，也可以固定到 `1.0.4`。[Docker Hub](https://hub.docker.com/r/timorm/fnos-app-family-stock) · [部署与更新](docs/DOCKER.md)
 
 - 多家庭、多成员、多房屋地点，地点下可记存放位置。
 - 使用 fnOS 登录身份，按家庭成员校验数据权限。家庭和成员管理需要管理员。

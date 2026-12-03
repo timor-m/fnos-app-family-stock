@@ -1,6 +1,6 @@
 {
   "name": "fnos-app-family-stock",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Family inventory and expiry management for fnOS",
   "type": "module",
   "author": {

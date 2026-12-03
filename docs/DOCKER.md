@@ -8,10 +8,10 @@ cd fnos-app-family-stock
 docker compose up -d
 ```
 
-如需固定到 1.0.3，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
+如需固定到 1.0.4，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
 
 ```dotenv
-FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.3
+FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.4
 ```
 
 打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
@@ -86,6 +86,10 @@ docker compose logs --tail=100
 - 与健康档案一致，反馈工单按安装实例共享，`x-client-id` 不按用户、用户名、家庭或浏览器重新生成。浏览器中的反馈已读提醒按“安装实例＋账号 ID”分开保存；切换账号会清理页面缓存并作废旧账号的在途请求，已读标记不会互相覆盖。
 
 如需两个独立部署，请使用不同的数据卷；复制同一个数据卷表示迁移同一安装实例。
+
+## OCR 依赖
+
+Docker 使用 headless OpenCV，移除了 GUI 图形库、`libgl1` 和符号计算工具 `sympy`、`mpmath`。`requirements-docker.txt` 显式固定推理依赖，构建时使用 `--no-deps`，避免上游依赖声明重新引入 GUI OpenCV 和模型转换工具。修改依赖后，需要在 amd64 和 arm64 上运行实际 OCR 与备份恢复测试。
 
 ## 验证
 

@@ -1,4 +1,17 @@
+# Installed with --no-deps to replace RapidOCR's GUI OpenCV dependency and
+# omit ONNX Runtime's symbolic model tooling. Keep inference dependencies explicit.
 rapidocr-onnxruntime==1.4.4
 onnxruntime==1.20.1
 numpy==1.26.4
-opencv-python==4.11.0.86
+opencv-python-headless==4.11.0.86
+pyclipper==1.4.0
+six==1.17.0
+shapely==2.2.0
+PyYAML==6.0.4
+pillow==13.0.0
+tqdm==4.70.1
+coloredlogs==15.0.1
+humanfriendly==10.0
+flatbuffers==25.12.19
+packaging==26.4
+protobuf==7.36.2

@@ -7,10 +7,10 @@ RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libgl1 libglib2.0-0 libgomp1 ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libglib2.0-0 libgomp1 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY packages/ocr-worker/requirements-docker.txt /app/ocr-worker/requirements-docker.txt
-RUN python3 -m venv /opt/ocr && /opt/ocr/bin/pip install --no-cache-dir -r /app/ocr-worker/requirements-docker.txt
+RUN python3 -m venv /opt/ocr && /opt/ocr/bin/pip install --no-cache-dir --no-deps -r /app/ocr-worker/requirements-docker.txt
 COPY --from=build /app/.server-dist /app/.server-dist
 COPY --from=build /app/.ui-dist /app/.ui-dist
 COPY scripts/start.mjs /app/scripts/start.mjs
