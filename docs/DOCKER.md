@@ -1,5 +1,7 @@
 # Docker 部署
 
+[文档索引](README.md)
+
 家藏的 Docker 镜像支持 Linux amd64 和 arm64，使用 Node.js 22，内置 RapidOCR 和 ONNX Runtime。Compose 默认从 Docker Hub 拉取 `timorm/fnos-app-family-stock:latest`，Docker 会根据主机架构选择镜像。[Docker Hub 镜像与标签](https://hub.docker.com/r/timorm/fnos-app-family-stock/tags)
 
 ```sh
@@ -8,10 +10,10 @@ cd fnos-app-family-stock
 docker compose up -d
 ```
 
-如需固定到 1.0.5，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
+如需固定到 1.0.4，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
 
 ```dotenv
-FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.5
+FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.4
 ```
 
 ## 访问路径与首次登录
@@ -29,7 +31,7 @@ location / {
 
 打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
 
-自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /app/fnos-app-family-stock/api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /app/fnos-app-family-stock/api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /app/fnos-app-family-stock/api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。写请求都需要 `Content-Type: application/json`、`X-Family-Stock-Request: 1` 和与访问地址匹配的 `Origin`。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
+自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /app/fnos-app-family-stock/api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /app/fnos-app-family-stock/api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /app/fnos-app-family-stock/api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
 
 “我的 → 账号安全”上方显示当前登录账号（只读），并提供修改密码和退出登录；同页下方的“本地账号管理”仅应用管理员可见，可新增普通账号、重置密码、停用、启用和删除账号，并为每个账号分配家庭及角色（成员、家庭管理员、所有者）。普通账号没有全局账号管理权限；家庭管理员也不等于应用管理员。管理员账号不能停用或删除。
 
@@ -43,7 +45,7 @@ Compose 使用 `family-stock-data` 命名卷挂载 `/data`，其中包含：
 
 | 目录 | 内容 |
 | --- | --- |
-| `db/` | SQLite 数据库、反馈安装标识及应用设置 |
+| `db/` | SQLite 数据库及应用设置 |
 | `images/` | 图片原件、缩略图和订阅 Logo |
 | `secrets/` | AI、推送密钥及备份安装标识 |
 | `auth/accounts.sqlite` | 此部署的账号、会话和登录限流；其 WAL/SHM 文件也需保留 |
@@ -54,9 +56,9 @@ Compose 使用 `family-stock-data` 命名卷挂载 `/data`，其中包含：
 
 需要宿主机目录时，将卷改为 `./data:/data`，并先创建目录、将属主设为镜像运行用户 UID/GID `1000:1000`。应用以非 root 用户运行。
 
-从飞牛迁移时，先在飞牛导出完整备份，在 Docker 登录并完成管理员首次改密后，通过“备份与恢复”按“换系统 / 设备恢复”导入。应用备份包含库存、图片与加密密钥，不包含 `auth/`，恢复不会覆盖目标部署管理员和登录会话；恢复后从已启用的本地账号中重新分配家庭，旧飞牛 UID 不会自动关联；缺少账号可从恢复页进入“管理账号”。目标反馈 `x-client-id` 保持不变。详细步骤见 [备份与恢复](BACKUP_RESTORE.md)。需要整体迁移部署时，停容器后备份整个数据卷。
+从飞牛迁移时，先在飞牛导出完整备份，在 Docker 登录并完成管理员首次改密后，通过“备份与恢复”按“换系统 / 设备恢复”导入。应用备份包含库存、图片与加密密钥，不包含 `auth/`，恢复不会覆盖目标部署管理员和登录会话；恢复后从已启用的本地账号中重新分配家庭，旧飞牛 UID 不会自动关联；缺少账号可从恢复页进入“管理账号”。详细步骤见 [备份与恢复](BACKUP_RESTORE.md)。需要整体迁移部署时，停容器后备份整个数据卷。
 
-从此前未发布的单管理员实现升级时，首次访问自动将 `auth/account.json` 迁移为 SQLite，保留旧用户名、密码、`local-owner` 用户 ID 和有效会话，不重新设置 `admin/admin`，也不改变库存和反馈标识。旧 JSON 迁移后保留为 `.migrated`；迁移中断可重试，损坏配置会报错并停止登录初始化，不会悄悄重建默认管理员。
+从此前未发布的单管理员实现升级时，首次访问自动将 `auth/account.json` 迁移为 SQLite，保留旧用户名、密码、`local-owner` 用户 ID 和有效会话，不重新设置 `admin/admin`，也不改变库存数据。旧 JSON 迁移后保留为 `.migrated`；迁移中断可重试，损坏配置会报错并停止登录初始化，不会悄悄重建默认管理员。
 
 忘记管理员密码时，先停止服务，再通过受限密码文件执行离线恢复，不要删除账号数据库：
 
@@ -71,7 +73,7 @@ docker compose run --rm --no-deps --user 0:0 -v "$RESET_FILE:/tmp/reset-password
 docker compose start family-stock
 ```
 
-恢复会撤销该管理员会话与 Agent 授权，并要求下次登录后修改密码；库存、图片、其他账号与反馈标识保留。
+恢复会撤销该管理员会话与 Agent 授权，并要求下次登录后修改密码；库存、图片与其他账号保留。
 
 ## 更新与回退
 
@@ -92,15 +94,6 @@ docker compose logs --tail=100
 
 镜像健康检查访问 `/app/fnos-app-family-stock/healthz`，业务 API、图片和反馈都要求登录。独立 MCP 入口继续使用自己的 Bearer Token，不能拿登录 Cookie 调用，也不能拿 Agent Token 管理网页配置。
 
-## 反馈身份
-
-- Docker 只向统一反馈服务发送 `x-app-id: fnos-app-family-stock` 和该数据卷对应的 `x-client-id`，不采用宿主机或误传入的飞牛设备 ID。
-- `x-client-id` 保存在 SQLite；登录、退出、修改密码、换浏览器、重建容器和保留数据卷更新均不改变它。独立的新数据卷生成独立标识。
-- 飞牛原生应用有有效设备标识时继续只使用 `x-device-id`；缺少有效设备标识时才回退到持久化 `x-client-id`。
-- 浏览器不生成或上报安装标识；后端统一注入，登录 Cookie 和密码不会转发给反馈服务。
-- 与健康档案一致，反馈工单按安装实例共享，`x-client-id` 不按用户、用户名、家庭或浏览器重新生成。浏览器中的反馈已读提醒按“安装实例＋账号 ID”分开保存；切换账号会清理页面缓存并作废旧账号的在途请求，已读标记不会互相覆盖。
-
-如需两个独立部署，请使用不同的数据卷；复制同一个数据卷表示迁移同一安装实例。
 
 ## OCR 依赖
 
@@ -114,19 +107,21 @@ node scripts/test-docker.mjs
 DOCKER_TEST_IMAGE=family-stock:iteration node scripts/test-docker-restore.mjs
 ```
 
-测试会创建临时容器和独立数据卷，验证登录与跨站防护、旧库迁移、上传图片后的实际 OCR、重建容器后数据/密钥/会话/反馈标识保留，以及退出和密码变更；结束后只清理自己创建的测试资源。可用 `DOCKER_TEST_IMAGE` 指定初始镜像、`DOCKER_UPDATE_IMAGE` 指定更新后的镜像，验证两次构建之间的更新。
+测试会创建临时容器和独立数据卷，验证登录与跨站防护、旧库迁移、上传图片后的实际 OCR、重建容器后数据/密钥/会话保留，以及退出和密码变更；结束后只清理自己创建的测试资源。可用 `DOCKER_TEST_IMAGE` 指定初始镜像、`DOCKER_UPDATE_IMAGE` 指定更新后的镜像，验证两次构建之间的更新。
 
-迁移测试通过飞牛模式的 Unix Socket 生成真实完整备份，再上传到独立 Docker 实例，验证目标账号与反馈标识保留、旧身份隔离、家庭授权、图片和密钥恢复、重启及回滚备份可下载。
+迁移测试通过飞牛模式的 Unix Socket 生成真实完整备份，再上传到独立 Docker 实例，验证目标账号保留、旧身份隔离、家庭授权、图片和密钥恢复、重启及回滚备份可下载。
 
 ### 当前完整代码验证（2026-12-02）
 
 - 验证快照为 `codex/family-stock-current-validation` / `ecc1d6befb74881bf9021c730ee32ecd92857032`，与签名 FPK 和普通 CI 对应同一份代码；版本仍为 1.0.2。Compose 配置检查通过，Linux arm64、amd64 均实际构建并运行，两端各自的主测试与跨部署恢复测试共四组全部通过。amd64 在本机通过架构兼容运行，未单独使用 x86 NAS。
-- 两端均实测登录/权限/CSRF、v5→v9 迁移、真实图片上传与 OCR、换容器后的数据库/图片/加密密钥/会话/反馈标识持久化，以及飞牛 Unix Socket 模式导出完整备份后恢复到 Docker。订阅、Logo、统一 dashboard 订阅列表、家庭归属重映射、目标账号和会话保留、重启及回滚包下载均通过。
+- 两端均实测登录/权限/CSRF、v5→v9 迁移、真实图片上传与 OCR、换容器后的数据库/图片/加密密钥/会话持久化，以及飞牛 Unix Socket 模式导出完整备份后恢复到 Docker。订阅、Logo、统一 dashboard 订阅列表、家庭归属重映射、目标账号和会话保留、重启及回滚包下载均通过。
 - arm64 还验证了旧本地 `family-stock:subscriptions` 镜像替换为新镜像；amd64 验证同一新镜像保留数据卷重建。测试仅使用独立临时容器与数据卷，结束后全部清理，原本的审核容器未改动。
 - 本地镜像 `family-stock:validation-ecc1d6b-arm64` 的 image ID 为 `sha256:7926cbd9e0912071a6dae3f078de2ce28016683af2d45e6d87e8975251bdaeb8`，inspect Size 为 308,920,147 字节；`family-stock:validation-ecc1d6b-amd64` 为 `sha256:97e19d686b7e4b757b9da61d3888d12ba4b4ab39dadecbd18e280de9227a9617`，337,458,132 字节。Docker Desktop 列表分别显示 1.25 GB / 1.34 GB；这些都是本地镜像记录，不是镜像仓库发布摘要。
 - 验证报告位于 `dist/verification-current-20261202-ecc1d6b/docker-validation.json`，记录每组命令结果和日志摘要。没有推送镜像、创建 Release 或提交飞牛审核。FPK 的 NAS 真机安装与平台验包仍需另行执行。
 
 ## 反向代理与多个访问入口
+
+`APP_ORIGINS` 为待发布的 1.0.5 新增配置。已发布的 1.0.4 使用单个 `APP_ORIGIN`，可包含端口。
 
 直接通过 NAS 的 HTTP 端口访问时，浏览器 Origin 与容器收到的地址一致即可通过来源校验。反代改变 Host、协议或端口时，在 Compose 的 `environment` 中声明浏览器实际访问的 origin。单个入口可继续使用 `APP_ORIGIN`，多个入口使用逗号分隔的 `APP_ORIGINS`，两者会共同生效。
 
@@ -145,4 +140,4 @@ services:
 
 ## 运行环境边界
 
-Docker 镜像显式设置 `APP_DEPLOYMENT=docker`，启动时忽略误传入的飞牛 Socket 和 Vite 开发代理配置；只接受独立登录会话，不信任飞牛身份请求头。飞牛原生应用只接受网关用户身份，缺少用户 ID 时业务 API 返回 401，不回退开发管理员；Docker 账号管理接口在飞牛模式不可用。生产环境端口部署同样要求独立登录，只有本地开发模式保留开发身份。反馈设备标识仅在飞牛网关模式读取，其余部署使用各自持久化的安装标识。
+Docker 镜像显式设置 `APP_DEPLOYMENT=docker`，启动时忽略误传入的飞牛 Socket 和 Vite 开发代理配置；只接受独立登录会话，不信任飞牛身份请求头。飞牛原生应用只接受网关用户身份，缺少用户 ID 时业务 API 返回 401，不回退开发管理员；Docker 账号管理接口在飞牛模式不可用。生产环境端口部署同样要求独立登录，只有本地开发模式保留开发身份。

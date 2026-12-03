@@ -1,5 +1,7 @@
 # 家藏 Agent/MCP 接入
 
+[文档索引](README.md)
+
 ## 兼容方式
 
 本版提供标准 MCP Streamable HTTP、工具发现与调用，使用官方 `@modelcontextprotocol/sdk` 1.32.2；当前 SDK 协议版本为 2025-11-25，向后兼容范围以 SDK 协商结果为准。
