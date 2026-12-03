@@ -97,8 +97,19 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
     }
     const logos=hasSubscriptions?db.prepare('SELECT logo_path AS path,logo_sha256 AS sha256 FROM subscriptions WHERE logo_path IS NOT NULL OR logo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
     for(const logo of logos)if(typeof logo.path!=='string'||!/^subscriptions\/[a-f0-9-]{36}\.png$/.test(logo.path)||typeof logo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(logo.sha256)||!existsSync(join(root,'images',logo.path)))fail('订阅 Logo 引用缺失或无效');
+    const hasPlacePhotos=(db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>).some(column=>column.name==='photo_path');
+    const placePhotos=hasPlacePhotos?db.prepare('SELECT photo_path AS path,photo_sha256 AS sha256 FROM storage_places WHERE photo_path IS NOT NULL OR photo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
+    for(const photo of placePhotos)if(typeof photo.path!=='string'||!/^storage-places\/[a-f0-9-]{36}\.jpg$/.test(photo.path)||typeof photo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(photo.sha256)||!existsSync(join(root,'images',photo.path)))fail('存放位置照片引用缺失或无效');
+    for(const table of ['wardrobe_profiles','wardrobe_outfits'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    const wardrobeImages:Array<{path:string;sha256:string}>=[];
+    for(const resource of ['items','brands']){
+      const table='wardrobe_'+resource;if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))continue;
+      counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+      const images=db.prepare(`SELECT image_path AS path,image_sha256 AS sha256 FROM ${table} WHERE image_path IS NOT NULL OR image_sha256 IS NOT NULL`).all() as Array<{path:string;sha256:string}>;
+      for(const image of images){if(typeof image.path!=='string'||!new RegExp('^wardrobe/'+resource+'/[a-f0-9-]{36}\\.'+(resource==='items'?'jpg':'png')+'$').test(image.path)||typeof image.sha256!=='string'||!/^[a-f0-9]{64}$/.test(image.sha256)||!existsSync(join(root,'images',image.path)))fail('衣橱图片引用缺失或无效');wardrobeImages.push(image);}
+    }
     validateEncryptedSettings(db,root);
-    return {version,counts,media,logos};
+    return {version,counts,media,logos,placePhotos,wardrobeImages};
   }finally{db.close();}
 }
 export async function makeArchive(stage:string,file:string,sourceId:string){
@@ -157,6 +168,8 @@ export async function validateArchive(file:string,destination:string){
   const inspected=inspectBackupDatabase(destination,manifest.schemaVersion);
   for(const row of inspected.media){if(await fileHash(join(destination,'images',row.original))!==row.sha256)fail('物品原图与数据库校验值不一致');}
   for(const logo of inspected.logos)if(await fileHash(join(destination,'images',logo.path))!==logo.sha256)fail('订阅 Logo 与数据库校验值不一致');
+  for(const photo of inspected.placePhotos)if(await fileHash(join(destination,'images',photo.path))!==photo.sha256)fail('存放位置照片与数据库校验值不一致');
+  for(const image of inspected.wardrobeImages)if(await fileHash(join(destination,'images',image.path))!==image.sha256)fail('衣橱图片与数据库校验值不一致');
   if(JSON.stringify(inspected.counts)!==JSON.stringify(manifest.counts))fail('备份数据数量与清单不一致');
   for(const name of ['images','secrets'])mkdirSync(join(destination,name),{recursive:true,mode:0o700});
   return manifest;

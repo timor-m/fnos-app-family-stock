@@ -1,6 +1,8 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import {readListPage} from '../utils/list-loading';
 import { request } from "../utils/api";
 import type {
+  PageResult,
   Category,
   Dashboard,
   Family,
@@ -23,6 +25,9 @@ const categories = ref<Category[]>([]);
 const dashboard = ref<Dashboard | null>(null);
 const inventoryHistory = ref<InventoryHistoryItem[]>([]);
 const intakeDrafts = ref<IntakeDraft[]>([]);
+const historyPage=ref(1),historyTotal=ref(0);
+const intakePage=ref(1),intakeTotal=ref(0),intakeStatusFilter=ref('all'),intakePending=ref(false),intakeError=ref('');
+const intakeCounts=ref<{pendingCount:number;actionCount:number;processingCount:number}|null>(null);
 const ocrStatus = ref<OcrStatus | null>(null);
 const aiStatus = ref<AiStatus | null>(null);
 const systemStatus = ref<SystemStatus | null>(null);
@@ -42,6 +47,9 @@ let dashboardController: AbortController | null = null;
 let historySequence = 0;
 let intakeSequence = 0;
 let accountGeneration=0;
+watch(selectedFamilyId, () => {
+  intakeSequence++;intakeError.value='';intakePending.value=false;
+}, {flush:'sync'});
 
 const inventoryPageSize = 20;
 
@@ -70,6 +78,7 @@ window.addEventListener('family-stock-session-changing',()=>{
   selectedFamilyId.value='';selectedLocationId.value='';selectedStoragePlaceId.value='';
   inventoryProduct.value='';inventoryUnit.value='';inventoryStock.value='';error.value='';loading.value=true;
   historyLoaded.value=false;historyError.value='';
+  historyPage.value=1;historyTotal.value=0;intakePage.value=1;intakeTotal.value=0;intakeStatusFilter.value='all';intakeCounts.value=null;intakePending.value=false;intakeError.value='';
 });
 
 function notifyDataChanged() {
@@ -98,7 +107,7 @@ async function loadCategories() {
   return categories.value;
 }
 
-async function loadDashboard(options: { appendInventory?: boolean; search?: string; showRefreshing?: boolean } = {}) {
+async function loadDashboard(options: { search?: string; showRefreshing?: boolean } = {}) {
   const sequence = ++dashboardSequence;
   dashboardController?.abort();
   dashboardController = new AbortController();
@@ -109,13 +118,11 @@ async function loadDashboard(options: { appendInventory?: boolean; search?: stri
     return;
   }
 
-  const appendInventory = options.appendInventory === true;
-  const inventoryOffset = appendInventory ? dashboard.value?.inventory.length || 0 : 0;
   if (options.showRefreshing !== false) refreshing.value = true;
   try {
     const params = new URLSearchParams({ familyId: selectedFamilyId.value });
     params.set("inventoryLimit", String(inventoryPageSize));
-    params.set("inventoryOffset", String(inventoryOffset));
+    params.set("inventoryOffset", "0");
     if (options.search) params.set("search", options.search);
     if (selectedLocationId.value) params.set("locationId", selectedLocationId.value);
     if (selectedStoragePlaceId.value) params.set("storagePlaceId", selectedStoragePlaceId.value);
@@ -124,9 +131,7 @@ async function loadDashboard(options: { appendInventory?: boolean; search?: stri
     if (inventoryStock.value) params.set("stock", inventoryStock.value);
     const nextDashboard = await request<Dashboard>(`dashboard?${params.toString()}`, { signal: dashboardController.signal });
     if (sequence !== dashboardSequence || familyId !== selectedFamilyId.value) return;
-    dashboard.value = appendInventory && dashboard.value
-      ? { ...nextDashboard, inventory: [...dashboard.value.inventory, ...nextDashboard.inventory] }
-      : nextDashboard;
+    dashboard.value = nextDashboard;
   } catch (err) {
     if (sequence === dashboardSequence && familyId === selectedFamilyId.value) throw err;
   } finally {
@@ -134,7 +139,7 @@ async function loadDashboard(options: { appendInventory?: boolean; search?: stri
   }
 }
 
-async function loadInventoryHistory() {
+async function loadInventoryHistory(options:{page?:number;q?:string;append?:boolean}={}) {
   const sequence = ++historySequence;
   const familyId = selectedFamilyId.value;
   if (!familyId) { inventoryHistory.value = []; historyPending.value = false; return; }
@@ -143,9 +148,10 @@ async function loadInventoryHistory() {
   try {
     const params = new URLSearchParams({ familyId });
     if (selectedLocationId.value) params.set("locationId", selectedLocationId.value);
-    const result = await request<InventoryHistoryItem[]>(`inventory/history?${params}`);
+    params.set('page',String(options.page??historyPage.value));params.set('pageSize','20');if(options.q)params.set('q',options.q);
+    const result = await readListPage<InventoryHistoryItem,PageResult<InventoryHistoryItem>>(page=>{const query=new URLSearchParams(params);query.set('page',String(page));return request<PageResult<InventoryHistoryItem>>(`inventory/history?${query}`);},options.page??historyPage.value,inventoryHistory.value,item=>item.transactionId,options.append);
     if (sequence !== historySequence || familyId !== selectedFamilyId.value) return;
-    inventoryHistory.value = result;
+    inventoryHistory.value = result.items;historyPage.value=result.page;historyTotal.value=result.total;
     historyLoaded.value = true;
   } catch (err) {
     if (sequence === historySequence && familyId === selectedFamilyId.value) {
@@ -154,12 +160,23 @@ async function loadInventoryHistory() {
   } finally { if (sequence === historySequence) historyPending.value = false; }
 }
 
-async function loadIntakes() {
+async function loadIntakes(options:{page?:number;status?:string;append?:boolean}={}) {
   const sequence = ++intakeSequence;
   const familyId = selectedFamilyId.value;
-  if (!familyId) { intakeDrafts.value = []; return; }
-  const result = await request<IntakeDraft[]>(`intakes?${new URLSearchParams({ familyId })}`);
-  if (sequence === intakeSequence && familyId === selectedFamilyId.value) intakeDrafts.value = result;
+  if (!familyId) { intakeDrafts.value = [];intakeTotal.value=0;intakeCounts.value=null;intakeError.value='';intakePending.value=false; return; }
+  intakePending.value=true;intakeError.value='';
+  try {
+    const params=new URLSearchParams({familyId,page:String(options.page??intakePage.value),pageSize:'20',status:options.status??intakeStatusFilter.value});
+    type IntakePage=PageResult<IntakeDraft>&{meta:{pendingCount:number;actionCount:number;processingCount:number}};
+    const result=await readListPage<IntakeDraft,IntakePage>(page=>{const query=new URLSearchParams(params);query.set('page',String(page));return request<IntakePage>(`intakes?${query}`);},options.page??intakePage.value,intakeDrafts.value,item=>item.id,options.append);
+    if(sequence!==intakeSequence||familyId!==selectedFamilyId.value)return;
+    intakeDrafts.value=result.items;intakePage.value=result.page;intakeTotal.value=result.total;intakeCounts.value=result.meta;
+    if(dashboard.value&&result.meta)dashboard.value.summary.pendingCount=result.meta.pendingCount;
+  } catch(err) {
+    if(sequence===intakeSequence&&familyId===selectedFamilyId.value){
+      intakeError.value=err instanceof Error?err.message:'录入任务加载失败';throw err;
+    }
+  } finally {if(sequence===intakeSequence)intakePending.value=false;}
 }
 
 async function loadOcrStatus() {
@@ -175,7 +192,7 @@ async function loadSystemStatus() {
 }
 
 async function loadFamilyMembers(familyId: string) {
-  if (!familyId || !canManageFamily.value) return;
+  if (!familyId || !(session.value?.isAdmin || ['owner','admin'].includes(families.value.find(family=>family.id===familyId)?.role||''))) return;
   const generation=accountGeneration;const data=await request<FamilyMember[]>(`families/${familyId}/members`);if(generation!==accountGeneration)return;
   familyMembers.value = {
     ...familyMembers.value,
@@ -185,10 +202,11 @@ async function loadFamilyMembers(familyId: string) {
 
 async function refreshProcessingState() {
   if (!selectedFamilyId.value) return;
-  await Promise.all([loadIntakes(), loadOcrStatus(), loadAiStatus()]);
+  await Promise.all([intakePending.value?Promise.resolve():loadIntakes(), loadOcrStatus(), loadAiStatus()]);
 }
 
 function clearFamilyScopedState() {
+  intakeError.value='';
   inventoryProduct.value="";inventoryUnit.value="";
   selectedLocationId.value = "";
   selectedStoragePlaceId.value = "";
@@ -205,6 +223,7 @@ export function useAppContext() {
     familyMembers,
     categories,
     dashboard,
+    historyPage,historyTotal,intakePage,intakeTotal,intakeStatusFilter,intakePending,intakeCounts,intakeError,
     inventoryHistory,
     historyPending,
     historyLoaded,

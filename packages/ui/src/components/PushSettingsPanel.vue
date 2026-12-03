@@ -445,7 +445,7 @@ onMounted(() => {
 .push-family-scope > span {
   display: block;
   margin-bottom: 7px;
-  color: #555b54;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 700;
 }

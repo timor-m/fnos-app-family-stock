@@ -1,3 +1,4 @@
+import {pageWindow} from "../utils/pagination";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
@@ -160,9 +161,30 @@ export function createIntakeDraft(user: RequestUser, body: Record<string, unknow
   return getIntakeDetail(user, intakeId);
 }
 
-export function listIntakeDrafts(user: RequestUser, familyId: string) {
+type IntakePageOptions = { page?: number; pageSize?: number; q?: string; status?: string };
+type IntakeListItem = ReturnType<typeof mapDraft> & { imageCount: number; completedJobCount: number; failedJobCount: number };
+type IntakePage = { items: IntakeListItem[]; total: number; page: number; pageSize: number; meta: { pendingCount: number; actionCount: number; processingCount: number } };
+export function listIntakeDrafts(user: RequestUser, familyId: string, options: IntakePageOptions): IntakePage;
+export function listIntakeDrafts(user: RequestUser, familyId: string): IntakeListItem[];
+export function listIntakeDrafts(user: RequestUser, familyId: string, options?: IntakePageOptions): IntakePage | IntakeListItem[] {
   requireFamilyAccess(user, familyId);
-  const rows = getDatabase().prepare(`
+  const db = getDatabase();
+  const filters = ["d.family_id = ?", "d.status != 'cancelled'"];
+  const params: Array<string | number> = [familyId];
+  const needsAction = "(d.status IN ('draft','uploading','needs_review','failed') OR COALESCE(d.processing_stage,'') IN ('waiting_runtime','needs_review','failed'))";
+  if (options?.status === 'pending') filters.push("d.status != 'completed'");
+  else if (options?.status === 'review') filters.push("d.status != 'completed'", needsAction);
+  else if (options?.status === 'processing') filters.push("d.status != 'completed'", "NOT " + needsAction);
+  else if (options?.status === 'completed') filters.push("d.status = 'completed'");
+  const q = options?.q?.trim().toLowerCase().slice(0, 200);
+  if (q) {
+    filters.push("(INSTR(LOWER(COALESCE(json_extract(d.user_values_json, '$.name'), '')), ?) > 0 OR INSTR(LOWER(COALESCE(c.name, '')), ?) > 0)");
+    params.push(q, q);
+  }
+  const from = `FROM intake_drafts d LEFT JOIN category_templates c ON c.id = d.category_id WHERE ${filters.join(" AND ")}`;
+  const total = options ? Number((db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...params) as { total: number }).total) : 0;
+  const { offset, ...pagination } = pageWindow(total, options?.page, options?.pageSize);
+  const rows = db.prepare(`
     SELECT
       d.id,
       d.version,
@@ -176,17 +198,14 @@ export function listIntakeDrafts(user: RequestUser, familyId: string) {
       d.review_required AS reviewRequired,
       d.created_at AS createdAt,
       d.updated_at AS updatedAt
-    FROM intake_drafts d
-    LEFT JOIN category_templates c ON c.id = d.category_id
-    WHERE d.family_id = ?
-      AND d.status != 'cancelled'
+    ${from}
     ORDER BY
       CASE WHEN d.status IN ('needs_review', 'failed') THEN 0 ELSE 1 END,
-      d.updated_at DESC
-    LIMIT 30
-  `).all(familyId) as DraftRow[];
+      d.updated_at DESC, d.id DESC
+    LIMIT ? OFFSET ?
+  `).all(...params, options ? pagination.pageSize : 30, options ? offset : 0) as DraftRow[];
 
-  return rows.map((row) => {
+  const items = rows.map((row) => {
     const counts = getDatabase().prepare(`
       SELECT
         COUNT(*) AS imageCount,
@@ -203,6 +222,11 @@ export function listIntakeDrafts(user: RequestUser, familyId: string) {
       failedJobCount: Number(counts.failedJobCount || 0)
     };
   });
+  if (!options) return items;
+  const counts = db.prepare(`SELECT COUNT(*) AS pendingCount, COALESCE(SUM(CASE WHEN ${needsAction} THEN 1 ELSE 0 END), 0) AS actionCount
+    FROM intake_drafts d WHERE d.family_id = ? AND d.status NOT IN ('completed','cancelled')`).get(familyId) as { pendingCount: number; actionCount: number };
+  const pendingCount = Number(counts.pendingCount), actionCount = Number(counts.actionCount);
+  return { items, ...pagination, meta: { pendingCount, actionCount, processingCount: pendingCount - actionCount } };
 }
 
 export function getIntakeDetail(user: RequestUser, intakeId: string) {

@@ -120,7 +120,7 @@ onMounted(load);
       <p v-if="message" class="inline-error" role="status">{{ message }}</p>
       <div class="ai-stats"><div><span>本月调用</span><strong>{{ settings.statistics.totalCalls }}</strong></div><div><span>成功 / 失败</span><strong>{{ settings.statistics.successfulCalls }} / {{ settings.statistics.failedCalls }}</strong></div><div><span>Token</span><strong>{{ settings.statistics.totalTokens.toLocaleString('zh-CN') }}</strong></div></div>
     </template>
-    <ModalFrame :open="!!editor" :title="isNewConnection ? '添加连接配置' : '编辑连接配置'" description="保存后立即生效，无需再点击页面上的保存配置。" :busy="busy" @close="closeEditor">
+    <ModalFrame panel-class="settings-dialog" :open="!!editor" :title="isNewConnection ? '添加连接配置' : '编辑连接配置'" description="保存后立即生效，无需再点击页面上的保存配置。" :busy="busy" @close="closeEditor">
       <form v-if="editor" class="connection-editor" @submit.prevent="saveEditor">
         <fieldset :disabled="busy">
           <label class="field"><span>连接名称</span><input v-model="editor.name" required maxlength="80" placeholder="例如：本地模型、日常整理" /></label>
@@ -156,7 +156,7 @@ onMounted(load);
 .ai-settings-panel { display:grid; gap:16px; }
 .connection-band > header { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
 h2,p { margin:0; } h2 { font-size:16px; } header > svg { color:var(--green); flex-shrink:0; } header p, small { color:var(--muted); font-size:12px; line-height:1.5; } header p { margin-top:4px; }
-.connection-band + .connection-band { border-top:1px solid var(--line); padding-top:18px; }
+
 .connection-list article { display:flex; gap:10px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); }
 .connection-list { margin-bottom:14px; } .connection-summary { flex:1; min-width:0; display:grid; gap:5px; } .connection-summary strong { font-size:14px; } .connection-summary span { color:var(--muted); font-size:12px; overflow-wrap:anywhere; } em { display:inline-block; margin-left:8px; padding:2px 6px; background:var(--green-soft); color:var(--green); border-radius:5px; font-size:11px; font-style:normal; }
 .connection-actions { display:flex; gap:6px; flex-shrink:0; }
@@ -175,7 +175,6 @@ footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; paddi
   font:inherit; font-size:14px; transition:border-color .15s, box-shadow .15s;
 }
 .connection-editor input:not([type=checkbox]):focus { border-color:var(--green); box-shadow:0 0 0 3px var(--green-soft); }
-@media(max-width:760px), (pointer:coarse) { .connection-editor input:not([type=checkbox]) { font-size:16px; } }
 .header-group-title,.header-remove span { display:none; }
 .header-remove { display:flex; align-items:center; justify-content:center; gap:6px; min-height:32px; border:0; background:transparent; color:var(--muted); cursor:pointer; }
 .header-remove:hover { color:var(--red); }

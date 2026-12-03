@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import {draftNeedsAction,inventoryExpiry} from '../utils/inventory-presentation';
+import { formatDate, formatDateTime, formatQuantity } from '../utils/format';
+import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
+import { Camera, CheckCircle2, ChevronRight, MessageSquare, TriangleAlert } from "@lucide/vue";
+import { feedbackStatus, type FeedbackTicket } from '../utils/feedback-service';
+import ListPagination from "./ListPagination.vue";
+import type { Dashboard, IntakeDraft, InventoryItem } from "../types/api";
+
+const props = withDefaults(defineProps<{
+  intakeDrafts: IntakeDraft[];
+  dashboard?: Dashboard | null;
+  feedbackUpdates?: FeedbackTicket[];
+  intakePage?: number;
+  intakeTotal?: number;
+  intakePageSize?: number;
+  intakePending?: boolean;
+  intakeError?: string;
+}>(), { intakePage: 1, intakePageSize: 20, intakePending: false, intakeError: '' });
+
+const pendingDrafts = computed(() =>
+  props.intakeDrafts.filter((item) => !["completed", "cancelled"].includes(item.status))
+);
+
+type MessageFilter='all'|'intakes'|'inventory'|'subscriptions'|'feedback';
+const filter=ref<MessageFilter>('all');
+const filterStrip=ref<HTMLElement|null>(null),moreFilters=ref(false),previousFilters=ref(false);
+let filterResize:ResizeObserver|undefined;
+function updateFilterOverflow(){const el=filterStrip.value;previousFilters.value=Boolean(el&&el.scrollLeft>1);moreFilters.value=Boolean(el&&el.scrollWidth-el.clientWidth-el.scrollLeft>1);}
+function revealSelectedFilter(){
+ const el=filterStrip.value;
+ if(el&&window.matchMedia('(max-width: 760px)').matches){
+  const selected=el.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if(selected){
+   const strip=el.getBoundingClientRect(),button=selected.getBoundingClientRect();
+   // Scroll only this strip and keep the selected label clear of the edge hints.
+   if(button.left<strip.left+22)el.scrollLeft+=button.left-strip.left-22;
+   else if(button.right>strip.right-22)el.scrollLeft+=button.right-strip.right+22;
+  }
+ }
+ updateFilterOverflow();
+}
+onMounted(()=>{
+ if(filterStrip.value&&typeof ResizeObserver!=='undefined'){filterResize=new ResizeObserver(revealSelectedFilter);filterResize.observe(filterStrip.value);}
+ else window.addEventListener('resize',revealSelectedFilter);
+ revealSelectedFilter();
+});
+onBeforeUnmount(()=>{filterResize?.disconnect();window.removeEventListener('resize',revealSelectedFilter);});
+const showIntakes=computed(()=>filter.value==='all'||filter.value==='intakes');
+const intakeCount = computed(() => props.intakeTotal ?? pendingDrafts.value.length);
+const feedbackPage = ref(1), subscriptionPage = ref(1), medicinePage = ref(1);
+const visibleFeedback = computed(() => (props.feedbackUpdates || []).slice(0, feedbackPage.value * 10));
+const visibleSubscriptionReminders = computed(() => (props.dashboard?.subscriptionReminders || []).slice(0, subscriptionPage.value * 10));
+const visibleMedicineReview = computed(() => (props.dashboard?.medicineReview || []).slice(0, medicinePage.value * 10));
+watch(() => [props.feedbackUpdates?.length || 0, props.dashboard?.subscriptionReminders?.length || 0, props.dashboard?.medicineReview?.length || 0], counts => {
+  [feedbackPage, subscriptionPage, medicinePage].forEach((page, index) => { page.value = Math.min(page.value, Math.max(1, Math.ceil(counts[index] / 10))); });
+});
+const draftSections=computed(()=>[
+  {label:'录入任务',items:pendingDrafts.value.filter(draftNeedsAction)},
+  {label:'后台处理中',items:pendingDrafts.value.filter(item=>!draftNeedsAction(item))}
+]);
+const emit = defineEmits<{
+  (event: "update:intake-page", page: number): void;
+  (event: "retry-intakes"): void;
+  (event: "show-subscriptions"): void;
+  (event: "show-expiry"): void;
+  (event: "show-low-stock"): void;
+  (event: "open-medicine", item: InventoryItem): void;
+  (event: "open-intake", intakeId: string): void;
+  (event: "open-feedback", number: string): void;
+}>();
+
+function intakeStatus(item: IntakeDraft) {
+  const stage = item.processingStage || item.status;
+  const states: Record<string, { label: string; tone: string }> = {
+    draft: { label: "草稿", tone: "neutral" },
+    queued: { label: "排队中", tone: "notice" },
+    waiting_runtime: { label: "等待 OCR 环境", tone: "warning" },
+    ocr_processing: { label: "图片识别中", tone: "notice" },
+    rule_parsing: { label: "规则解析中", tone: "notice" },
+    ai_queued: { label: "等待整理", tone: "notice" },
+    ai_processing: { label: "信息整理中", tone: "notice" },
+    retry_wait: { label: "等待重试", tone: "warning" },
+    needs_review: { label: "待确认", tone: "success" },
+    failed: { label: "识别失败", tone: "danger" },
+    completed: { label: "已入库", tone: "success" }
+  };
+  return states[stage] || { label: stage, tone: "neutral" };
+}
+
+function intakeName(item: IntakeDraft) {
+  return typeof item.userValues.name === "string" && item.userValues.name
+    ? item.userValues.name
+    : `${item.categoryName || "商品"}拍照草稿`;
+}
+
+const inventoryReminderCount = computed(() =>
+  (props.dashboard && props.dashboard.summary.expiringCount + props.dashboard.summary.expiredCount > 0 ? 1 : 0) +
+  (props.dashboard?.summary.lowStockCount ? 1 : 0) +
+  (props.dashboard?.medicineReview?.length || 0)
+);
+const filters=computed(()=>{
+ const intakes=intakeCount.value,inventory=inventoryReminderCount.value,subscriptions=props.dashboard?.subscriptionReminders?.length||0,feedback=props.feedbackUpdates?.length||0;
+ return [
+  {value:'all',label:'全部',count:intakes+inventory+subscriptions+feedback},
+  {value:'intakes',label:'录入任务',count:intakes},
+  {value:'inventory',label:'库存提醒',count:inventory},
+  {value:'subscriptions',label:'订阅续费',count:subscriptions},
+  {value:'feedback',label:'反馈更新',count:feedback}
+ ] as const;
+});
+watch([filters,filter],revealSelectedFilter,{flush:'post'});
+const selectedFilter=computed(()=>filters.value.find(option=>option.value===filter.value)!);
+const hasPending=computed(()=>selectedFilter.value.count>0||showIntakes.value&&(props.intakePending||Boolean(props.intakeError)));
+const description = computed(() => [
+  intakeCount.value ? `${intakeCount.value} 条录入任务` : "",
+  inventoryReminderCount.value ? `${inventoryReminderCount.value} 项库存提醒` : "",
+  props.feedbackUpdates?.length ? `${props.feedbackUpdates.length} 条反馈更新` : "",
+  props.dashboard?.subscriptionReminders?.length ? `${props.dashboard.subscriptionReminders.length} 项待续费` : ""
+].filter(Boolean).join(" · ") || "临期、库存和录入任务集中查看");
+</script>
+
+<template>
+  <section class="messages-page" aria-label="消息通知">
+    <div class="messages-filter-scroll" :class="{'has-more':moreFilters,'has-previous':previousFilters}">
+    <div ref="filterStrip" class="messages-filters" role="group" aria-label="消息分类" @scroll.passive="updateFilterOverflow">
+      <button v-for="option in filters" :key="option.value" type="button" :aria-label="option.label" :aria-pressed="filter===option.value" @click="filter=option.value">{{option.label}}<small>{{option.count}}</small></button>
+    </div>
+    </div>
+    <p class="messages-summary">{{filter==='all'?description:`${selectedFilter.count} ${filter==='intakes'||filter==='feedback'?'条':'项'}${selectedFilter.label}`}}</p>
+    <div class="message-content">
+      <section v-if="(filter==='all'||filter==='feedback')&&feedbackUpdates?.length" class="message-section">
+        <h3>反馈更新 <span>{{ feedbackUpdates.length }}</span></h3>
+        <div class="message-list">
+          <button v-for="item in visibleFeedback" :key="item.number" type="button" @click="emit('open-feedback', item.number)">
+            <div class="message-reminder-icon"><MessageSquare :size="18" /></div>
+            <div class="task-main"><strong>{{ item.title }}</strong><span>{{ item.number }} · {{ feedbackStatus[item.status] || item.status }} · 有新回复或进展</span><time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+        </div>
+        <ListPagination v-if="feedbackUpdates.length>10" v-model:page="feedbackPage" :total="feedbackUpdates.length" :page-size="10" label="反馈更新分页" />
+      </section>
+      <section v-if="(filter==='all'||filter==='subscriptions')&&dashboard?.subscriptionReminders?.length" class="message-section">
+        <h3>订阅续费 <span>{{dashboard.subscriptionReminders.length}}</span></h3>
+        <div class="message-list"><button v-for="item in visibleSubscriptionReminders" :key="item.id" type="button" @click="emit('show-subscriptions')"><div class="message-reminder-icon"><TriangleAlert :size="18"/></div><div class="task-main"><strong>{{item.name}}</strong><span>{{item.currency}} {{(item.amountCents/100).toFixed(2)}} · {{item.nextPaymentDate}} · {{item.daysRemaining<0?'已逾期':item.daysRemaining===0?'今天付费':'即将续费'}}</span></div><ChevronRight class="message-arrow" :size="16"/></button></div>
+        <ListPagination v-if="dashboard.subscriptionReminders.length>10" v-model:page="subscriptionPage" :total="dashboard.subscriptionReminders.length" :page-size="10" label="订阅提醒分页" />
+        <button class="message-view-all" type="button" @click="emit('show-subscriptions')">查看全部订阅<ChevronRight :size="13" /></button>
+      </section>
+      <section v-if="(filter==='all'||filter==='inventory')&&inventoryReminderCount" class="message-section">
+        <h3>库存提醒 <span>{{ inventoryReminderCount }}</span></h3>
+        <div class="message-list">
+          <button v-if="dashboard && dashboard.summary.expiringCount + dashboard.summary.expiredCount" type="button" @click="emit('show-expiry')">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main"><strong>核对临期与过期物品</strong><span>{{ dashboard.summary.expiredCount }} 个已过期 · {{ dashboard.summary.expiringCount }} 个临期，查看并处理</span></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+          <button v-if="dashboard?.summary.lowStockCount" type="button" @click="emit('show-low-stock')">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 种物品达到提醒阈值，检查是否需要补充</span></div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+          <button v-for="item in visibleMedicineReview" :key="item.batchId" type="button" @click="emit('open-medicine', item)">
+            <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
+            <div class="task-main">
+              <strong>{{ item.name }} · {{ item.medicine?.configured ? '核对包装状态或期限' : '确认实际包装' }}</strong>
+              <span>{{ item.locationName }}{{ item.storagePlaceName ? ` · ${item.storagePlaceName}` : '' }} · {{ formatQuantity(item.quantity) }}{{ item.unit }} · {{ inventoryExpiry(item).label }} {{ formatDate(inventoryExpiry(item).date) }}</span>
+            </div>
+            <ChevronRight class="message-arrow" :size="16" />
+          </button>
+        </div>
+        <ListPagination v-if="(dashboard?.medicineReview?.length || 0)>10" v-model:page="medicinePage" :total="dashboard?.medicineReview?.length || 0" :page-size="10" label="药品核对分页" />
+      </section>
+
+      <template v-for="section in draftSections" :key="section.label">
+        <section v-if="showIntakes&&section.items.length" class="message-section">
+          <h3>{{ section.label }} <span>已加载 {{ section.items.length }} 条</span></h3>
+          <div class="message-list">
+            <button v-for="item in section.items" :key="item.id" type="button" @click="emit('open-intake', item.id)">
+              <div class="task-image-count"><Camera :size="18" /><span>{{ item.imageCount }}</span></div>
+              <div class="task-main">
+                <strong>{{ intakeName(item) }}</strong>
+                <span>{{ item.categoryName || '未分类' }} · {{ item.completedJobCount }}/{{ item.imageCount }} 张已处理</span>
+                <div class="message-task-meta">
+                  <span :class="['status-chip', intakeStatus(item).tone]">{{ intakeStatus(item).label }}</span>
+                  <time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time>
+                </div>
+              </div>
+              <ChevronRight class="message-arrow" :size="16" />
+            </button>
+          </div>
+        </section>
+      </template>
+
+      <template v-if="showIntakes">
+      <p v-if="intakeError" class="message-intake-error" role="alert"><span>{{ intakeError }}</span><button type="button" :disabled="intakePending" @click="emit('retry-intakes')">重试</button></p>
+      <p v-if="intakePending && !pendingDrafts.length" class="message-loading" role="status">正在加载录入任务…</p>
+      <ListPagination :error="intakeError" :page="intakePage" :total="intakeCount" :page-size="intakePageSize" :pending="intakePending" label="待处理录入任务分页" @update:page="emit('update:intake-page', $event)" />
+
+      </template>
+
+      <div v-if="!hasPending" class="empty-state message-empty">
+        <CheckCircle2 :size="32" />
+        <strong>{{filter==='all'?'暂无待处理事项':`暂无${selectedFilter.label}`}}</strong>
+        <span>{{filter==='all'?'反馈更新、订阅续费、临期、低库存、药品核对及录入任务会显示在这里':'有新的相关事项时，会显示在这里'}}</span>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.messages-page{min-width:0;max-width:1100px}
+.messages-filter-scroll{position:relative;min-width:0;margin-bottom:8px}
+.messages-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.messages-filters button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;flex-shrink:0;border:1px solid var(--line);border-radius:7px;padding:4px 10px;background:var(--surface);color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.messages-filters button[aria-pressed=true]{background:var(--green-soft);border-color:var(--green);color:var(--green);font-weight:600}
+.messages-filters button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.messages-filters small{font-size:10px;font-weight:400}
+.messages-summary{margin:0 0 14px;color:var(--muted);font-size:12px;line-height:1.7}
+.messages-page .message-content{padding:0;overflow:visible;gap:18px}
+@media(min-width:1000px){.messages-page .message-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media(max-width:760px){.messages-filter-scroll{margin-bottom:5px}.messages-filter-scroll::before,.messages-filter-scroll::after{content:'';position:absolute;inset:0 0 2px auto;width:22px;background:linear-gradient(to right,transparent,var(--bg));opacity:0;pointer-events:none;transition:opacity 120ms ease}.messages-filter-scroll::before{inset:0 auto 2px 0;background:linear-gradient(to left,transparent,var(--bg))}.messages-filter-scroll.has-previous::before,.messages-filter-scroll.has-more::after{opacity:1}.messages-filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:5px;padding-bottom:2px}.messages-filters::-webkit-scrollbar{display:none}.messages-filters button{min-height:30px;padding:4px 8px;font-size:11px;gap:4px}.messages-summary{margin-bottom:10px;font-size:11px}.messages-page .message-content{gap:14px}.messages-page .message-section h3{margin-bottom:8px;font-size:13px}.messages-page .message-list{gap:8px}.messages-page .message-list>button{padding:10px;gap:8px;border-radius:10px}.messages-page .message-list .task-image-count,.messages-page .message-reminder-icon{width:32px;height:32px;border-radius:8px}.messages-page .message-list .task-main strong{font-size:13px}.messages-page .message-list .task-main>span{font-size:11px}.messages-page .message-empty{min-height:180px}}
+
+.message-view-all{display:flex;align-items:center;gap:3px;margin:10px 0 0 auto;border:0;border-radius:6px;background:transparent;color:var(--green);height:30px;padding:0 6px;font:inherit;font-size:11px;cursor:pointer}
+.message-intake-error{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0;color:var(--red);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.message-intake-error>span{min-width:0}.message-intake-error button{position:relative;flex-shrink:0;border:1px solid var(--line);border-radius:7px;height:30px;padding:0 10px;background:var(--surface);color:var(--text);font:inherit;cursor:pointer}.message-intake-error button:disabled{opacity:.45;cursor:default}.message-intake-error button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.message-view-all:focus-visible{outline:2px solid var(--green);outline-offset:3px}.message-loading{font-size:12px;color:var(--muted);padding:8px 0}
+@media(max-width:760px),(pointer:coarse){.message-view-all{position:relative}.message-view-all::before,.message-intake-error button::before{content:'';position:absolute;inset:-5px 0}}
+</style>

@@ -25,7 +25,7 @@ async function changePassword() {
 }
 </script>
 <template>
-  <section v-if="enabled" class="data-section local-account">
+  <section v-if="enabled" class="data-section local-account settings-view">
     <div class="account-overview">
       <div class="current-account"><span>当前账号</span><strong>{{ username }}</strong></div>
       <div class="account-actions"><button type="button" class="secondary-action" :disabled="busy" :aria-expanded="expanded" @click="expanded=!expanded">修改密码</button><button type="button" class="secondary-action" :disabled="busy" @click="logout">退出登录</button></div>

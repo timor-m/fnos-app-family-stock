@@ -13,7 +13,7 @@ const node=(name,code)=>docker(['exec',name,'node','--input-type=module','-e',co
 let base='',cookie='',passed=false;
 function sourceApi(path,method='GET',body,raw=false){return JSON.parse(node(source,`
  import http from 'node:http';
- const req=http.request({socketPath:'/tmp/stock-fnos.sock',path:'/app/fnos-app-family-stock/api/'+${JSON.stringify(path)},method:${JSON.stringify(method)},headers:{'x-trim-userid':'1000','x-trim-username':'NAS-original','x-trim-isadmin':'true','content-type':${JSON.stringify(raw?'image/png':'application/json')},origin:'http://localhost','host':'localhost','x-family-stock-request':'1'}},res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>console.log(body));});req.on('error',e=>{throw e});req.end(${raw?`Buffer.from(${JSON.stringify(body)},'base64')`:JSON.stringify(body===undefined?'':JSON.stringify(body))});
+ const req=http.request({socketPath:'/tmp/stock-fnos.sock',path:'/api/'+${JSON.stringify(path)},method:${JSON.stringify(method)},headers:{'x-trim-userid':'1000','x-trim-username':'NAS-original','x-trim-isadmin':'true','content-type':${JSON.stringify(raw?'image/png':'application/json')},origin:'http://localhost','host':'localhost','x-family-stock-request':'1'}},res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>console.log(body));});req.on('error',e=>{throw e});req.end(${raw?`Buffer.from(${JSON.stringify(body)},'base64')`:JSON.stringify(body===undefined?'':JSON.stringify(body))});
  `));}
 async function api(path,method='GET',body,extra={}){
  const r=await fetch(base+'/api/'+path,{method,headers:{origin:new URL(base).origin,cookie,'x-family-stock-request':'1','content-type':Buffer.isBuffer(body)?'application/gzip':'application/json',...extra},body:body===undefined?undefined:Buffer.isBuffer(body)?body:JSON.stringify(body)});
@@ -23,6 +23,7 @@ async function done(start,sourceMode=false){assert.ok(start.data?.id,JSON.string
 const dbState=()=>JSON.parse(node(target,`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync('/data/db/family-stock.sqlite');console.log(JSON.stringify({owner:db.prepare("SELECT owner_user_id AS id FROM families WHERE id='nas-family'").get().id,quantity:db.prepare("SELECT current_quantity AS n FROM inventory_batches WHERE id='nas-batch'").get().n,operator:db.prepare("SELECT u.display_name AS name,t.operator_user_id AS id FROM inventory_transactions t JOIN users u ON u.id=t.operator_user_id LIMIT 1").get(),feedback:JSON.parse(db.prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='x-client-id'").get().value),foreignKeys:db.prepare('PRAGMA foreign_key_check').all(),integrity:db.prepare('PRAGMA integrity_check').get().integrity_check}));db.close();`));
 try{
  docker(['volume','create',sourceVolume]);docker(['volume','create',targetVolume]);
+ // The Docker-built source fixture uses root routes with fnOS socket identity.
  // Seed an actual older fnOS database, then let the current application migrate it.
  const schema=readFileSync(new URL('../tests/fixtures/family-stock-v5.sql',import.meta.url),'utf8');
  docker(['run','--rm','-i','-v',`${sourceVolume}:/data`,image,'node','--input-type=module'],`
@@ -45,7 +46,7 @@ try{
  const exported=await done(sourceApi('backups/export','POST',{}),true);assert.equal(exported.manifest.sourceDeployment,'fnos');
  docker(['cp',`${source}:/data/backups/exports/${exported.backupId}.tar.gz`,join(work,'fnos.tar.gz')]);
  docker(['run','-d','--name',target,'--init','-p','127.0.0.1::3333','-v',`${targetVolume}:/data`,image]);
- base=`http://${docker(['port',target,'3333/tcp'])}/app/fnos-app-family-stock`;
+ base=`http://${docker(['port',target,'3333/tcp'])}`;
  for(let i=0;i<200;i++){try{if((await api('auth/status')).status===200)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  assert.equal((await api('auth/login','POST',{username:'admin',password:'admin'})).status,200);
  assert.equal((await api('auth/password','POST',{currentPassword:'admin',password:'synthetic-target-password'})).status,200);
@@ -86,7 +87,7 @@ try{
  assert.equal((await fetch(base+`/api/subscriptions/${privateSub.data.id}/logo`,{headers:{cookie}})).status,404);
 
  assert.equal((await api('families')).data.some(f=>f.id==='nas-family'),true);assert.equal((await api('backups')).status,403);
- cookie=targetAdminCookie;docker(['restart',target]);base=`http://${docker(['port',target,'3333/tcp'])}/app/fnos-app-family-stock`;for(let i=0;i<200;i++){try{if((await api('session')).status===200)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ cookie=targetAdminCookie;docker(['restart',target]);base=`http://${docker(['port',target,'3333/tcp'])}`;for(let i=0;i<200;i++){try{if((await api('session')).status===200)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  assert.equal((await api('auth/login','POST',{username:'admin',password:'synthetic-target-password'})).status,200);
  assert.equal(dbState().feedback,feedback);assert.equal(dbState().quantity,7);
  const rollbackResponse=await fetch(base+'/api/backups/'+restored.rollbackBackupId+'/download',{headers:{cookie}});assert.equal(rollbackResponse.status,200);assert.ok((await rollbackResponse.arrayBuffer()).byteLength>0);

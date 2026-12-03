@@ -20,17 +20,8 @@ const operationMap: Record<InventoryHistoryItem["transactionType"], { label: str
   adjust: { label: "盘点清零", tone: "neutral" }
 };
 
-const batchStatusMap: Record<InventoryHistoryItem["batchStatus"], { label: string; tone: string }> = {
-  depleted: { label: "不在当前库存", tone: "neutral" },
-  discarded: { label: "不在当前库存", tone: "danger" }
-};
-
 function operationInfo(type: InventoryHistoryItem["transactionType"]) {
   return operationMap[type] || { label: type, tone: "neutral" };
-}
-
-function batchStatusInfo(status: InventoryHistoryItem["batchStatus"]) {
-  return batchStatusMap[status] || { label: status, tone: "neutral" };
 }
 
 function quantityText(item: InventoryHistoryItem) {
@@ -71,21 +62,12 @@ function locationText(item: InventoryHistoryItem) {
               <template v-if="item.brand"> · {{ item.brand }}</template>
             </span>
           </div>
-          <div class="history-right-actions">
-            <div class="history-quantity">原数量 {{ quantityText(item) }}</div>
-            <button v-if="item.categoryKey === 'medicine'" type="button" class="secondary-action" @click="emit('medicine',item)">查看药品记录</button>
-            <button class="quick-action-btn finish" type="button" @click="emit('restock', item)">
-              <PackagePlus :size="13" />补货
-            </button>
-          </div>
+
         </div>
 
         <div class="history-meta">
           <span :class="['status-chip', operationInfo(item.transactionType).tone]">
             {{ operationLabel(item) }}
-          </span>
-          <span :class="['status-chip', batchStatusInfo(item.batchStatus).tone]">
-            {{ batchStatusInfo(item.batchStatus).label }}
           </span>
           <span>{{ locationText(item) }}</span>
           <span>操作人：{{ item.operatorName || item.operatorUserId }}</span>
@@ -99,7 +81,37 @@ function locationText(item: InventoryHistoryItem) {
           <span v-if="item.unitPrice !== null">单价：¥{{ formatQuantity(item.unitPrice) }}</span>
         </div>
         <p v-if="item.reason" class="history-reason">原因：{{ item.reason }}</p>
+          <div class="history-right-actions">
+            <div class="history-quantity">原数量 {{ quantityText(item) }}</div>
+            <button v-if="item.categoryKey === 'medicine'" type="button" class="secondary-action" @click="emit('medicine',item)">查看药品记录</button>
+            <button class="quick-action-btn finish" type="button" @click="emit('restock', item)">
+              <PackagePlus :size="13" />补货
+            </button>
+          </div>
       </div>
     </article>
   </div>
 </template>
+
+<style scoped>
+.history-main{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+.history-title-row{grid-column:1;grid-row:1;min-width:0}
+.history-title-row>div{min-width:0;overflow-wrap:anywhere}
+.history-right-actions{grid-column:2;grid-row:1}
+.history-meta,.history-detail,.history-reason{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){
+.history-list{gap:8px}
+.history-list>.history-card{grid-template-columns:32px minmax(0,1fr);gap:7px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:10px}
+.history-symbol{width:32px;height:32px;border-radius:8px;grid-column:1;grid-row:1}
+.history-main{display:contents}
+.history-title-row{grid-column:2;grid-row:1;display:block}
+.history-title-row strong{font-size:14px;font-weight:600;line-height:1.4}
+.history-title-row span{font-size:11px;line-height:1.5;margin-top:2px}
+.history-meta,.history-detail{grid-column:1/-1;margin-top:0;gap:4px 8px;font-size:11px;line-height:1.6}
+.history-meta .status-chip{padding:2px 5px;font-size:10px;line-height:1.5}
+.history-reason{margin:0;padding:6px 8px;font-size:11px;line-height:1.6}
+.history-right-actions{grid-column:1/-1;grid-row:auto;gap:8px;margin-top:1px;padding-top:8px;border-top:1px solid var(--line)}
+.history-quantity{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:11px;font-weight:500;color:var(--muted)}
+.history-right-actions button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:4px 8px;border-radius:7px;font-size:11px;line-height:1.5;max-width:100%;white-space:normal}
+}
+</style>

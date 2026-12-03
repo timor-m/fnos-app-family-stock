@@ -9,7 +9,7 @@
         </div>
       </div>
 
-      <label class="family-field">
+      <label v-if="activeView!=='wardrobe'" class="family-field">
         <span>当前家庭</span>
         <FormSelect
           v-model="familyModel"
@@ -19,6 +19,7 @@
       </label>
 
       <nav class="main-nav" aria-label="主要导航">
+        <button :class="{active:activeView==='wardrobe'}" type="button" @click="emit('navigate','wardrobe')"><Shirt :size="19"/><span>衣橱</span></button>
         <button :class="{ active: activeView === 'overview' }" type="button" @click="emit('navigate', 'overview')">
           <LayoutDashboard :size="19" />
           <span>概览</span>
@@ -51,26 +52,21 @@
     </aside>
 
     <main class="workspace">
-      <header class="topbar" :class="{ 'search-disabled': !searchEnabled }">
+      <header class="topbar" :class="{'search-disabled':activeView==='locations'}">
         <div class="mobile-brand"><img :src="appIcon" alt="" /><strong>家藏</strong></div>
         <FormSelect
           v-if="showMobileFamilySwitcher"
           v-model="familyModel"
           class="mobile-family"
+          panel-class="comfortable-selection-sheet"
           :options="familyOptions"
           aria-label="选择当前家庭"
           placeholder="选择家庭"
         />
-        <div v-if="searchEnabled" class="search-box" @click="searchInput?.focus()">
-          <Search :size="18" />
-          <input ref="searchInput" v-model="searchModel" aria-label="搜索库存物品" type="search" :placeholder="searchPlaceholder" />
-          <button v-if="searchQuery" type="button" aria-label="清除搜索" @pointerdown.prevent @click="searchModel = ''">
-            <X :size="16" />
-          </button>
-        </div>
+        <GlobalSearch v-if="activeView!=='locations'" :key="activeView" :family-id="selectedFamilyId" :family-name="currentFamily?.name" @select="emit('select-search-result',$event)"/>
 
         <div class="topbar-actions">
-          <label v-if="activeView !== 'inventory'" class="location-select">
+          <label v-if="activeView !== 'inventory' && activeView !== 'wardrobe'" class="location-select">
             <MapPin :size="17" />
             <FormSelect
               v-model="locationModel"
@@ -79,15 +75,15 @@
               aria-label="筛选地点"
             />
           </label>
-          <button class="icon-button" type="button" aria-label="查看待处理录入" title="查看待处理录入" @click="emit('navigate', 'intakes')">
-            <Bell :size="19" />
-            <span v-if="dashboard?.summary.pendingCount" class="notification-dot"></span>
+          <button class="notification-button" type="button" aria-label="查看消息通知" title="查看消息通知" @click="emit('open-messages')">
+            <Bell :size="16" />
+            <span v-if="hasNotifications" class="notification-dot"></span>
           </button>
-          <button class="secondary-photo-button" type="button" :disabled="!currentFamily" @click="emit('open-intake')">
+          <button v-if="activeView!=='wardrobe'" class="secondary-photo-button" type="button" :disabled="!currentFamily" @click="emit('open-intake')">
             <PackagePlus :size="18" />
             <span>文字录入</span>
           </button>
-          <button class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-photo-intake')">
+          <button v-if="activeView!=='wardrobe'" class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-photo-intake')">
             <Camera :size="18" />
             <span>拍照录入</span>
           </button>
@@ -97,38 +93,27 @@
       <slot />
     </main>
 
-    <nav class="mobile-nav" aria-label="移动端导航">
+    <nav class="mobile-nav" aria-label="移动端导航" :style="{gridTemplateColumns:`repeat(${mobileItems.length+1},minmax(0,1fr))`,'--add-position':`${(addIndex+.5)/(mobileItems.length+1)*100}%`}">
       <span class="mobile-nav-rules" aria-hidden="true"></span>
       <div class="mobile-nav-shoulder" aria-hidden="true"></div>
       <svg class="mobile-nav-edge" viewBox="-42 -18 84 22" aria-hidden="true">
         <path d="M-35.1 0 A16 16 0 0 0 -24.088 -4.392 A35 35 0 0 1 24.088 -4.392 A16 16 0 0 0 35.1 0" />
       </svg>
-      <button :class="{ active: activeView === 'overview' }" type="button" @click="emit('navigate', 'overview')">
-        <span class="mobile-nav-icon"><LayoutDashboard :size="20" /></span>
-        <span>概览</span>
-      </button>
-      <button :class="{ active: activeView === 'inventory' || activeView === 'history' }" type="button" @click="emit('navigate', 'inventory')">
-        <span class="mobile-nav-icon"><Boxes :size="20" /></span>
-        <span>库存</span>
-      </button>
-      <div class="mobile-add-slot"><button class="mobile-add" type="button" :disabled="!currentFamily" aria-label="新增" @click="emit('open-add')">
-        <Plus :size="28" />
-      </button></div>
-      <button :class="{ active: activeView === 'expiry' }" type="button" @click="emit('navigate', 'expiry')">
-        <span class="mobile-nav-icon"><Clock3 :size="20" /></span>
-        <span>临期</span>
-      </button>
-      <button :class="{ active: activeView === 'locations' || activeView === 'subscriptions' }" type="button" @click="emit('navigate', 'locations')">
-        <span class="mobile-nav-icon"><UserRound :size="20" /></span>
-        <span>我的</span>
-      </button>
+      <template v-for="(item,index) in mobileItems" :key="item.id">
+        <div v-if="index===addIndex" class="mobile-add-slot"><button class="mobile-add" type="button" :disabled="activeView==='wardrobe'?wardrobeCanEdit===false:!currentFamily" aria-label="新增" @click="emit('open-add')"><Plus :size="28"/></button></div>
+        <button :class="{active:activeView===item.id||(item.id==='inventory'&&activeView==='history')}" :aria-current="activeView===item.id?'page':undefined" type="button" @click="emit('navigate',item.id)">
+          <span class="mobile-nav-icon"><component :is="navIcons[item.id]" :size="20"/></span><span>{{item.id==='subscriptions'?'订阅':item.id==='messages'?'消息':item.label}}</span>
+        </button>
+      </template>
     </nav>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import {navigationItems,defaultNavigation,type NavigationId} from "../utils/mobile-navigation";
+import { computed } from "vue";
 import {
+  Shirt,
   Bell,
   Boxes,
   Camera,
@@ -139,18 +124,19 @@ import {
   MapPin,
   PackagePlus,
   Plus,
-  Search,
-  UserRound,
-  X
+  UserRound
 } from "@lucide/vue";
 import {subscriptionDays} from "../utils/subscriptions";
+import GlobalSearch from "../components/GlobalSearch.vue";
 import FormSelect from "../components/form/FormSelect.vue";
 import appIcon from "../assets/app-icon.png";
-import type { Dashboard, Family } from "../types/api";
+import type { Dashboard, Family, GlobalSearchSelection } from "../types/api";
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations" | "subscriptions";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
 
 const props = defineProps<{
+  mobileNavigation?:NavigationId[];
+  wardrobeCanEdit?:boolean;
   activeView: ViewKey;
   families: Family[];
   selectedFamilyId: string;
@@ -159,22 +145,24 @@ const props = defineProps<{
   dashboard: Dashboard | null;
   serverOnline: boolean;
   showMobileFamilySwitcher: boolean;
-  searchEnabled: boolean;
-  searchQuery: string;
-  searchPlaceholder: string;
   locationFilterDisabled?:boolean;
+  hasNotifications?:boolean;
 }>();
 
 const emit = defineEmits<{
   (event: "navigate", view: ViewKey): void;
   (event: "open-intake"): void;
+  (event: "open-messages"): void;
   (event: "open-add"): void;
   (event: "open-photo-intake"): void;
   (event: "update:selectedFamilyId", value: string): void;
   (event: "update:selectedLocationId", value: string): void;
-  (event: "update:searchQuery", value: string): void;
+  (event: "select-search-result", item: GlobalSearchSelection): void;
 }>();
 
+const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,subscriptions:CreditCard,messages:Bell,locations:UserRound};
+const mobileItems=computed(()=>(props.mobileNavigation||defaultNavigation).map(id=>navigationItems.find(item=>item.id===id)!));
+const addIndex=computed(()=>Math.floor(mobileItems.value.length/2));
 const activeSubscriptions=computed(()=>(props.dashboard?.subscriptions||[]).filter(item=>item.status==='active'));
 const expiryCount=computed(()=>(props.dashboard?.expiring?.length??((props.dashboard?.summary.expiringCount||0)+(props.dashboard?.summary.expiredCount||0)))+activeSubscriptions.value.filter(item=>{const days=subscriptionDays(item.nextPaymentDate);return days!==null&&days<=30;}).length);
 const familyOptions = computed(() => props.families.map(family => ({ value: family.id, label: family.name })));
@@ -188,9 +176,4 @@ const locationModel = computed({
   set: (value: string) => emit("update:selectedLocationId", value)
 });
 
-const searchModel = computed({
-  get: () => props.searchQuery,
-  set: (value: string) => emit("update:searchQuery", value)
-});
-const searchInput = ref<HTMLInputElement | null>(null);
 </script>

@@ -44,7 +44,7 @@ export function getAppConfig(): AppRuntimeConfig {
     appName,
     appTitle: process.env.APP_TITLE || templateConfig.appTitle,
     accessMode: isGateway ? "gateway" : "port",
-    gatewayPrefix: process.env.GATEWAY_PREFIX || templateConfig.gatewayPrefix,
+    gatewayPrefix: process.env.APP_DEPLOYMENT === "docker" ? "" : process.env.GATEWAY_PREFIX || templateConfig.gatewayPrefix,
     appPort: isGateway
       ? null
       : Number(process.env.NITRO_PORT || process.env.PORT || templateConfig.localDevPort),

@@ -16,7 +16,7 @@ process.env.NODE_ENV ||= socketPath ? "production" : "development";
 
 const { handleUpgrade, middleware } = await import("../.server-dist/server/index.mjs");
 const server = createServer((req,res)=>{
-  if(req.url==='/'){res.writeHead(302,{Location:templateConfig.gatewayPrefix+'/'});res.end();return;}
+  if(process.env.APP_DEPLOYMENT!=='docker'&&req.url==='/'){res.writeHead(302,{Location:templateConfig.gatewayPrefix+'/'});res.end();return;}
   return middleware(req,res);
 });
 
@@ -53,6 +53,7 @@ if (socketPath) {
   });
 } else {
   server.listen(port, host, () => {
-    console.log(`Nitro listening at http://${host}:${port}${templateConfig.gatewayPrefix}/`);
+    const basePath=process.env.APP_DEPLOYMENT==='docker'?'/':templateConfig.gatewayPrefix+'/';
+    console.log(`Nitro listening at http://${host}:${port}${basePath}`);
   });
 }

@@ -1,0 +1,35 @@
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151b18;
+  --surface: #1e2722;
+  --surface-soft: #26312a;
+  --text: #e6ece7;
+  --muted: #a5b2a8;
+  --line: #35433a;
+  --line-strong: #4b5d50;
+  --green: #8bceaa;
+  --green-button: #326b4e;
+  --green-soft: #263f31;
+  --amber: #e4ba72;
+  --amber-soft: #403522;
+  --red: #eda09a;
+  --red-soft: #442c2a;
+  --blue: #98c4e3;
+  --blue-soft: #263b49;
+  --shadow: 0 12px 32px rgb(0 0 0 / 24%);
+}
+.profile-card-actions { display:flex; flex-direction:column; align-items:flex-end; gap:5px; align-self:start; }
+.profile-theme-toggle { transform:translateY(-6px); display:grid; place-items:center; width:32px; height:32px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--text); cursor:pointer; }
+.profile-theme-toggle:hover { background:var(--surface-soft); color:var(--green); }
+.profile-theme-toggle:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
+:root[data-theme="dark"] .topbar { background:var(--surface); border-color:var(--line); }
+:root[data-theme="dark"] .mobile-nav::after, :root[data-theme="dark"] .mobile-nav-shoulder { background:rgb(30 39 34 / 94%); }
+:root[data-theme="dark"] .mobile-nav .mobile-add { background:linear-gradient(135deg,#467f5c,#326b4e); }
+:root[data-theme="dark"] .primary-button { border-color:var(--green-button); }
+:root[data-theme="dark"] .primary-button:hover { background:#3c7b59; }
+:root[data-theme="dark"] .inventory-edit-source { background:linear-gradient(135deg,var(--green-soft),var(--surface)); border-color:var(--line); }
+:root[data-theme="dark"] :is(.pull-refresh-indicator,.ocr-runtime-actions button,.ocr-error-detail code) { background:var(--surface); border-color:var(--line); }
+:root[data-theme="dark"] .medicine-packages > button.selected { border-color:var(--green); background:var(--green-soft); }
+:root[data-theme="dark"] .inventory-table .row-action.medicine-use-entry { background:var(--green-soft); color:var(--green); border-color:var(--line); }
+:root[data-theme="dark"] .quick-action-btn.finish { border-color:var(--line-strong); background:var(--green-soft); color:var(--green); }
+:root[data-theme="dark"] .quick-action-btn.finish:hover:not(:disabled) { border-color:var(--green); }

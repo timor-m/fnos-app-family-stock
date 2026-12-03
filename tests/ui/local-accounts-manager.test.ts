@@ -6,7 +6,7 @@ import LocalAccountsManager from '../../packages/ui/src/components/LocalAccounts
 import FormSelect from '../../packages/ui/src/components/form/FormSelect.vue';
 const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());vi.mocked(request).mockReset();});
-const data=()=>({accounts:[{userId:'local-owner',username:'admin',displayName:'管理员',isAdmin:true,disabled:false,mustChangePassword:false,families:[{familyId:'family',role:'owner'}]},{userId:'user-alice',username:'alice',displayName:'小明',isAdmin:false,disabled:false,mustChangePassword:true,families:[]}],families:[{id:'family',name:'我的家庭',ownerUserId:'local-owner'}]});
+const data=()=>({total:2,page:1,pageSize:10,accounts:[{userId:'local-owner',username:'admin',displayName:'管理员',isAdmin:true,disabled:false,mustChangePassword:false,families:[{familyId:'family',role:'owner'}]},{userId:'user-alice',username:'alice',displayName:'小明',isAdmin:false,disabled:false,mustChangePassword:true,families:[]}],families:[{id:'family',name:'我的家庭',ownerUserId:'local-owner'}]});
 async function setup(){vi.mocked(request).mockResolvedValueOnce(data());const w=mount(LocalAccountsManager,{global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();return w;}
 const body=()=>JSON.parse(String(vi.mocked(request).mock.calls.at(-2)?.[1]?.body));
 it('creates ordinary accounts with no caller-controlled administrator privileges',async()=>{
@@ -36,6 +36,6 @@ it('never offers disabling/deleting the administrator and retains edits on valid
 
 it('filters by name and status without exposing more actions until requested',async()=>{
  const w=await setup();expect(w.find('[aria-label="重置密码 alice"]').exists()).toBe(false);
- await w.get('[aria-label="搜索账号"]').setValue('小明');expect(w.findAll('.account-row')).toHaveLength(1);expect(w.get('.account-row').text()).toContain('alice');
- w.findComponent(FormSelect).vm.$emit('update:modelValue','disabled');await flushPromises();expect(w.findAll('.account-row')).toHaveLength(0);
+ vi.mocked(request).mockResolvedValueOnce({...data(),accounts:[data().accounts[1]],total:1});await w.get('[aria-label="搜索账号"]').setValue('小明');await flushPromises();expect(w.findAll('.account-row')).toHaveLength(1);expect(w.get('.account-row').text()).toContain('alice');
+ vi.mocked(request).mockResolvedValueOnce({...data(),accounts:[],total:0});w.findComponent(FormSelect).vm.$emit('update:modelValue','disabled');await flushPromises();expect(w.findAll('.account-row')).toHaveLength(0);
 });

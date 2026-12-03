@@ -32,7 +32,7 @@ cd fnos-app-family-stock
 docker compose up -d
 ```
 
-打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，首次使用 `admin/admin` 登录并修改密码。持久化、反向代理和更新方法见部署文档。
+打开 `http://NAS地址:3333/`，首次使用 `admin/admin` 登录并修改密码。持久化、反向代理和更新方法见部署文档。
 
 ## 文档导航
 

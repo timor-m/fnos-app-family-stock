@@ -1,3 +1,4 @@
+import {loadNext} from './helpers/load-next';
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises,mount } from '@vue/test-utils';
 import { createMemoryHistory,createRouter } from 'vue-router';
@@ -9,7 +10,7 @@ import ConfirmDialog from '../../packages/ui/src/components/ConfirmDialog.vue';
 import {useConfirm} from '../../packages/ui/src/composables/useConfirm';
 const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());vi.mocked(request).mockReset();document.body.innerHTML='';});
-const state=()=>({enabled:false,publicUrl:'https://nas.test/app/fnos-app-family-stock/mcp',canManage:true,grants:[],operations:[],logs:[]});
+const state=()=>({enabled:false,publicUrl:'https://nas.test/app/fnos-app-family-stock/mcp',canManage:true,grants:[],grantPagination:{page:1,pageSize:10,total:0},operationPagination:{page:1,pageSize:10,total:0},operations:[],logs:[]});
 async function setup(){const router=createRouter({history:createMemoryHistory(),routes:[{path:'/',component:{template:'<div/>'}}]});await router.push('/');await router.isReady();const Host=defineComponent({components:{AgentAccessPanel,ConfirmDialog},setup(){return useConfirm();},template:`<AgentAccessPanel :families="[{id:'family-1',name:'家庭'}]" selected-family-id="family-1"/><ConfirmDialog :open="!!confirmState" :title="confirmState?.title||''" :message="confirmState?.message||''" @confirm="resolveConfirm(true)" @cancel="resolveConfirm(false)"/>`});const w=mount(Host,{attachTo:document.body,global:{plugins:[router]}});wrappers.push(w);await flushPromises();return w;}
 it('creates a read-only family-bound grant immediately and only shows token in the issued dialog',async()=>{
  vi.mocked(request).mockResolvedValueOnce(state());const w=await setup();await w.findAll('button').find(b=>b.text()==='新增授权')!.trigger('click');await flushPromises();
@@ -38,13 +39,13 @@ it('pairs new subscription proposal permission with read permission without chan
 
 it('can grant subscription queries without allowing proposals and leaves old grants unchanged',async()=>{
  const saved={...state(),grants:[{id:'old',name:'旧库存助手',familyName:'家庭',scopes:['inventory:read'],tokenHint:'old123',expiresAt:'2099-12-01T00:00:00Z',revokedAt:null,lastUsedAt:null}]};
- vi.mocked(request).mockResolvedValueOnce(saved);const w=await setup();expect(w.get('.agent-row').text()).toContain('家庭 · 查询库存');expect(request).toHaveBeenCalledTimes(1);
+ vi.mocked(request).mockResolvedValueOnce(saved);const w=await setup();expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).toContain('家庭 · 查询库存');expect(request).toHaveBeenCalledTimes(1);
  await w.findAll('button').find(b=>b.text()==='新增授权')!.trigger('click');await flushPromises();
  const read=document.querySelector('[aria-label="允许查询订阅与会员"]') as HTMLInputElement;read.checked=true;read.dispatchEvent(new Event('change',{bubbles:true}));
  vi.mocked(request).mockResolvedValueOnce({token:'read-test-token',expiresAt:'2099-12-01T00:00:00Z'}).mockResolvedValueOnce(saved);
  document.querySelector('.agent-form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flushPromises();
  expect(JSON.parse(String(vi.mocked(request).mock.calls[1][1]?.body)).scopes).toEqual(['inventory:read','subscription:read']);
- expect(w.get('.agent-row').text()).not.toContain('查询订阅与会员');
+ expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).not.toContain('查询订阅与会员');
 });
 
 const subscriptionBefore={id:'sub-test',name:'旧云盘',amountCents:1200,currency:'CNY',cycle:'monthly',nextPaymentDate:'2026-12-10',platformUrl:'https://old.example/',cancelUrl:'https://old.example/cancel',notes:'原有备注',status:'active',version:1};
@@ -94,4 +95,57 @@ it('shows local independent port controls and submits the chosen port without re
  await w.get('.agent-band form').trigger('submit');await flushPromises();
  expect(JSON.parse(String(vi.mocked(request).mock.calls[1][1]?.body))).toMatchObject({enabled:true,listenMode:'local',listenPort:34567,publicUrl:'http://127.0.0.1:34567/mcp'});
  expect(w.text()).toContain('已监听 127.0.0.1:34567');
+});
+
+const grant=(id:string)=>({id,name:'助手 '+id,familyName:'家庭',scopes:['inventory:read'],tokenHint:'hint-'+id,expiresAt:'2099-12-01T00:00:00Z',revokedAt:null,lastUsedAt:null});
+it('pages grants independently without discarding unsaved connection settings',async()=>{
+ vi.mocked(request).mockResolvedValueOnce({...state(),grants:[grant('one')],grantPagination:{page:1,pageSize:10,total:21}});
+ const w=await setup();
+ const input=w.get('input[placeholder="http://设备局域网IP:3335/mcp"]');await input.setValue('https://unsaved.example/mcp');
+ vi.mocked(request).mockResolvedValueOnce({items:[grant('two')],total:21,page:2,pageSize:10});
+ await loadNext(w,'授权分页');await flushPromises();
+ expect(vi.mocked(request).mock.calls[1][0]).toBe('agent/grants?page=2&pageSize=10');
+ expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).toContain('助手 two');expect((input.element as HTMLInputElement).value).toBe('https://unsaved.example/mcp');
+ expect(vi.mocked(request).mock.calls.filter(([path])=>path.startsWith('agent/settings'))).toHaveLength(1);
+ expect(w.get('[aria-label="授权分页"]').text()).toContain('向下滚动加载更多');
+});
+
+it('ignores a late grant page after a newer settings refresh',async()=>{
+ vi.mocked(request).mockResolvedValueOnce({...state(),grants:[grant('one')],grantPagination:{page:1,pageSize:10,total:21}});
+ const w=await setup();let resolve!:(value:unknown)=>void;
+ vi.mocked(request).mockImplementationOnce(()=>new Promise(r=>resolve=r));
+ await loadNext(w,'授权分页');
+ vi.mocked(request).mockResolvedValueOnce({...state(),grants:[grant('latest')],grantPagination:{page:1,pageSize:10,total:1}});
+ await w.get('[aria-label="刷新 Agent 接入状态"]').trigger('click');await flushPromises();
+ resolve({items:[grant('stale')],total:21,page:2,pageSize:10});await flushPromises();
+ expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).toContain('助手 latest');expect(w.text()).not.toContain('助手 stale');
+ expect(w.get('[aria-label="授权分页"]').text()).toContain('共 1 条');
+});
+
+it('loads authorization and operation pages independently while preserving unsaved settings',async()=>{
+ const operation=subscriptionOperation();operation.status='rejected';
+ vi.mocked(request).mockResolvedValueOnce({...state(),grants:[grant('one')],grantPagination:{page:1,pageSize:10,total:21},operations:[operation],operationPagination:{page:1,pageSize:10,total:22}});
+ const w=await setup(),input=w.get('input[placeholder="http://设备局域网IP:3335/mcp"]');await input.setValue('https://unsaved.example/mcp');
+ let grantsDone!:(value:unknown)=>void,operationsDone!:(value:unknown)=>void;
+ vi.mocked(request).mockImplementationOnce(()=>new Promise(r=>grantsDone=r)).mockImplementationOnce(()=>new Promise(r=>operationsDone=r));
+ await loadNext(w,'授权分页');
+ await loadNext(w,'Agent 操作分页');
+ operationsDone({items:[{...operation,operationId:'new-result',agentName:'第二页助手'}],total:22,page:2,pageSize:10});await flushPromises();
+ grantsDone({items:[grant('two')],total:21,page:2,pageSize:10});await flushPromises();
+ expect(vi.mocked(request).mock.calls.slice(1).map(([path])=>path)).toEqual(['agent/grants?page=2&pageSize=10','agent/operations?page=2&pageSize=10']);
+ expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).toContain('助手 two');expect(w.findAll('.operation-row').map(row=>row.text()).join(' ')).toContain('第二页助手');
+ expect(w.get('[aria-label="授权分页"]').text()).toContain('向下滚动加载更多');expect(w.get('[aria-label="Agent 操作分页"]').text()).toContain('向下滚动加载更多');
+ expect((input.element as HTMLInputElement).value).toBe('https://unsaved.example/mcp');
+ expect(w.get('[aria-label="授权分页"]').attributes('aria-busy')).toBe('false');
+});
+
+it('retries the failed operation page without clearing the prior page',async()=>{
+ const operation=subscriptionOperation();operation.status='rejected';
+ vi.mocked(request).mockResolvedValueOnce({...state(),operations:[operation],operationPagination:{page:1,pageSize:10,total:22}});
+ const w=await setup();vi.mocked(request).mockRejectedValueOnce(new Error('操作列表暂时不可用'));
+ await loadNext(w,'Agent 操作分页');await flushPromises();
+ expect(w.get('[role="alert"]').text()).toContain('操作列表暂时不可用');expect(w.findAll('.operation-row').map(row=>row.text()).join(' ')).toContain('新云盘');
+ vi.mocked(request).mockResolvedValueOnce({items:[],total:0,page:1,pageSize:10});await w.get('[role="alert"] button').trigger('click');await flushPromises();
+ expect(vi.mocked(request).mock.calls[2][0]).toBe('agent/operations?page=2&pageSize=10');expect(w.find('[role="alert"]').exists()).toBe(false);
+ expect(w.find('.operation-row').exists()).toBe(false);expect(w.text()).toContain('暂无待处理操作');
 });

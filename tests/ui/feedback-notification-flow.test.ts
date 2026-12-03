@@ -3,7 +3,7 @@ import { mount, shallowMount, flushPromises } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import WorkspacePage from '../../packages/ui/src/pages/WorkspacePage.vue';
 import FeedbackPanel from '../../packages/ui/src/components/FeedbackPanel.vue';
-import MessagesModal from '../../packages/ui/src/components/MessagesModal.vue';
+import MessagesPage from '../../packages/ui/src/components/MessagesPage.vue';
 import { useFeedbackNotifications } from '../../packages/ui/src/composables/useFeedbackNotifications';
 
 vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn(),apiUrl:(path:string)=>'/api/'+path}));
@@ -27,18 +27,19 @@ it('checks once at startup, shows a red dot and opens the notified detail; only 
   });
   const router=createRouter({history:createMemoryHistory(),routes:[
     {path:'/',component:WorkspacePage,meta:{view:'overview'}},
+    {path:'/messages',component:WorkspacePage,meta:{view:'messages'}},
     {path:'/me/feedback',component:WorkspacePage,meta:{view:'locations',profileSection:'feedback'}},
   ]});
   await router.push('/');await router.isReady();
-  const workspace=shallowMount({template:'<RouterView />'},{global:{plugins:[router],stubs:{RouterView:false,WorkspacePage:false,AppShell:{template:'<div><slot /></div>'},MessagesModal:false,ModalFrame:false,Teleport:true,X:true}}});wrappers.push(workspace);
+  const workspace=shallowMount({template:'<RouterView />'},{global:{plugins:[router],stubs:{RouterView:false,WorkspacePage:false,AppShell:false,MessagesPage:false,ModalFrame:false,Teleport:true,X:true}}});wrappers.push(workspace);
   await flushPromises();
   expect(vi.mocked(request).mock.calls.filter(([path])=>path==='feedback/tickets?page=1&pageSize=50')).toHaveLength(1);
-  expect(workspace.get('[aria-label="查看待处理"]').find('.notification-dot').exists()).toBe(true);
-  await workspace.get('[aria-label="查看待处理"]').trigger('click');
-  expect(workspace.findComponent(MessagesModal).text()).toContain('提交反馈问题');
-  await workspace.findComponent(MessagesModal).get('.message-list button').trigger('click');await flushPromises();
+  expect(workspace.get('[aria-label="查看消息通知"]').find('.notification-dot').exists()).toBe(true);
+  await workspace.get('[aria-label="查看消息通知"]').trigger('click');await flushPromises();expect(router.currentRoute.value.path).toBe('/messages');
+  expect(workspace.findComponent(MessagesPage).text()).toContain('提交反馈问题');
+  await workspace.findComponent(MessagesPage).get('.message-list button').trigger('click');await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/me/feedback?feedback=B0099');
-  expect(workspace.findComponent(MessagesModal).props('open')).toBe(false);
+  expect(workspace.findComponent(MessagesPage).exists()).toBe(false);
 
   const failed=mount(FeedbackPanel,{global:{plugins:[router],stubs:{Teleport:true}}});wrappers.push(failed);await flushPromises();
   expect(useFeedbackNotifications().unreadFeedback.value.map(item=>item.number)).toContain('B0099');
@@ -53,5 +54,5 @@ it('checks once at startup, shows a red dot and opens the notified detail; only 
   expect(JSON.parse(localStorage.getItem('family-stock.feedback-seen')!).B0099).toBe(2);
   detail.unmount();wrappers.pop();
   await router.push('/');await flushPromises();
-  expect(workspace.get('[aria-label="查看待处理"]').find('.notification-dot').exists()).toBe(false);
+  expect(workspace.get('[aria-label="查看消息通知"]').find('.notification-dot').exists()).toBe(false);
 });

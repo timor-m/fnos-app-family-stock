@@ -29,7 +29,19 @@ OCR_SETUP_SCRIPT=packages/ocr-worker/setup-runtime.sh
 OCR_POLL_INTERVAL_MS=1500
 ```
 
-飞牛与开发环境使用 RapidOCR / OpenVINO，Docker 使用 RapidOCR / ONNX Runtime。OCR 采用单个常驻工作进程。上传、草稿和任务队列可以在 OCR 环境准备完成前使用。
+飞牛与开发环境使用 RapidOCR / OpenVINO，Docker 使用 RapidOCR / ONNX Runtime。两种环境都使用 headless OpenCV，安装脚本显式固定推理依赖，避免引入图形库。OCR 采用单个常驻工作进程。上传、草稿和任务队列可以在 OCR 环境准备完成前使用。
+
+## 安装镜像源
+
+管理员可在“我的 → 运行状态 → Python 依赖镜像源”选择并保存安装源。新安装默认使用清华大学镜像，可切换阿里云、腾讯云、华为云、官方 PyPI 或自定义地址。保存后在下次安装或重试时生效，正在安装时需等待当前任务结束。
+
+自定义地址填写 PyPI simple API 地址，例如 `https://packages.example/simple`。Docker 的 OCR 依赖随镜像构建，运行页显示内置状态。
+
+直接执行安装脚本时可通过环境变量指定来源，默认下载超时为 120 秒。
+
+```sh
+PIP_INDEX_URL=https://pypi.org/simple sh packages/ocr-worker/setup-runtime.sh
+```
 
 ## AI 连接
 

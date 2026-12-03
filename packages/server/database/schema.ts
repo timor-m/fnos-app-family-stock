@@ -1,6 +1,40 @@
-export const schemaVersion = 9;
+export const schemaVersion = 12;
 
 export const schemaSql = `
+CREATE TABLE IF NOT EXISTS wardrobe_profiles (
+ id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL COLLATE NOCASE,gender TEXT NOT NULL DEFAULT 'unisex',version INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner_user_id,name)
+);
+CREATE INDEX IF NOT EXISTS wardrobe_profiles_owner ON wardrobe_profiles(owner_user_id);
+CREATE TABLE IF NOT EXISTS wardrobe_profile_shares (
+ profile_id TEXT PRIMARY KEY REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,
+ family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+ mode TEXT NOT NULL CHECK(mode IN ('view','collaborate'))
+);
+CREATE INDEX IF NOT EXISTS wardrobe_shares_family ON wardrobe_profile_shares(family_id);
+
+CREATE TABLE IF NOT EXISTS wardrobe_brands (
+ id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,
+ image_path TEXT,image_sha256 TEXT,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(profile_id,name)
+);
+CREATE TABLE IF NOT EXISTS wardrobe_items (
+ id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,brand_id TEXT REFERENCES wardrobe_brands(id) ON DELETE SET NULL,
+ name TEXT NOT NULL,category_key TEXT NOT NULL,gender TEXT NOT NULL DEFAULT 'unisex',seasons_json TEXT NOT NULL,price_cents INTEGER,
+ size TEXT NOT NULL DEFAULT '',storage_note TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',
+ image_path TEXT,image_sha256 TEXT,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS wardrobe_items_profile ON wardrobe_items(profile_id,updated_at,id);
+CREATE INDEX IF NOT EXISTS wardrobe_items_brand ON wardrobe_items(brand_id);
+CREATE TABLE IF NOT EXISTS wardrobe_outfits (
+ id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,
+ seasons_json TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(profile_id,name)
+);
+CREATE INDEX IF NOT EXISTS wardrobe_outfits_profile ON wardrobe_outfits(profile_id,updated_at,id);
+CREATE TABLE IF NOT EXISTS wardrobe_outfit_items (
+ outfit_id TEXT NOT NULL REFERENCES wardrobe_outfits(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES wardrobe_items(id) ON DELETE CASCADE,sort_order INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(outfit_id,item_id)
+);
+CREATE INDEX IF NOT EXISTS wardrobe_outfit_items_item ON wardrobe_outfit_items(item_id);
+
 CREATE TABLE IF NOT EXISTS subscriptions (
  id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id),
  name TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents>=0), currency TEXT NOT NULL,
@@ -73,6 +107,9 @@ CREATE TABLE IF NOT EXISTS storage_places (
   id TEXT PRIMARY KEY,
   location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  photo_path TEXT,
+  photo_sha256 TEXT,
+  photo_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (location_id, name)
 );

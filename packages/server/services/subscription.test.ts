@@ -104,11 +104,11 @@ test('subscription lifecycle, scoped reminders, logos, old schema and cross-depl
    assert.deepEqual(getDashboard(outsider,'other-family').subscriptions.map(row=>row.name),['其他家庭私有服务']);
   });
   await t.test('upgrades a version 8 database without losing existing records',()=>{
-   const old=new DatabaseSync(':memory:');try{migrateDatabase(old);old.exec("DROP TABLE subscriptions;DELETE FROM schema_migrations;INSERT INTO schema_migrations(version)VALUES(8)");migrateDatabase(old);assert.equal((old.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,9);assert.equal((old.prepare('SELECT COUNT(*) AS n FROM subscriptions').get() as any).n,0);assert.ok(old.prepare("SELECT 1 FROM families WHERE id='default-family'").get());}finally{old.close();}
+   const old=new DatabaseSync(':memory:');try{migrateDatabase(old);old.exec("DROP TABLE subscriptions;DELETE FROM schema_migrations;INSERT INTO schema_migrations(version)VALUES(8)");migrateDatabase(old);assert.equal((old.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,12);assert.equal((old.prepare('SELECT COUNT(*) AS n FROM subscriptions').get() as any).n,0);assert.ok(old.prepare("SELECT 1 FROM families WHERE id='default-family'").get());}finally{old.close();}
   });
   await t.test('backs up logos, rejects missing or corrupt references, and restores into a new deployment',async()=>{
    process.env.FNOS_SOCKET_PATH='/tmp/test-source.sock';const result=await done(backup.exportBackup(admin));sourceArchive=backup.backupDownload(admin,String(result.backupId)).path;
-   const stage=join(root,'inspected');const manifest=await archive.validateArchive(sourceArchive,stage);assert.equal(manifest.schemaVersion,9);assert.equal(manifest.sourceDeployment,'fnos');assert.ok(manifest.counts.subscriptions>0);assert.ok(manifest.files.some(f=>f.path.startsWith('images/subscriptions/')));
+   const stage=join(root,'inspected');const manifest=await archive.validateArchive(sourceArchive,stage);assert.equal(manifest.schemaVersion,12);assert.equal(manifest.sourceDeployment,'fnos');assert.ok(manifest.counts.subscriptions>0);assert.ok(manifest.files.some(f=>f.path.startsWith('images/subscriptions/')));
    const source=new DatabaseSync(join(stage,'db','family-stock.sqlite'));const path=(source.prepare('SELECT logo_path AS p FROM subscriptions WHERE id=?').get(item.id) as any).p;source.close();
    const original=readFileSync(join(stage,'images',path));writeFileSync(join(stage,'images',path),'corrupt');
    const broken=join(root,'broken.tar.gz');await archive.makeArchive(stage,broken,manifest.sourceId);await assert.rejects(archive.validateArchive(broken,join(root,'bad-inspected')),/Logo/);writeFileSync(join(stage,'images',path),original);

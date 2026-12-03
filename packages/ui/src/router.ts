@@ -6,8 +6,11 @@ const base = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 
 const workspaceRoutes: RouteRecordRaw[] = [
+  {path:"/me/navigation",component:WorkspacePage,meta:{view:"locations",profileSection:"navigation",title:"导航设置"}},
+  {path:"/messages",component:WorkspacePage,meta:{view:"messages",title:"消息通知"}},
+  {path:"/wardrobe",component:WorkspacePage,meta:{view:"wardrobe",title:"我的衣橱"}},
   {path:"/subscriptions",component:WorkspacePage,meta:{view:"subscriptions",title:"订阅与会员"}},
-  { path: "/overview", component: WorkspacePage, meta: { view: "overview", title: "库存概览" } },
+  { path: "/overview", component: WorkspacePage, meta: { view: "overview", title: "概览" } },
   { path: "/inventory", component: WorkspacePage, meta: { view: "inventory", title: "全部库存" } },
   { path: "/history", component: WorkspacePage, meta: { view: "history", title: "历史物品" } },
   { path: "/expiry", component: WorkspacePage, meta: { view: "expiry", title: "临期管理" } },
@@ -16,7 +19,7 @@ const workspaceRoutes: RouteRecordRaw[] = [
   {path:"/me/account",component:WorkspacePage,meta:{view:"locations",profileSection:"account",title:"账号安全"}},
   { path: "/me/backup", component: WorkspacePage, meta: { view: "locations", profileSection: "backup", title: "备份与恢复" } },
   { path: "/me/families", component: WorkspacePage, meta: { view: "locations", profileSection: "family", title: "家庭分组" } },
-  { path: "/me/locations", component: WorkspacePage, meta: { view: "locations", profileSection: "locations", title: "房屋地点" } },
+  { path: "/me/locations", redirect: "/me/families" },
   { path: "/me/agent/logs", component: WorkspacePage, meta: { view: "locations", profileSection: "agentLogs", title: "调用记录" } },
   { path: "/me/agent", component: WorkspacePage, meta: { view: "locations", profileSection: "agent", title: "Agent 接入" } },
   { path: "/me/ai", component: WorkspacePage, meta: { view: "locations", profileSection: "ai", title: "AI 设置" } },

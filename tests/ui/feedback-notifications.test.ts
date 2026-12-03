@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
-import MessagesModal from '../../packages/ui/src/components/MessagesModal.vue';
+import MessagesPage from '../../packages/ui/src/components/MessagesPage.vue';
 import type { FeedbackTicket } from '../../packages/ui/src/utils/feedback-service';
 
 vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn(),apiUrl:(path:string)=>'/api/'+path}));
@@ -53,7 +53,7 @@ it('preserves existing reminders when startup feedback retrieval fails',async()=
 });
 
 it('shows feedback-only reminders and routes to a ticket without marking it read',async()=>{
-  const wrapper=mount(MessagesModal,{props:{open:true,intakeDrafts:[],feedbackUpdates:[ticket('B0001')]},global:{stubs:{Teleport:true}}});
+  const wrapper=mount(MessagesPage,{props:{intakeDrafts:[],feedbackUpdates:[ticket('B0001')]},global:{stubs:{Teleport:true}}});
   expect(wrapper.text()).toContain('1 条反馈更新');
   expect(wrapper.text()).not.toContain('暂无待处理事项');
   await wrapper.get('.message-list button').trigger('click');

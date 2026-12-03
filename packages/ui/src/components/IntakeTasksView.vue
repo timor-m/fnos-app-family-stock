@@ -1,19 +1,30 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Camera, CheckCircle2, ChevronDown, Download, LoaderCircle, RefreshCw, TriangleAlert } from "@lucide/vue";
+import ListPagination from "./ListPagination.vue";
 import { formatDateTime } from "../utils/format";
 import type { IntakeDraft, OcrStatus, SessionUser } from "../types/api";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   intakeDrafts: IntakeDraft[];
   ocrStatus: OcrStatus | null;
   session: SessionUser | null;
   refreshing: boolean;
   installingOcr: boolean;
-}>();
+  page?: number;
+  total?: number;
+  pageSize?: number;
+  status?: string;
+  intakeError?: string;
+}>(), { page: 1, pageSize: 20, status: 'all', intakeError: '' });
+const totalCount = computed(() => props.total ?? props.intakeDrafts.length);
+const statuses = [{value:'all',label:'全部'},{value:'review',label:'待处理'},{value:'processing',label:'处理中'},{value:'completed',label:'已入库'}];
 
 const emit = defineEmits<{
   (event: "install-ocr"): void;
+  (event: "update:page", page: number): void;
+  (event: "update:status", status: string): void;
+  (event: "retry-intakes"): void;
   (event: "refresh-ocr"): void;
   (event: "open-photo-intake", intakeId?: string): void;
 }>();
@@ -120,6 +131,11 @@ function intakeName(item: IntakeDraft) {
         </button>
       </header>
 
+      <div class="intake-task-filters" role="group" aria-label="录入任务筛选">
+        <button v-for="option in statuses" :key="option.value" type="button" :aria-pressed="status===option.value" :disabled="refreshing" @click="emit('update:status', option.value)">{{ option.label }}</button>
+        <span>共 {{ totalCount }} 条</span>
+      </div>
+      <p v-if="intakeError" class="intake-task-error" role="alert"><span>{{ intakeError }}</span><button type="button" :disabled="refreshing" @click="emit('retry-intakes')">重试</button></p>
       <div v-if="intakeDrafts.length" class="intake-task-list">
         <button
           v-for="item in intakeDrafts"
@@ -140,11 +156,22 @@ function intakeName(item: IntakeDraft) {
           <ChevronDown class="task-arrow" :size="17" />
         </button>
       </div>
-      <div v-else class="empty-state">
+      <div v-else-if="!intakeError" class="empty-state">
         <Camera :size="30" />
-        <strong>还没有拍照录入任务</strong>
-        <span>拍摄包装、标签和日期后，识别会在后台运行</span>
+        <strong>{{ refreshing ? '正在加载录入任务' : status==='all' ? '还没有拍照录入任务' : '暂无这类录入任务' }}</strong>
+        <span>{{ status==='all' ? '拍摄包装、标签和日期后，识别会在后台运行' : '切换筛选可查看其他任务' }}</span>
       </div>
+      <div class="intake-task-pagination"><ListPagination :error="intakeError" :page="page" :total="totalCount" :page-size="pageSize" :pending="refreshing" label="录入任务分页" @update:page="emit('update:page', $event)" /></div>
     </section>
   </section>
 </template>
+
+<style scoped>
+.intake-task-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 18px 12px}
+.intake-task-filters button{position:relative;border:1px solid var(--line);border-radius:7px;padding:0 10px;height:28px;background:var(--surface);color:var(--muted);font:inherit;font-size:11px;cursor:pointer}
+.intake-task-filters button[aria-pressed=true]{background:var(--green-soft);color:var(--green);border-color:var(--green);font-weight:600}
+.intake-task-filters button:focus-visible{outline:2px solid var(--green);outline-offset:3px}.intake-task-filters button:disabled{opacity:.5;cursor:default}.intake-task-filters>span{margin-left:auto;color:var(--muted);font-size:11px;white-space:nowrap}
+.intake-task-pagination{padding:0 18px 14px}
+.intake-task-error{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:4px 18px 12px;color:var(--red);font-size:12px;line-height:1.6}.intake-task-error>span{min-width:0;overflow-wrap:anywhere}.intake-task-error button{position:relative;flex-shrink:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);height:30px;padding:0 10px;font:inherit;cursor:pointer}.intake-task-error button:disabled{opacity:.45;cursor:default}.intake-task-error button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+@media(max-width:760px){.intake-task-filters{padding:0 12px 10px;gap:6px}.intake-task-filters button::before{content:'';position:absolute;inset:-5px 0}.intake-task-pagination{padding:0 12px 12px}.intake-task-error{padding:4px 12px 12px}.intake-task-error button::before{content:'';position:absolute;inset:-5px 0}}
+</style>

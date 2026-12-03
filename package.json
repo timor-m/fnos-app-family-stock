@@ -35,7 +35,7 @@
     "download:fnpack": "node scripts/download-fnpack.mjs",
     "prepare:package": "node scripts/prepare-package.mjs",
     "validate:package": "node scripts/validate-package.mjs",
-    "pack:app": "npm run build && npm run prepare:package && bash scripts/pack-app.sh && npm run validate:package",
+    "pack:app": "APP_DEPLOYMENT=fnos npm run build && npm run prepare:package && bash scripts/pack-app.sh && npm run validate:package",
     "pack:fpk": "npm run download:fnpack && npm run pack:app && bash scripts/pack-fpk.sh",
     "test:ui": "vitest run",
     "typecheck": "vue-tsc -p tsconfig.ui.json",

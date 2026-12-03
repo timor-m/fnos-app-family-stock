@@ -1,0 +1,125 @@
+/* Shared settings controls; entry forms and inventory pages keep their own layout. */
+:is(.settings-view,.settings-dialog){--settings-control-height:36px;--settings-button-height:32px;min-width:0}
+.settings-view.profile-subpage .settings-menu{border:0;background:transparent;box-shadow:none}
+.settings-view.profile-subpage .settings-menu-item{background:transparent}
+.settings-view.profile-subpage .profile-panel{padding:0;min-width:0}
+.settings-view .section-heading{margin:0 0 16px;align-items:center;gap:12px}
+.settings-view .section-heading h2{font-size:14px;line-height:1.6;margin:0}
+.settings-view .section-heading p{font-size:11px;line-height:1.7;margin:3px 0 0;color:var(--muted)}
+:is(.settings-view,.settings-dialog) :is(.primary-button,.secondary-action,.cancel-button){min-height:var(--settings-button-height);height:auto;padding:7px 10px;border-radius:7px;font-size:12px;line-height:1.4;gap:6px;white-space:normal}
+:is(.settings-view,.settings-dialog) :is(.icon-button,.plain-icon-button){width:32px;height:32px;min-height:32px;min-width:32px;flex-basis:32px;border:0;background:transparent;border-radius:7px;flex-shrink:0}
+:is(.settings-view,.settings-dialog) :is(.icon-button,.plain-icon-button):hover{background:var(--surface-soft)}
+:is(.settings-view,.settings-dialog) .field{min-width:0;gap:6px}
+:is(.settings-view,.settings-dialog) .field>span{font-size:12px;font-weight:550;line-height:1.5}
+:is(.settings-view,.settings-dialog) .field :is(input:not([type=checkbox],[type=radio]),select){width:100%;min-width:0;max-width:100%;height:var(--settings-control-height);border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;box-sizing:border-box}
+:is(.settings-view,.settings-dialog) .field textarea{min-width:0;width:100%;min-height:80px;border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box}
+:is(.settings-view,.settings-dialog) .field :is(input,select,textarea):focus-visible{outline:2px solid var(--green);outline-offset:2px}
+:is(.settings-view,.settings-dialog) .form-select .form-select-trigger{height:var(--settings-control-height);min-height:var(--settings-control-height);border-radius:8px;border-color:var(--line);font-size:13px;padding-inline:10px}
+:is(.settings-view,.settings-dialog) .form-grid{gap:12px}
+:is(.settings-view,.settings-dialog) :is(.form-hint,.field small){font-size:11px;line-height:1.7;color:var(--muted);overflow-wrap:anywhere}
+:is(.settings-view,.settings-dialog) :is(.form-error,.form-warning,.inline-error){font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+.settings-dialog .modal-footer{gap:8px;padding-top:14px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.settings-dialog :is(.intake-form,.agent-form,.connection-editor){padding:16px 18px}
+.settings-view :is(.connection-band,.agent-band,.ocr-mirror-settings){border:1px solid var(--line);border-radius:12px;padding:18px;margin:0;background:var(--surface);min-width:0}
+.settings-view :is(.ai-settings-panel,.agent-access){gap:14px}
+.settings-view :is(.connection-band,.agent-band)>header{gap:10px;margin-bottom:14px}
+.settings-view :is(.connection-band,.agent-band)>header>svg{box-sizing:content-box;width:20px;height:20px;padding:9px;border-radius:10px;background:var(--green-soft);color:var(--green)}
+.settings-view :is(.connection-band,.agent-band) h2{font-size:14px}
+.settings-view :is(.connection-band,.agent-band) header p{font-size:11px;line-height:1.6}
+.settings-view :is(.connection-summary,.agent-row,.operation-row) strong{font-size:13px}
+.settings-view :is(.connection-summary,.agent-row) span{font-size:11px;line-height:1.7}
+.settings-view :is(.connection-band,.agent-band) :is(footer,fieldset){gap:12px}
+.settings-view :is(.connection-band,.agent-band) footer{padding-top:12px}
+.settings-view .agent-check{font-size:12px;line-height:1.6}
+.settings-view .agent-hint{font-size:11px;line-height:1.8}
+.settings-view .empty-state.compact{min-height:130px;padding:22px 12px}
+.settings-view .ai-stats{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--surface);gap:12px}
+.settings-view .ai-stats span{font-size:11px}.settings-view .ai-stats strong{font-size:16px}
+.settings-view .push-settings{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0}
+.settings-view .push-header h2{font-size:14px}.settings-view .push-header p{font-size:11px;line-height:1.7}
+.settings-view .push-actions{gap:8px;margin-top:14px}
+.settings-view .push-switch,.settings-view .push-checkbox{font-size:12px;font-weight:500;line-height:1.6}
+.settings-view .push-toggles{gap:10px}
+.settings-view .accounts-heading h3{font-size:14px}.settings-view .accounts-heading .muted{font-size:11px}
+.settings-view .account-toolbar{margin:14px 0;gap:10px}
+.settings-view .account-search input{font-size:13px;height:36px;min-height:36px}
+.settings-view .log-search{min-width:0}.settings-view .log-search input{height:36px;border-radius:8px;font-size:13px}
+.settings-view .log-filters{gap:10px;margin-bottom:14px}
+.settings-view.local-account{border:0;background:transparent;box-shadow:none;padding:0}
+.settings-view .account-overview{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--surface);gap:12px}
+.settings-view .password-form{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);max-width:620px}
+.settings-view.local-account .accounts-manager{margin-top:16px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.settings-view .about-page{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.settings-view .about-brand{padding:4px 0 18px}.settings-view .about-brand img{width:56px;height:56px}.settings-view .about-brand h2{font-size:18px}.settings-view .about-grid{padding:16px 0;gap:14px}.settings-view .about-grid dd{font-size:13px}
+.settings-empty{margin:0;color:var(--muted);font-size:11px;line-height:1.8;padding:16px}
+.settings-view :is(.family-tree,.location-list){display:grid;gap:12px;border:0;margin:0}
+.settings-view :is(.family-tree-node,.location-card-group){border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0;overflow:hidden}
+.settings-view .family-tree-row{grid-template-columns:34px minmax(0,1fr) auto 16px;min-height:66px;gap:10px;padding:14px;text-align:left}
+.settings-view :is(.family-avatar,.location-icon){width:34px;height:34px;border-radius:9px;background:var(--green-soft);color:var(--green)}
+.settings-view .family-summary-main strong{white-space:normal;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
+.settings-view .family-summary-main span{font-size:11px;margin-top:2px;line-height:1.6}
+.settings-view .family-badges{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:105px}
+.settings-view .family-badges .default-chip{margin:0;grid-column:auto}
+.settings-view :is(.role-chip,.default-chip){min-height:20px;font-size:10px;font-weight:500;padding:2px 6px;line-height:1.4;white-space:nowrap}
+.settings-view .family-tree-row>svg:last-child{color:var(--muted);transition:transform .16s}
+.settings-view .family-tree-row>svg:last-child.expanded{transform:rotate(180deg)}
+.settings-view .family-tree-children{margin:0;padding:12px 14px 14px;border:0;border-top:1px solid var(--line)}
+.settings-view .family-tree-toolbar{gap:8px;justify-content:flex-start}
+.settings-view .member-management{margin-top:12px;padding-top:12px}.settings-view .member-management-heading h3{font-size:12px}.settings-view .member-management-heading p{font-size:10px;line-height:1.6}
+.settings-view .member-list{margin-top:10px}.settings-view .member-list article{grid-template-columns:30px minmax(0,1fr) auto 30px;gap:8px;min-height:54px;padding:10px 0}
+.settings-view .member-avatar{width:30px;height:30px;border-radius:8px}.settings-view .member-main span{font-size:10px}
+.settings-view .location-list .location-card-group>article{grid-template-columns:34px minmax(0,1fr) auto;gap:10px;min-height:0;padding:14px;border:0}
+.settings-view .location-main>div{gap:6px;flex-wrap:wrap;min-width:0}.settings-view .location-main strong{font-size:13px;white-space:normal;overflow-wrap:anywhere;line-height:1.6}.settings-view .location-main>span{font-size:11px;line-height:1.6;margin-top:3px}.settings-view .location-main .default-chip{margin:0}
+.settings-view .location-actions{gap:5px;align-items:center;flex-wrap:wrap}
+.settings-view .storage-places-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:6px;margin:0;padding:0 14px 14px;border:0}
+.settings-view .storage-place-tag{display:grid;grid-template-columns:44px minmax(0,1fr) 28px 28px;gap:6px;padding:6px 7px 6px 6px;margin:0;min-width:0;max-width:100%;border:0;border-radius:8px;background:var(--surface-soft)}
+.settings-view .storage-place-tag>span{font-size:11px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+.settings-view .storage-place-tag button{width:28px;height:28px;min-width:28px;min-height:28px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted)}
+.settings-view .storage-place-tag button:hover{background:var(--surface);color:var(--green)}.settings-view .storage-place-tag button.danger:hover{color:var(--red)}
+.settings-view .location-empty{padding:0 14px 14px}
+@media(max-width:760px){
+ :is(.settings-view,.settings-dialog){--settings-control-height:38px}
+ .settings-view .section-heading{gap:10px;margin-bottom:12px;align-items:center;flex-wrap:nowrap}.settings-view .section-heading>div{min-width:0;flex:1}.settings-view .section-heading>button{flex-shrink:0;font-size:11px;padding-inline:8px;min-height:32px}
+ :is(.settings-view,.settings-dialog) :is(.primary-button,.secondary-action,.cancel-button){font-size:11px;padding:7px 9px}
+ :is(.settings-view,.settings-dialog) .field :is(input:not([type=checkbox],[type=radio]),textarea){font-size:14px}
+ :is(.settings-view,.settings-dialog) .form-select .form-select-trigger{font-size:13px}
+ .settings-dialog :is(.intake-form,.agent-form,.connection-editor){padding:14px}
+ .settings-view :is(.connection-band,.agent-band,.push-settings,.ocr-mirror-settings,.account-overview,.about-page){padding:14px;border-radius:10px}
+ .settings-view :is(.connection-band,.agent-band)>header{gap:8px}.settings-view :is(.connection-band,.agent-band)>header>svg{padding:7px;width:18px;height:18px;border-radius:9px}
+ .settings-view :is(.ai-settings-panel,.agent-access){gap:12px}.settings-view .account-search input,.settings-view .log-search input{font-size:14px;height:38px;min-height:38px}
+ /* Match compact actions inside forms despite the existing global touch typography rule. */
+ :is(.settings-view,.settings-dialog) form :is(.primary-button,.secondary-action,.cancel-button){font-size:11px !important}
+ .settings-view .account-toolbar{grid-template-columns:minmax(0,1fr) 104px;gap:8px}
+ .settings-view .account-search{gap:6px;padding-inline:8px}.settings-view .account-search svg{width:14px;flex-shrink:0}
+
+ .settings-view .about-links>div{grid-template-columns:80px minmax(0,1fr);gap:8px}.settings-view .about-links dd{font-size:12px}
+ .settings-view .family-tree-row{grid-template-columns:30px minmax(0,1fr) auto 14px;gap:8px;padding:12px}.settings-view .family-avatar{width:30px;height:30px}.settings-view .family-badges{display:grid;justify-items:end;gap:4px;max-width:64px}
+ .settings-view .family-tree-children{padding:12px}.settings-view .family-tree-toolbar{gap:6px}.settings-view .member-list article{grid-template-columns:26px minmax(0,1fr) auto 28px;gap:6px}.settings-view .member-avatar{width:26px;height:26px}.settings-view .member-list .icon-button{width:28px;min-width:28px;height:32px;flex-basis:28px}
+ .settings-view .location-list .location-card-group>article{grid-template-columns:30px minmax(0,1fr);gap:8px;padding:12px}.settings-view .location-icon{width:30px;height:30px}.settings-view .location-actions{grid-column:1/-1;justify-content:flex-end;gap:4px}.settings-view .location-main>span{font-size:10px}
+ .settings-view .storage-places-row{grid-template-columns:minmax(0,1fr);padding:0 12px 12px;gap:5px}.settings-view .location-empty{padding:0 12px 12px}
+ .settings-view.local-account .accounts-manager{padding:14px;margin-top:12px;border-radius:10px}
+}
+@media(prefers-reduced-motion:reduce){.settings-view .family-tree-row>svg:last-child{transition:none}}
+
+.settings-view .storage-place-tag.readonly{grid-template-columns:44px minmax(0,1fr)}
+.settings-view .storage-place-tag>span{align-self:center}
+.settings-view .storage-place-tag button:not(.storage-place-photo){align-self:center}
+.settings-view .storage-place-photo-placeholder{display:grid;place-items:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:7px;overflow:hidden;color:var(--muted);background:var(--surface);margin:0;padding:0}
+.storage-photo-viewer{width:min(860px,calc(100vw - 32px))}.storage-photo-viewer-body{padding:16px;min-width:0}.storage-photo-viewer-body img{display:block;width:100%;max-height:65dvh;object-fit:contain;border-radius:9px;background:var(--surface-soft)}
+@media(max-width:760px){.storage-photo-viewer{width:100%}.storage-photo-viewer-body{padding:12px}.storage-photo-viewer-body img{max-height:65dvh}}
+
+.nested-modal-backdrop{z-index:450}
+
+@media(max-width:760px){
+ .settings-dialog form{padding-bottom:8px}
+ .settings-dialog form:has(.modal-footer){padding-bottom:0}
+ .settings-dialog .modal-footer{padding-top:8px;padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+}
+
+/* A family's members and places share one configuration entry. */
+.family-section-tabs{display:flex;gap:18px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.family-section-tabs>button{display:flex;align-items:center;gap:5px;min-height:32px;padding:4px 0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.family-section-tabs>button[aria-selected=true]{border-bottom-color:var(--green);color:var(--green);font-weight:550}
+.family-section-tabs small{font-size:10px}
+.family-locations{min-width:0}.family-locations>.section-heading h3{font-size:13px;margin:0}
+@media(max-width:760px){.family-section-tabs{gap:16px;margin-bottom:10px}.family-locations .location-card-group>article{padding:10px}.family-locations .location-actions{gap:4px}}

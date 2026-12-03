@@ -18,7 +18,7 @@ test('Docker accounts migrate stable identities, manage families and isolate ses
  const {createManualStockIn,parseManualStockInInput}=await import('./inventory.service.ts');
  const {createAgentGrant,getAgentGrant,checkGrant}=await import('./agent-access.service.ts');
  const feedback=await import('./feedback-installation.service.ts');const {sendFeedbackRequest}=await import('./feedback-remote.service.ts');
- const event=(cookie='',path='auth/status',method='GET',headers:Record<string,string>={})=>new H3Event(new Request('http://localhost/app/fnos-app-family-stock/api/'+path,{method,headers:{cookie,...headers}}));
+ const event=(cookie='',path='auth/status',method='GET',headers:Record<string,string>={})=>new H3Event(new Request('http://localhost'+(process.env.APP_DEPLOYMENT==='docker'?'':'/app/fnos-app-family-stock')+'/api/'+path,{method,headers:{cookie,...headers}}));
  const cookie=(e:H3Event)=>e.res.headers.get('set-cookie')!.split(';')[0];
  const login=async(username:string,password:string)=>{const e=event();await auth.loginLocalAccount(e,{username,password});return cookie(e);};
  const legacyToken='legacy-'+'x'.repeat(36),salt='ab'.repeat(16),legacyPassword='legacy-password-123';

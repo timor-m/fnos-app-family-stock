@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { getAppConfig } from "../utils/runtime-config";
 import { writeLog } from "../utils/logger";
 import { ocrProcessManager } from "./ocr-process.service";
+import { getOcrInstallSettings } from "./ocr-install-settings.service";
 
 type InstallerState = "idle" | "installing" | "succeeded" | "failed";
 
@@ -27,6 +28,7 @@ function getVenvDir(pythonBin: string) {
 
 class OcrRuntimeInstaller {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private starting: Promise<InstallerStatus> | null = null;
   private status: Omit<InstallerStatus, "running" | "setupScript" | "venvDir"> = {
     state: "idle",
     startedAt: null,
@@ -40,13 +42,28 @@ class OcrRuntimeInstaller {
     const config = getAppConfig();
     return {
       ...this.status,
-      running: Boolean(this.child && !this.child.killed),
+      running: Boolean(this.starting || (this.child && !this.child.killed)),
       setupScript: config.ocrSetupScript,
       venvDir: getVenvDir(config.ocrPythonBin)
     };
   }
 
   async start() {
+    if (!this.starting) {
+      const startedAt = new Date().toISOString();
+      this.starting = this.beginInstall().catch(error => {
+        this.status = {...this.status,state:"failed",startedAt,finishedAt:new Date().toISOString(),
+          errorMessage:error instanceof Error?error.message:"OCR 安装检查失败"};
+        throw error;
+      }).finally(() => {
+        this.starting = null;
+      });
+    }
+    await this.starting;
+    return this.getStatus();
+  }
+
+  private async beginInstall() {
     if (this.child && !this.child.killed) {
       return this.getStatus();
     }
@@ -80,6 +97,7 @@ class OcrRuntimeInstaller {
         ...process.env,
         STORAGE_DIR: config.storageDir,
         OCR_VENV_DIR: getVenvDir(config.ocrPythonBin),
+        PIP_INDEX_URL: getOcrInstallSettings().resolvedPipIndexUrl,
         PYTHON_BIN: process.env.PYTHON_BIN || "python3"
       },
       stdio: ["ignore", "pipe", "pipe"]

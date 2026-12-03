@@ -1,3 +1,4 @@
+import {removeStoragePhotoFile} from './storage-place-photo.service';
 import { createError } from "h3";
 import { getDatabase } from "../database/client";
 import { requireFamilyAccess, requireFamilyRole } from "../utils/access-control";
@@ -139,13 +140,13 @@ export function listFamiliesForUser(user: RequestUser) {
     SELECT
       sp.id,
       sp.location_id AS locationId,
-      sp.name
+      sp.name, sp.photo_path AS photoPath, sp.photo_version AS photoVersion
     FROM storage_places sp
     JOIN locations l ON l.id = sp.location_id
     JOIN family_members fm
       ON fm.family_id = l.family_id AND fm.user_id = ?
     ORDER BY sp.created_at, sp.name
-  `).all(user.id) as Array<{ id: string; locationId: string; name: string }>;
+  `).all(user.id) as Array<{ id: string; locationId: string; name: string; photoPath:string|null;photoVersion:number }>;
 
   return families.map((family) => ({
     id: family.id,
@@ -163,7 +164,9 @@ export function listFamiliesForUser(user: RequestUser) {
           .filter((place) => place.locationId === location.id)
           .map((place) => ({
             id: place.id,
-            name: place.name
+            name: place.name,
+            hasPhoto:Boolean(place.photoPath),
+            photoVersion:place.photoVersion
           }))
       }))
   }));
@@ -395,6 +398,7 @@ export function deleteLocation(user: RequestUser, locationId: string) {
     });
   }
 
+  const photos=db.prepare("SELECT photo_path AS path FROM storage_places WHERE location_id=? AND photo_path IS NOT NULL").all(locationId) as Array<{path:string}>;
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare("DELETE FROM locations WHERE id = ?").run(locationId);
@@ -413,6 +417,7 @@ export function deleteLocation(user: RequestUser, locationId: string) {
     throw error;
   }
 
+  for(const photo of photos)removeStoragePhotoFile(photo.path);
   return { locationId };
 }
 
@@ -486,11 +491,11 @@ export function renameStoragePlace(user: RequestUser, storagePlaceId: string, na
 export function deleteStoragePlace(user: RequestUser, storagePlaceId: string) {
   const db = getDatabase();
   const place = db.prepare(`
-    SELECT sp.id, sp.location_id AS locationId, l.family_id AS familyId
+    SELECT sp.id, sp.location_id AS locationId, l.family_id AS familyId, sp.photo_path AS photoPath
     FROM storage_places sp
     JOIN locations l ON l.id = sp.location_id
     WHERE sp.id = ?
-  `).get(storagePlaceId) as { id: string; locationId: string; familyId: string } | undefined;
+  `).get(storagePlaceId) as { id: string; locationId: string; familyId: string;photoPath:string|null } | undefined;
 
   if (!place) {
     throw createError({
@@ -515,5 +520,6 @@ export function deleteStoragePlace(user: RequestUser, storagePlaceId: string) {
     throw error;
   }
 
+  removeStoragePhotoFile(place.photoPath);
   return { storagePlaceId, locationId: place.locationId };
 }

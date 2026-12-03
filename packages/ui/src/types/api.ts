@@ -1,7 +1,15 @@
+import type {WardrobeItem} from '../../../shared/wardrobe';
 import type {MedicineSummary} from "../../../shared/medicine";
+export type PageResult<T> = {items:T[];total:number;page:number;pageSize:number};
+export type AssetEntry = {kind:'physical';item:InventoryItem|InventoryGroup;key:string}|{kind:'subscription';item:Subscription;key:string}|{kind:'depleted';item:LowStockItem;key:string};
+export type AssetSort = 'date-asc'|'date-desc'|'name-asc'|'name-desc'|'created-asc'|'created-desc';
+export type ExpirySort = Exclude<AssetSort,'created-asc'|'created-desc'>;
+export type AssetPage = PageResult<AssetEntry> & {physicalCount:number;subscriptionCount:number};
 export type StoragePlace = {
   id: string;
   name: string;
+  hasPhoto?: boolean;
+  photoVersion?: number;
 };
 
 export type Location = {
@@ -169,6 +177,14 @@ export type IntakeDraft = {
   updatedAt: string;
 };
 
+export type OcrInstallSettings = {
+  pipMirror: string;
+  customPipIndexUrl: string;
+  resolvedPipIndexUrl: string;
+  editable: boolean;
+  mirrors: Array<{key: string; label: string; indexUrl: string}>;
+};
+
 export type OcrStatus = {
   worker: {
     state: string;
@@ -253,3 +269,6 @@ export type SystemStatus = {
     model: string;
   };
 };
+
+export type GlobalSearchSelection={kind:'physical';item:InventoryItem}|{kind:'subscription';item:Subscription}|{kind:'wardrobe';item:WardrobeItem};
+export type GlobalSearchResults={physical:AssetPage;subscriptions:PageResult<Subscription>;wardrobe:PageResult<WardrobeItem&{profileName:string}>};

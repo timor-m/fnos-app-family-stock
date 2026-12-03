@@ -21,6 +21,7 @@ import {requireAppAdmin} from '../utils/access-control';
 import type {RequestUser} from '../utils/request-user';
 import {createError} from 'h3';
 import {localAuthRequired,findLocalAccount} from './local-auth.service';
+import {pageWindow} from '../utils/pagination';
 
 type Job={id:string;kind:'export'|'validate'|'restore';status:'running'|'complete'|'failed';phase:string;createdAt:string;result?:Record<string,unknown>;error?:string};
 let running:Job|null=null;
@@ -160,10 +161,17 @@ export function backupDownload(admin:RequestUser,id:string){
   if(!existsSync(path)||!existsSync(join(directory(),'exports',id+'.json')))return fail('备份包不存在或尚未完成',404);
   return {path,filename:`family-stock-${id}.tar.gz`};
 }
-export function listBackups(admin:RequestUser){
+export function listBackups(admin:RequestUser,options?:{page?:unknown;pageSize?:unknown;jobsPage?:unknown;jobsPageSize?:unknown}){
   requireAppAdmin(admin);const base=directory();
-  const backups=readdirSync(join(base,'exports')).filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)).map(name=>JSON.parse(readFileSync(join(base,'exports',name),'utf8')) as {id:string;createdAt:string;bytes:number;kind:string;manifest:BackupManifest}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(backup=>({...backup,manifest:publicManifest(backup.manifest)}));
-  if(maintenanceOperation())return {backups,running,recovery:null,maintenance:maintenanceOperation(),limits:backupLimits};
+  const allBackups=readdirSync(join(base,'exports')).filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)).map(name=>JSON.parse(readFileSync(join(base,'exports',name),'utf8')) as {id:string;createdAt:string;bytes:number;kind:string;manifest:BackupManifest}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id));
+  const allJobs=readdirSync(join(base,'jobs')).filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)).map(name=>backupJob(admin,name.slice(0,-5))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id));
+  const backupPage=pageWindow(allBackups.length,options?.page,options?.pageSize);
+  const jobsPage=pageWindow(allJobs.length,options?.jobsPage,options?.jobsPageSize);
+  const metadata=({total,page,pageSize}:ReturnType<typeof pageWindow>)=>({total,page,pageSize});
+  const pagination=options?{backups:metadata(backupPage),jobs:metadata(jobsPage)}:undefined;
+  const backups=(options?allBackups.slice(backupPage.offset,backupPage.offset+backupPage.pageSize):allBackups).map(backup=>({...backup,manifest:publicManifest(backup.manifest)}));
+  const recentJobs=options?allJobs.slice(jobsPage.offset,jobsPage.offset+jobsPage.pageSize):allJobs.slice(0,10);
+  if(maintenanceOperation())return {backups,running,recentJobs,pagination,recovery:null,maintenance:maintenanceOperation(),limits:backupLimits};
   const db=getDatabase();
   if(!running){
     for(const id of readdirSync(join(base,'uploads')))if(/^[a-f0-9-]{36}$/.test(id)&&Date.now()-statSync(join(base,'uploads',id)).mtimeMs>3600000)cleanup(join(base,'uploads',id));
@@ -173,7 +181,6 @@ export function listBackups(admin:RequestUser){
       if(Date.now()-statSync(work).mtimeMs>86400000)for(const name of ['snapshot','validated','restored'])cleanup(join(work,name));
     }
   }
-  const recentJobs=readdirSync(join(base,'jobs')).filter(name=>/^[a-f0-9-]{36}\.json$/.test(name)).map(name=>backupJob(admin,name.slice(0,-5))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,10);
   const marker=db.prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='restore.access-managed'").get() as {value:string}|undefined;
   const recovery=marker?JSON.parse(marker.value):null;
   if(recovery){
@@ -181,20 +188,37 @@ export function listBackups(admin:RequestUser){
       historicalMembers:db.prepare(`SELECT r.historical_id AS historicalId,r.role,u.source_id AS sourceId,u.display_name AS name FROM restored_memberships r JOIN restored_users u ON u.historical_id=r.historical_id WHERE r.restore_id=? AND r.family_id=?`).all(recovery.restoreId,family.id),
       members:db.prepare('SELECT m.user_id AS userId,m.role,u.display_name AS name FROM family_members m JOIN users u ON u.id=m.user_id WHERE m.family_id=?').all(family.id)}));
     recovery.users=db.prepare('SELECT id,display_name AS name FROM users WHERE id NOT IN (SELECT historical_id FROM restored_users)').all();
+    const wardrobeIds:Array<string>=recovery.wardrobeProfileIds||[];
+    recovery.wardrobes=(db.prepare(`SELECT p.id,p.name,u.display_name AS ownerName,EXISTS(SELECT 1 FROM restored_users r WHERE r.historical_id=p.owner_user_id) AS pending FROM wardrobe_profiles p JOIN users u ON u.id=p.owner_user_id`).all() as Array<{id:string;name:string;ownerName:string;pending:number}>).filter(item=>wardrobeIds.includes(item.id)).map(item=>({...item,pending:Boolean(item.pending)}));
   }
-  return {backups,running,recovery,recentJobs,localAccounts:localAuthRequired(),limits:backupLimits};
+  return {backups,running,recovery,recentJobs,pagination,localAccounts:localAuthRequired(),limits:backupLimits};
+}
+function restoreAssignmentUser(body:Record<string,unknown>){
+ const userId=typeof body.userId==='string'?body.userId.trim():'';let displayName=typeof body.displayName==='string'?body.displayName.trim():'';
+ if(localAuthRequired()){const account=findLocalAccount(userId);if(!account||account.disabledAt)fail('请选择已启用的本地账号');displayName=account.displayName;}
+ if(!/^[A-Za-z0-9._@-]{1,128}$/.test(userId)||userId.startsWith('historical-')||displayName.length>80)fail('请填写有效的新系统用户 ID 和角色');
+ if(getDatabase().prepare('SELECT 1 FROM restored_users WHERE historical_id=?').get(userId))fail('历史身份不能恢复为登录账号，请分配新系统账号');
+ return {userId,displayName:displayName||userId};
 }
 export function assignRestoredFamily(admin:RequestUser,body:Record<string,unknown>){
   requireAppAdmin(admin);if(running||maintenanceOperation())fail('请等待当前维护任务完成',409);
   const db=getDatabase();const marker=db.prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='restore.access-managed'").get() as {value:string}|undefined;
   const recovery=marker?JSON.parse(marker.value):null;
+  if(body.wardrobeProfileId){
+    if(!recovery||!Array.isArray(recovery.wardrobeProfileIds)||!recovery.wardrobeProfileIds.includes(body.wardrobeProfileId))fail('此衣橱不属于待分配的迁移数据');
+    const {userId,displayName}=restoreAssignmentUser(body);db.exec('BEGIN IMMEDIATE');
+    try{
+      const profile=db.prepare('SELECT p.id FROM wardrobe_profiles p JOIN restored_users r ON r.historical_id=p.owner_user_id WHERE p.id=?').get(String(body.wardrobeProfileId));
+      if(!profile)fail('衣橱已分配，请由当前所有者管理',409);
+      db.prepare('INSERT INTO users(id,display_name)VALUES(?,?) ON CONFLICT(id) DO NOTHING').run(userId,displayName);
+      db.prepare('UPDATE wardrobe_profiles SET owner_user_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(userId,String(body.wardrobeProfileId));
+      audit('wardrobe-assigned',admin,{wardrobeProfileId:body.wardrobeProfileId,userId});db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');if(String(error).includes('UNIQUE constraint failed'))fail('目标账号已有同名衣橱，请先为其现有档案改名',409);throw error;}
+    return {assigned:true};
+  }
   if(!recovery||!recovery.familyIds.includes(body.familyId))fail('此家庭不属于待分配的迁移数据');
-  const userId=typeof body.userId==='string'?body.userId.trim():'';
-  let displayName=typeof body.displayName==='string'?body.displayName.trim():'';
-  if(localAuthRequired()){const account=findLocalAccount(userId);if(!account||account.disabledAt)fail('请选择已启用的本地账号');displayName=account.displayName;}
-  const role=body.role;
-  if(!/^[A-Za-z0-9._@-]{1,128}$/.test(userId)||userId.startsWith('historical-')||!['owner','admin','member'].includes(String(role))||displayName.length>80)fail('请填写有效的新系统用户 ID 和角色');
-  if(db.prepare('SELECT 1 FROM restored_users WHERE historical_id=?').get(userId))fail('历史身份不能恢复为登录账号，请分配新系统账号');
+  const {userId,displayName}=restoreAssignmentUser(body),role=body.role;
+  if(!['owner','admin','member'].includes(String(role)))fail('请填写有效的新系统用户 ID 和角色');
   db.exec('BEGIN IMMEDIATE');
   try{
     db.prepare('INSERT INTO users(id,display_name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name').run(admin.id,admin.displayName);

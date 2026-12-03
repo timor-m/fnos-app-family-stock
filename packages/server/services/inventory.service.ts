@@ -1,3 +1,4 @@
+import {pageWindow} from "../utils/pagination";
 import {parseMedicineProfile} from "./medicine-profile";
 import {isMedicineDate,type MedicineProfile} from "../../shared/medicine";
 import { createError } from "h3";
@@ -941,14 +942,27 @@ export function undoStockConsumption(batchId: string, transactionId: string, use
   } catch(error) { db.exec('ROLLBACK'); throw error; }
 }
 
-export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string) {
+type HistoryPageOptions = { page?: number; pageSize?: number; q?: string };
+type HistoryPage = { items: InventoryHistoryRow[]; total: number; page: number; pageSize: number };
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId: string | undefined, options: HistoryPageOptions): HistoryPage;
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string): InventoryHistoryRow[];
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string, options?: HistoryPageOptions): HistoryPage | InventoryHistoryRow[] {
   const db = getDatabase();
   if (!getFamilyRole(user, familyId)) {
-    return [];
+    if (!options) return [];
+    const { offset, ...pagination } = pageWindow(0, options.page, options.pageSize);
+    return { items: [], ...pagination };
   }
 
-  const locationFilter = locationId ? "AND b.location_id = ?" : "";
-  const rows = db.prepare(`
+  const params: Array<string | number> = [familyId];
+  const filters: string[] = [];
+  if (locationId) { filters.push("AND b.location_id = ?"); params.push(locationId); }
+  const q = options?.q?.trim().toLowerCase().slice(0, 200);
+  if (q) {
+    filters.push("AND (" + ["p.name", "p.brand", "c.name", "from_location.name", "to_location.name", "operator.display_name", "tx.operator_user_id", "tx.reason"].map(column => `INSTR(LOWER(COALESCE(${column}, '')), ?) > 0`).join(" OR ") + ")");
+    params.push(...Array(8).fill(q));
+  }
+  const query = `
     SELECT
       tx.id AS transactionId,
       tx.transaction_type AS transactionType,
@@ -982,7 +996,7 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
         FROM inventory_transactions terminal
         WHERE terminal.batch_id = b.id
           AND terminal.transaction_type IN ('consume', 'discard', 'transfer_out', 'adjust')
-        ORDER BY terminal.occurred_at DESC, terminal.created_at DESC
+        ORDER BY terminal.occurred_at DESC, terminal.created_at DESC, terminal.rowid DESC
         LIMIT 1
       )
     LEFT JOIN (
@@ -1002,14 +1016,18 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
       AND p.deleted_at IS NULL
       AND b.status IN ('depleted', 'discarded')
       AND tx.id IS NOT NULL
-      ${locationFilter}
-    ORDER BY tx.occurred_at DESC, tx.created_at DESC
-  `).all(...(locationId ? [familyId, locationId] : [familyId])) as InventoryHistoryRow[];
+      ${filters.join(" ")}
+  `;
+  const total = options ? Number((db.prepare(`SELECT COUNT(*) AS total FROM (${query})`).get(...params) as { total: number }).total) : 0;
+  const { offset, ...pagination } = pageWindow(total, options?.page, options?.pageSize);
+  const rows = db.prepare(query + " ORDER BY tx.occurred_at DESC, tx.created_at DESC, tx.rowid DESC" + (options ? " LIMIT ? OFFSET ?" : ""))
+    .all(...params, ...(options ? [pagination.pageSize, offset] : [])) as InventoryHistoryRow[];
 
-  return rows.map((row) => ({
+  const items = rows.map((row) => ({
     ...row,
     initialQuantity: Number(row.initialQuantity),
     currentQuantity: Number(row.currentQuantity),
     unitPrice: row.unitPrice === null ? null : Number(row.unitPrice)
   }));
+  return options ? { items, ...pagination } : items;
 }

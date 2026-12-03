@@ -1,0 +1,34 @@
+[
+  {
+    "repo": "fnos-app-family-stock",
+    "screenshots": 10,
+    "posters": 10,
+    "diffCheck": 0,
+    "mockSyntax": 0,
+    "promptCount": 10
+  },
+  {
+    "repo": "lucky-note",
+    "screenshots": 10,
+    "posters": 10,
+    "diffCheck": 0,
+    "mockSyntax": null,
+    "promptCount": 10
+  },
+  {
+    "repo": "fnos-app-shutdown",
+    "screenshots": 10,
+    "posters": 10,
+    "diffCheck": 0,
+    "mockSyntax": 0,
+    "promptCount": 10
+  },
+  {
+    "repo": "fnos-app-schulte",
+    "screenshots": 10,
+    "posters": 10,
+    "diffCheck": 0,
+    "mockSyntax": 0,
+    "promptCount": 10
+  }
+]

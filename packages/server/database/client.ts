@@ -59,6 +59,10 @@ function seedSystemData(db: DatabaseSync) {
 
 export function migrateDatabase(db: DatabaseSync) {
   db.exec(schemaSql);
+  const placeColumns = db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>;
+  for(const [name,type] of [['photo_path','TEXT'],['photo_sha256','TEXT'],['photo_version','INTEGER NOT NULL DEFAULT 0']]) {
+    if(!placeColumns.some(column=>column.name===name))db.exec(`ALTER TABLE storage_places ADD COLUMN ${name} ${type}`);
+  }
   const operationColumns = db.prepare("PRAGMA table_info(agent_operations)").all() as Array<{name:string}>;
   if (!operationColumns.some(column => column.name === "snapshot_json")) db.exec("ALTER TABLE agent_operations ADD COLUMN snapshot_json TEXT NOT NULL DEFAULT '{}'");
   const batchColumns = db.prepare("PRAGMA table_info(inventory_batches)").all() as Array<{name:string}>;

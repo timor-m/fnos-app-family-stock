@@ -7,6 +7,7 @@ import { agentError, agentSettings, checkGrant, getAgentGrant, grantUser, limitA
 import type { RequestUser } from "../utils/request-user";
 import { requireFamilyRole } from "../utils/access-control";
 import { findSubscription, nextSubscriptionPayment, parseSubscriptionInput, publicSubscription, renewSubscription, saveSubscription } from "./subscription.service";
+import {pageWindow} from '../utils/pagination';
 
 const str={type:"string",minLength:1,maxLength:200} as const;
 const page={limit:{type:"integer",minimum:1,maximum:50},offset:{type:"integer",minimum:0,maximum:100000}};
@@ -167,12 +168,10 @@ export function callAgentTool(grant:AgentGrant,name:string,args:Record<string,an
   logAgentCall(grant,name,'success',Date.now()-start,result?.operationId);return result;
  } catch(error) {logAgentCall(grant,name,'failed',Date.now()-start);throw error;}
 }
-export function listAgentOperations(user:RequestUser) {
- const rows=getDatabase().prepare(`SELECT o.id FROM agent_operations o JOIN agent_grants g ON g.id=o.grant_id
-  WHERE g.user_id=? AND EXISTS(SELECT 1 FROM family_members fm WHERE fm.user_id=g.user_id AND fm.family_id=g.family_id)
-  ORDER BY o.created_at DESC LIMIT 50`).all(user.id);
- return rows.map((row:any)=>{
-  const op=getOperation(row.id),grant=getAgentGrant(op.grantId),result=operationResult(op);
+const operationListFrom=`FROM agent_operations o JOIN agent_grants g ON g.id=o.grant_id
+  WHERE g.user_id=? AND EXISTS(SELECT 1 FROM family_members fm WHERE fm.user_id=g.user_id AND fm.family_id=g.family_id)`;
+function publicOperation(id:string){
+  const op=getOperation(id),grant=getAgentGrant(op.grantId),result=operationResult(op);
   if(result.status==='pending') {
    try {
     requireOperationScope(grant,op.tool);
@@ -180,7 +179,23 @@ export function listAgentOperations(user:RequestUser) {
    } catch {result.status='unavailable';}
   }
   return {...result,agentName:grant.name,familyId:grant.familyId,createdAt:op.createdAt};
- });
+}
+export function listAgentOperations(user:RequestUser) {
+ return getDatabase().prepare('SELECT o.id '+operationListFrom+' ORDER BY o.created_at DESC,o.id DESC LIMIT 50').all(user.id).map((row:any)=>publicOperation(row.id));
+}
+export function listAgentOperationsPage(user:RequestUser,options:{page?:unknown;pageSize?:unknown;operationId?:unknown}={}){
+ const db=getDatabase(),total=Number((db.prepare('SELECT COUNT(*) AS total '+operationListFrom).get(user.id) as {total:number}).total);
+ let window=pageWindow(total,options.page,options.pageSize,10);
+ if(typeof options.operationId==='string'&&options.operationId.length<=200){
+  const target=db.prepare('SELECT o.created_at AS createdAt '+operationListFrom+' AND o.id=?').get(user.id,options.operationId) as {createdAt:string}|undefined;
+  if(target){
+   const before=Number((db.prepare('SELECT COUNT(*) AS total '+operationListFrom+' AND (o.created_at>? OR (o.created_at=? AND o.id>?))').get(user.id,target.createdAt,target.createdAt,options.operationId) as {total:number}).total);
+   window=pageWindow(total,Math.floor(before/window.pageSize)+1,window.pageSize,10);
+  }
+ }
+ const {offset,...pagination}=window;
+ const items=db.prepare('SELECT o.id '+operationListFrom+' ORDER BY o.created_at DESC,o.id DESC LIMIT ? OFFSET ?').all(user.id,pagination.pageSize,offset).map((row:any)=>publicOperation(row.id));
+ return {...pagination,items};
 }
 export function decideAgentOperation(user:RequestUser,id:string,approve:boolean) {
  const db=getDatabase();db.exec('BEGIN IMMEDIATE');

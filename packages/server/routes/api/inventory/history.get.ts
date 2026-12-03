@@ -12,5 +12,10 @@ export default defineEventHandler((event) => {
     throw createError({ statusCode: 400, statusMessage: "familyId 不能为空" });
   }
 
-  return ok(getInventoryHistory(getRequestUser(event), familyId, locationId));
+  const user = getRequestUser(event);
+  return ok(query.page !== undefined
+    ? getInventoryHistory(user, familyId, locationId, {
+        page: Number(query.page), pageSize: Number(query.pageSize), q: typeof query.q === "string" ? query.q : ""
+      })
+    : getInventoryHistory(user, familyId, locationId));
 });

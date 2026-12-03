@@ -1,3 +1,5 @@
+import {imageDimensions} from '../utils/image-dimensions';
+import {pageWindow} from '../utils/pagination';
 import {createError} from 'h3';
 import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,writeFile,unlink,readFile} from 'node:fs/promises';
@@ -30,6 +32,16 @@ export function findSubscription(user:RequestUser,id:string,write=false){
 }
 export function publicSubscription(row:Subscription){const {logoPath,logoSha256,billingAnchorDay,...result}=row;return {...result,hasLogo:Boolean(logoPath),logoVersion:logoSha256?.slice(0,12)||''};}
 export function listSubscriptions(user:RequestUser,familyId:string){requireFamilyAccess(user,familyId);return (getDatabase().prepare(select+" WHERE family_id=? ORDER BY status,next_payment_date,name,id").all(familyId) as Subscription[]).map(publicSubscription);}
+export function listSubscriptionsPage(user:RequestUser,familyId:string,options:{page?:unknown;pageSize?:unknown;q?:unknown;status?:unknown}={}){
+ requireFamilyAccess(user,familyId);const db=getDatabase(),q=typeof options.q==='string'?options.q.trim().toLowerCase().slice(0,200):'';
+ const status=typeof options.status==='string'?options.status:'all';if(!['all','active','cancelled'].includes(status))fail('订阅状态无效');
+ const where=" WHERE family_id=? AND (?='all' OR status=?) AND (?='' OR instr(lower(name||' '||notes||' '||platform_url),?)>0)",params=[familyId,status,status,q,q];
+ const total=Number((db.prepare('SELECT COUNT(*) AS total FROM subscriptions'+where).get(...params) as {total:number}).total);
+ const {page,pageSize,offset}=pageWindow(total,options.page,options.pageSize);
+ const items=(db.prepare(select+where+' ORDER BY status,next_payment_date,name,id LIMIT ? OFFSET ?').all(...params,pageSize,offset) as Subscription[]).map(publicSubscription);
+ const monthlyTotals=db.prepare("SELECT currency,SUM(amount_cents*CASE cycle WHEN 'weekly' THEN 52.0/12 WHEN 'quarterly' THEN 1.0/3 WHEN 'yearly' THEN 1.0/12 ELSE 1 END) AS amountCents FROM subscriptions WHERE family_id=? AND status='active' GROUP BY currency ORDER BY currency").all(familyId) as Array<{currency:string;amountCents:number}>;
+ return {items,total,page,pageSize,monthlyTotals};
+}
 export function saveSubscription(user:RequestUser,body:Record<string,unknown>,id?:string){
  const existing=id?findSubscription(user,id,true):null;
  const familyId=existing?.familyId||text(body.familyId,128);requireFamilyRole(user,familyId,['owner','admin']);
@@ -60,15 +72,10 @@ export async function deleteSubscription(user:RequestUser,id:string,body:Record<
  const row=findSubscription(user,id,true);if(!Number.isInteger(body.version)||!getDatabase().prepare('DELETE FROM subscriptions WHERE id=? AND version=?').run(id,body.version as number).changes)fail('订阅已更新，请刷新后重试',409);
  if(row.logoPath)await unlink(logoPath(row.logoPath)).catch(()=>{});return {deleted:true};
 }
-function imageDimensions(data:Buffer,mime:string){
- if(mime==='image/png'&&data.length>=24&&data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return [data.readUInt32BE(16),data.readUInt32BE(20)];
- if(mime==='image/jpeg'&&data[0]===255&&data[1]===216){let at=2;while(at+4<data.length){if(data[at++]!==255)break;while(at<data.length&&data[at]===255)at++;if(at+3>=data.length)break;const marker=data[at++];if(marker===217||marker===218)break;const length=data.readUInt16BE(at);if(length<2||at+length>data.length)break;if([192,193,194,195,197,198,199,201,202,203,205,206,207].includes(marker)&&length>=7)return [data.readUInt16BE(at+5),data.readUInt16BE(at+3)];at+=length;}}
- return fail('Logo 图片内容无效，仅支持 PNG、JPEG');
-}
 export async function saveSubscriptionLogo(user:RequestUser,id:string,data:Buffer,mime:string,version:number){
  const row=findSubscription(user,id,true);if(row.version!==version)fail('订阅已更新，请刷新后重试',409);
  if(!data.length||data.length>2*1024**2)fail('Logo 大小必须在 2 MB 以内',413);
- const [width,height]=imageDimensions(data,mime);if(width<1||height<1||width>4096||height>4096||width*height>8*1024**2)fail('Logo 尺寸过大，最长边不超过 4096 像素');
+ const [width,height]=imageDimensions(data,mime,'Logo 图片');if(width<1||height<1||width>4096||height>4096||width*height>8*1024**2)fail('Logo 尺寸过大，最长边不超过 4096 像素');
  let png:Buffer;try{const image=await Jimp.read(data);if(image.bitmap.width>256||image.bitmap.height>256)image.scaleToFit({w:256,h:256});png=await image.getBuffer(JimpMime.png);}catch{ return fail('Logo 图片无法解码'); }
  // Decoding yields: recheck permissions and version before writing, never trust earlier membership.
  findSubscription(user,id,true);const path='subscriptions/'+randomUUID()+'.png',full=logoPath(path);await mkdir(join(getAppConfig().storageDir,'images','subscriptions'),{recursive:true});await writeFile(full,png,{flag:'wx',mode:0o600});

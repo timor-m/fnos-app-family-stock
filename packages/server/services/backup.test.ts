@@ -16,6 +16,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
   const storage=mkdtempSync(join(tmpdir(),'stock-backup-test-'));process.env.STORAGE_DIR=storage;process.env.NODE_ENV='test';
   const {getDatabase,closeDatabaseForRestore}=await import('../database/client.ts');
   const service=await import('./backup.service.ts');
+  const wardrobe=await import('./wardrobe.service.ts');
   const archive=await import('./backup-archive.ts');
   const journal=await import('../database/restore-journal.ts');
   const {encryptAiSecret,decryptAiSecret}=await import('./ai-secret.service.ts');
@@ -37,12 +38,15 @@ test('complete backup, validation, same-install restore, migration handoff and r
     }throw new Error('backup test job timeout');
   }
   function putSetting(key:string,value:unknown){live().prepare('INSERT INTO app_settings(setting_key,value_json) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json').run(key,JSON.stringify(value));}
-  let backupId='',validationId='',originalArchive='';let medicineBatch='';
+  let backupId='',validationId='',originalArchive='';let medicineBatch='';let wardrobeProfile:any,wardrobeItem:any;
   try{
     db.prepare("INSERT INTO users(id,display_name) VALUES('1000','旧设备用户'),('2000','旧普通成员')").run();
     db.prepare("UPDATE families SET owner_user_id='1000' WHERE id='default-family'").run();
     db.prepare("DELETE FROM family_members WHERE family_id='default-family'").run();
     db.prepare("INSERT INTO family_members(family_id,user_id,role) VALUES('default-family','1000','owner'),('default-family','2000','member')").run();
+    wardrobeProfile=wardrobe.listWardrobeProfiles(oldUser)[0];
+    wardrobeProfile=wardrobe.saveWardrobe(oldUser,'profiles',{name:wardrobeProfile.name,version:wardrobeProfile.version,sharing:{mode:'view',familyId:'default-family'}},wardrobeProfile.id);
+    wardrobeItem=wardrobe.saveWardrobe(oldUser,'items',{profileId:wardrobeProfile.id,name:'私人物品',categoryKey:'watch',seasons:['summer','winter'],price:'399'});
     const image=Buffer.from('an original product photograph');const sha=createHash('sha256').update(image).digest('hex');
     mkdirSync(join(storage,'images','draft'),{recursive:true});writeFileSync(join(storage,'images','draft','photo.jpg'),image);
     db.prepare("INSERT INTO intake_drafts(id,family_id,created_by,status) VALUES('draft','default-family','1000','needs_review')").run();
@@ -74,7 +78,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const job=await completed(initial);assert.equal(job.status,'complete',job.error);backupId=job.result!.backupId as string;
       originalArchive=service.backupDownload(admin,backupId).path;
       const stage=join(storage,'test-inspected');const manifest=await archive.validateArchive(originalArchive,stage);
-      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,9);
+      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,12);
       assert(manifest.files.some(row=>row.path==='secrets/ai-settings.key'));assert(manifest.files.some(row=>row.path==='images/draft/photo.jpg'));
       assert(!manifest.files.some(row=>/ocr-venv|models|logs|^auth\//.test(row.path)));
       assert.equal(readFileSync(join(stage,'images','draft','photo.jpg')).toString(),image.toString());
@@ -100,6 +104,9 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const status=await completed(service.restoreBackup(admin,{validationId,mode:'same',confirmation:'恢复数据'}));assert.equal(status.status,'complete',status.error);
       db=live();assert.equal((db.prepare('SELECT COUNT(*) AS n FROM products').get() as {n:number}).n,1);
       assert.equal(getFamilyRole(oldUser,'default-family'),'owner');assert.equal(decryptAiSecret(encrypted),'private-test-api-key');
+      assert.equal(wardrobe.getWardrobeRecord(oldUser,'items',wardrobeItem.id).name,'私人物品');
+      assert.equal(wardrobe.getWardrobeRecord({...oldUser,id:'2000'},'profiles',wardrobeProfile.id).access,'view');
+      assert.equal(wardrobe.getWardrobeRecord(admin,'profiles',wardrobeProfile.id).access,'view');
       assert.equal(readFileSync(join(storage,'images','draft','photo.jpg')).toString(),image.toString());
       assert((db.prepare("SELECT revoked_at FROM agent_grants WHERE id='old-grant'").get() as {revoked_at:string}).revoked_at);
       assert.equal((db.prepare("SELECT status FROM agent_operations WHERE id='old-operation'").get() as {status:string}).status,'rejected');
@@ -117,6 +124,19 @@ test('complete backup, validation, same-install restore, migration handoff and r
       assert(operator.id.startsWith('historical-'));assert.equal(operator.name,'旧设备用户');assert.notEqual(operator.id,'1000');
       assert.equal((db.prepare("SELECT display_name AS name FROM users WHERE id='1000'").get() as {name:string}).name,'新设备管理员');
       assert.equal(decryptAiSecret(encrypted),'private-test-api-key');assert.equal(getMedicineLifecycle(migratedAdmin,medicineBatch).packages.length,2);
+    });
+    await t.test('migrated personal wardrobes require explicit assignment and cannot be seized again',()=>{
+      assert.throws(()=>wardrobe.getWardrobeRecord(migratedAdmin,'items',wardrobeItem.id),/不存在/);
+      assert.throws(()=>wardrobe.getWardrobeRecord({...oldUser,id:'2000'},'profiles',wardrobeProfile.id),/不存在/);
+      const row=service.listBackups(migratedAdmin).recovery.wardrobes.find((p:any)=>p.id===wardrobeProfile.id);
+      assert.equal(row.pending,true);assert.equal(row.ownerName,'旧设备用户');
+      assert.throws(()=>service.assignRestoredFamily(oldUser,{wardrobeProfileId:wardrobeProfile.id,userId:'3000'}));
+      service.assignRestoredFamily(migratedAdmin,{wardrobeProfileId:wardrobeProfile.id,userId:'3000',displayName:'新普通成员'});
+      assert.equal(wardrobe.getWardrobeRecord({...oldUser,id:'3000'},'items',wardrobeItem.id).name,'私人物品');
+      assert.equal(wardrobe.getWardrobeRecord({...oldUser,id:'3000'},'profiles',wardrobeProfile.id).sharing.mode,'private');
+      assert.throws(()=>wardrobe.getWardrobeRecord(migratedAdmin,'items',wardrobeItem.id),/不存在/);
+      assert.throws(()=>service.assignRestoredFamily(migratedAdmin,{wardrobeProfileId:wardrobeProfile.id,userId:'1000'}),/已分配/);
+      assert.equal(service.listBackups(migratedAdmin).recovery.wardrobes.find((p:any)=>p.id===wardrobeProfile.id).pending,false);
     });
     await t.test('administrator reallocates families without rewriting historical actors',()=>{
       assert.throws(()=>service.assignRestoredFamily(oldUser,{familyId:'default-family',userId:'3000',role:'member'}));

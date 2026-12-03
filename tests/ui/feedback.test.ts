@@ -1,3 +1,4 @@
+import {loadNext} from './helpers/load-next';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -41,4 +42,25 @@ it('uses the unified category selector, collapsible fields and success number ca
   for(const [el,value] of [[title,'问题标题'],[description,'详细情况']] as const){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}
   document.querySelector('.feedback-form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flushPromises();
   expect(document.querySelector('.success-card')?.textContent).toContain('反馈已提交');expect(document.querySelector('.number-box')?.textContent).toContain('B0001');
+});
+
+it('appends both tickets and progress and clamps a vanished last ticket page',async()=>{
+ let shrunken=false;
+ vi.mocked(request).mockImplementation(async path=>{
+  if(path.startsWith('feedback/tickets?')){
+   const page=Number(new URL(path,'http://local/').searchParams.get('page'));
+   if(page===3)shrunken=true;return {items:page===3?[]:[ticket],total:shrunken?40:41};
+  }
+  const page=Number(new URL(path,'http://local/').searchParams.get('eventPage'));
+  return {...ticket,eventTotal:21,events:[{id:page,actorType:'admin',content:'处理记录 '+page,createdAt:ticket.updatedAt,attachments:[]}]};
+ });
+ const w=await setup();
+ const pager=()=>w.get('[aria-label="反馈工单分页"]');
+ await loadNext(w,'反馈工单分页');await flushPromises();
+ await loadNext(w,'反馈工单分页');await flushPromises();
+ expect(pager().text()).toContain('已全部加载');
+ await w.get('.feedback-row').trigger('click');await flushPromises();
+ expect(w.text()).toContain('处理记录 1');
+ await loadNext(w,'反馈进度分页');await flushPromises();
+ expect(String(vi.mocked(request).mock.calls.at(-1)![0])).toContain('eventPage=2');expect(w.text()).toContain('处理记录 2');
 });

@@ -1,3 +1,4 @@
+import {pageWindow} from '../utils/pagination';
 import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {createError,deleteCookie,getCookie,getHeader,getRequestURL,setCookie,type H3Event} from 'h3';
 import {getAppConfig} from '../utils/runtime-config';
@@ -39,6 +40,14 @@ function issueSession(event:H3Event,userId:string){
   db.prepare('DELETE FROM auth_sessions WHERE expires_at<=?').run(Date.now());
   db.prepare('DELETE FROM auth_sessions WHERE user_id=? AND token_hash NOT IN(SELECT token_hash FROM auth_sessions WHERE user_id=? ORDER BY created_at DESC LIMIT 19)').run(userId,userId);
   db.prepare('INSERT INTO auth_sessions VALUES(?,?,?,?)').run(hashToken(token),userId,Date.now()+sessionSeconds*1000,Date.now());setCookie(event,cookieName,token,cookieOptions(event));
+}
+export function moveLocalSessionCookie(event:H3Event,previousPath:string){
+  const cookies=(getHeader(event,'cookie')||'').split(';').filter(value=>value.trim().startsWith(cookieName+'='));
+  if(cookies.length===1&&localSession(event)){
+    const options=cookieOptions(event);
+    setCookie(event,cookieName,getCookie(event,cookieName)!,{...options,secure:options.secure||Boolean(process.env.APP_ORIGIN?.startsWith('https://'))});
+  }
+  deleteCookie(event,cookieName,{path:previousPath});
 }
 export function localAuthStatus(event:H3Event){
   if(!localAuthRequired())return {required:false,configured:false,authenticated:false,username:null};
@@ -85,6 +94,15 @@ function assertCanLoseAccess(userId:string){if(getDatabase().prepare('SELECT 1 F
 export function listLocalAccounts(event:H3Event){
   localAdministrator(event);const main=getDatabase();const accounts=localAuthDatabase().prepare(accountSelect+' ORDER BY is_admin DESC,created_at,user_id').all() as LocalAccount[];
   return {accounts:accounts.map(a=>({userId:a.userId,username:a.username,displayName:a.displayName,isAdmin:Boolean(a.isAdmin),disabled:Boolean(a.disabledAt),mustChangePassword:Boolean(a.mustChangePassword),families:main.prepare('SELECT family_id AS familyId,role FROM family_members WHERE user_id=?').all(a.userId)})),families:main.prepare('SELECT id,name,owner_user_id AS ownerUserId FROM families ORDER BY created_at,id').all()};
+}
+export function listLocalAccountsPage(event:H3Event,options:{page?:unknown;pageSize?:unknown;q?:unknown;status?:unknown}={}){
+ localAdministrator(event);const db=localAuthDatabase(),main=getDatabase(),q=typeof options.q==='string'?options.q.trim().toLowerCase().slice(0,200):'';
+ const status=typeof options.status==='string'?options.status:'all';if(!['all','active','disabled'].includes(status))fail('账号状态无效');
+ const where=" WHERE (?='all' OR (?='disabled' AND disabled_at IS NOT NULL) OR (?='active' AND disabled_at IS NULL)) AND (?='' OR instr(lower(username||' '||display_name),?)>0)",params=[status,status,status,q,q];
+ const total=Number((db.prepare('SELECT COUNT(*) AS total FROM local_accounts'+where).get(...params) as {total:number}).total);
+ const {page,pageSize,offset}=pageWindow(total,options.page,options.pageSize??10,10);
+ const accounts=db.prepare('SELECT user_id AS userId,username,display_name AS displayName,is_admin AS isAdmin,must_change_password AS mustChangePassword,disabled_at AS disabledAt FROM local_accounts'+where+' ORDER BY is_admin DESC,created_at,user_id LIMIT ? OFFSET ?').all(...params,pageSize,offset) as Array<Pick<LocalAccount,'userId'|'username'|'displayName'|'isAdmin'|'mustChangePassword'|'disabledAt'>>;
+ return {accounts:accounts.map(a=>({userId:a.userId,username:a.username,displayName:a.displayName,isAdmin:Boolean(a.isAdmin),disabled:Boolean(a.disabledAt),mustChangePassword:Boolean(a.mustChangePassword),families:main.prepare('SELECT family_id AS familyId,role FROM family_members WHERE user_id=?').all(a.userId)})),families:main.prepare('SELECT id,name,owner_user_id AS ownerUserId FROM families ORDER BY created_at,id').all(),total,page,pageSize};
 }
 export function localAccountDirectory(event:H3Event){
   if(!localAuthRequired())fail('仅独立登录模式支持账号管理',404);

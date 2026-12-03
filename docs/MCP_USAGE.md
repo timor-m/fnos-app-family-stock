@@ -2,6 +2,8 @@
 
 [文档索引](README.md)
 
+Docker 的家藏确认页面使用应用根地址，例如 `http://NAS地址:3333/`。飞牛原生包的确认页面继续使用 `/app/fnos-app-family-stock/`。旧 Docker 确认地址会兼容跳转，保存过的旧入口在读取时转换为根地址。Docker 根路径调整包含在待发布的 1.0.5 中。
+
 ## 兼容方式
 
 本版提供标准 MCP Streamable HTTP、工具发现与调用，使用官方 `@modelcontextprotocol/sdk` 1.32.2；当前 SDK 协议版本为 2025-11-25，向后兼容范围以 SDK 协商结果为准。

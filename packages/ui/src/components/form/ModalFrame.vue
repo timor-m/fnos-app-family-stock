@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   titleId?: string;
   compact?: boolean;
   panelClass?: string;
+  nested?: boolean;
 }>(), {
   description: "",
   titleId: "",
@@ -30,7 +31,7 @@ useOverlay(toRef(props, "open"), panel, close);
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="modal-backdrop" @click.self="close">
+    <div v-if="open" class="modal-backdrop" :class="{ 'nested-modal-backdrop': nested }" @mousedown="nested && $event.stopPropagation()" @touchstart="nested && $event.stopPropagation()" @click.self="close">
       <section ref="panel" tabindex="-1" :aria-busy="busy || undefined"
         class="modal"
         :class="[compact ? 'compact-modal' : '', panelClass]"

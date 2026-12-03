@@ -28,7 +28,7 @@ import UnitField from "./form/UnitField.vue";
 import QuantityInput from "./QuantityInput.vue";
 import { apiUrl, request } from "../utils/api";
 
-type StoragePlace = { id: string; name: string };
+import type {StoragePlace} from "../types/api";
 type Location = { id: string; name: string; isDefault: boolean; storagePlaces?: StoragePlace[] };
 type Family = { id: string; name: string; locations: Location[] };
 type Category = {
@@ -1508,7 +1508,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   gap: 5px;
   border: 1px solid var(--line-strong);
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--surface);
   color: var(--text);
   padding: 0 8px;
   font-size: 10px;
@@ -1871,7 +1871,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   .photo-step .image-picker:has(img) .image-action {
     inset: auto 0 0;
     border-radius: 0;
-    background: rgba(255, 255, 255, 0.94);
+    background: var(--surface);
   }
   .quick-single .image-picker:has(img) .image-action { min-height: 24px; font-size: 11px; }
   .quick-single .upload-progress,

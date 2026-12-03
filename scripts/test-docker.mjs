@@ -20,7 +20,7 @@ async function start(tag=image){
     '-e','APP_ORIGINS=https://nas.example:8443,https://nas.example:9024,http://nas.lan:3333'
   ]:[];
   docker(['run','-d','--name',name,'--init','-p','127.0.0.1::3333','-v',`${volume}:/data`,'-e','TRIM_SYS_MACHINE_ID=synthetic-fnos-device-not-for-docker','-e','FNOS_SOCKET_PATH=/tmp/incorrect-fnos.sock',...replacementEnvironment,'-e','OCR_POLL_INTERVAL_MS=500',tag]);
-  const address=docker(['port',name,'3333/tcp']);base=`http://${address}/app/fnos-app-family-stock`;
+  const address=docker(['port',name,'3333/tcp']);base=`http://${address}`;
   const deadline=Date.now()+60000;
   while(Date.now()<deadline){try{if((await fetch(base+'/healthz')).ok){const page=await fetch(base+'/');assert.equal(page.status,200);assert.match(await page.text(),/<div id="app">/);return;}}catch{}await new Promise(r=>setTimeout(r,100));}
   throw Error('Container did not become ready: '+docker(['logs',name]));
@@ -53,6 +53,21 @@ print("Slim OCR dependencies verified")
     db.prepare('INSERT INTO app_settings(setting_key,value_json)VALUES(?,?)').run('x-client-id',JSON.stringify(${JSON.stringify(clientId)}));db.close();
   `);
   await start();
+  const rootPage=await fetch(base+'/');
+  const rootHtml=await rootPage.text();
+  assert.equal(rootPage.status,200);
+  const assetPath=rootHtml.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(assetPath,'Docker page references root-relative JavaScript assets');
+  assert.equal((await fetch(base+assetPath)).status,200);
+  const legacy='/app/fnos-app-family-stock';
+  for(const [path,target] of [[legacy,'/'],[legacy+'/','/'],[legacy+'/inventory?search=milk','/inventory?search=milk']]){
+    const redirected=await fetch(base+path,{redirect:'manual'});
+    assert.equal(redirected.status,308);
+    assert.equal(redirected.headers.get('location'),target);
+  }
+  const legacyPost=await fetch(base+legacy+'/api/auth/login',{method:'POST',body:'{}',redirect:'manual'});
+  assert.equal(legacyPost.status,308);
+  assert.equal(legacyPost.headers.get('location'),'/api/auth/login');
   for(const path of ['session','dashboard','about','feedback/tickets','media/missing','backups','agent/settings'])assert.equal((await api(path)).status,401,path);
   assert.equal((await api('session','GET',undefined,{'x-trim-userid':'spoof','x-trim-isadmin':'true'})).status,401);
   const state=(await api('auth/status')).data.data;assert.equal(state.required,true);
@@ -61,11 +76,20 @@ print("Slim OCR dependencies verified")
   let login;
   if(state.configured){login=await api('auth/login','POST',{username:'admin',password:'admin'});assert.equal(login.status,200);cookie=login.cookie;assert.equal((await api('auth/status')).data.data.mustChangePassword,true);assert.equal((await api('dashboard')).status,403);const changed=await api('auth/password','POST',{currentPassword:'admin',password:'synthetic-test-password'});assert.equal(changed.status,200,JSON.stringify(changed.data));cookie=changed.cookie;}
   else{login=await api('auth/setup','POST',{username:'admin',password:'synthetic-test-password'});assert.equal(login.status,200,JSON.stringify(login.data));cookie=login.cookie;}
+  const migrated=await fetch(base+legacy+'/inventory',{headers:{cookie},redirect:'manual'});
+  const migratedCookies=migrated.headers.getSetCookie();
+  assert.ok(migratedCookies.some(value=>value.startsWith(cookie+';')&&/Path=\/(?:;|$)/.test(value)));
+  assert.ok(migratedCookies.some(value=>value.includes('Path='+legacy+'/')&&/Max-Age=0|Expires=/i.test(value)));
+  assert.equal((await api('config')).data.data.gatewayPrefix,'');
+  const agentRoot=await api('agent/settings','PUT',{enabled:false,publicUrl:'',consoleUrl:base});
+  assert.equal(agentRoot.status,200);
+  assert.equal(agentRoot.data.data.consoleUrl,base);
+  console.log('Docker root-path validation passed: root assets/API, legacy redirects, migrated session cookie and MCP confirmation address.');
   assert.equal((await api('auth/setup','POST',{username:'other',password:'synthetic-other-password'})).status,409);
   assert.equal((await api('session')).data.data.isAdmin,true);
   assert.equal((await api('feedback-transport')).data.data.machineIdAvailable,false);
   assert.equal(stored('x-client-id'),clientId);
-  const about=(await api('about')).data.data;assert.equal(about.database.schemaVersion,9);
+  const about=(await api('about')).data.data;assert.equal(about.database.schemaVersion,12);
   const dashboard=await api('dashboard');assert.equal(dashboard.status,200);
   const backupPath=`/data/backups/before-update-${about.appVersion}.sqlite`;
   const dbEvidence=JSON.parse(containerNode(`

@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import {readListPage} from '../utils/list-loading';
+import type {PageResult} from '../types/api';
+import type {FeedbackEvent} from '../utils/feedback-service';
 import { useRoute } from "vue-router";
 
 import { computed, nextTick, onMounted, watch, onDeactivated, onBeforeUnmount, ref } from "vue";
 import { ArrowLeft, CircleHelp, Lightbulb, Check, ChevronRight, Copy, MessageSquare, Plus, Search, X, LoaderCircle, RefreshCw } from "@lucide/vue";
 import FeedbackAttachments from "./FeedbackAttachments.vue";
 import FeedbackAttachmentPicker from "./FeedbackAttachmentPicker.vue";
+import ListPagination from "./ListPagination.vue";
 
 import { copyTextToClipboard } from "../utils/clipboard";
 import { useOverlay } from "../composables/useOverlay";
@@ -30,20 +34,38 @@ const uploaded=new WeakMap<File,{key:string;id?:number;at?:number}>();
 const { hasUnreadFeedback, updateFeedbackTickets, rememberFeedback: remember } = useFeedbackNotifications();
 function present(raw:FeedbackTicket):Feedback {return {raw,id:raw.number,title:raw.title,category:feedbackCategory[raw.category]||raw.category,status:feedbackStatus[raw.status]||raw.status,description:raw.description||'',reply:raw.fixedVersion?'修复版本 '+raw.fixedVersion:'更新于 '+new Date(raw.updatedAt).toLocaleString()};}
 let listSequence=0, detailSequence=0;
-async function loadList() {
+async function loadList(targetPage=page.value,append=false) {
   const seq=++listSequence;loading.value=true;listError.value='';
-  const params=new URLSearchParams({page:String(page.value),pageSize:'20'});
+  const params=new URLSearchParams({pageSize:'20'});
   if(query.value.trim()) params.set(/^(?:[BSO]\d{4,20}|FB-\d{4}-\d{6,20})$/i.test(query.value.trim())?'number':'q',/^(?:[BSO]\d|FB-)/i.test(query.value.trim())?query.value.trim().toUpperCase():query.value.trim());
-  try {const result=await requestFeedback<{items:FeedbackTicket[];total:number}>('tickets?'+params);if(seq===listSequence){mine.value=result.items.map(present);total.value=result.total;updateFeedbackTickets(result.items);}}
-  catch(e){if(seq===listSequence) listError.value=e instanceof Error?e.message:'反馈加载失败';}
-  finally {if(seq===listSequence) loading.value=false;}
+  async function fetchPage(n:number):Promise<PageResult<FeedbackTicket>>{
+    const query=new URLSearchParams(params);query.set('page',String(n));
+    const result=await requestFeedback<{items:FeedbackTicket[];total:number}>('tickets?'+query);
+    const lastPage=Math.max(1,Math.ceil(result.total/20));
+    if(n>lastPage)return fetchPage(lastPage);
+    return {...result,page:n,pageSize:20};
+  }
+  try {
+    const result=await readListPage(fetchPage,targetPage,mine.value.map(item=>item.raw),item=>item.number,append);
+    if(seq===listSequence){mine.value=result.items.map(present);page.value=result.page;total.value=result.total;updateFeedbackTickets(result.items);}
+  } catch(e){if(seq===listSequence)listError.value=e instanceof Error?e.message:'反馈加载失败';}
+  finally{if(seq===listSequence)loading.value=false;}
 }
-async function loadDetail() {
-  if(!selected.value) return;
+async function loadDetail(targetPage=eventPage.value,append=false):Promise<boolean|undefined> {
+  if(!selected.value)return;
   const number=selected.value.id,seq=++detailSequence;detailError.value='';detailLoading.value=true;
-  try {const result=await requestFeedback<FeedbackTicket>('tickets/'+number+'?eventPage='+eventPage.value+'&eventPageSize=10');if(seq===detailSequence&&selected.value?.id===number){selected.value=present(result);remember(result);return true;}}
-  catch(e){if(seq===detailSequence)detailError.value=e instanceof Error?e.message:'详情加载失败';}
-  finally {if(seq===detailSequence)detailLoading.value=false;}
+  type EventPage=PageResult<FeedbackEvent>&{ticket:FeedbackTicket};
+  async function fetchPage(n:number):Promise<EventPage>{
+    const ticket=await requestFeedback<FeedbackTicket>('tickets/'+number+'?eventPage='+n+'&eventPageSize=10');
+    const total=ticket.eventTotal??ticket.events?.length??0,lastPage=Math.max(1,Math.ceil(total/10));
+    if(n>lastPage)return fetchPage(lastPage);
+    return {ticket,items:ticket.events||[],total,page:n,pageSize:10};
+  }
+  try {
+    const result=await readListPage(fetchPage,targetPage,selected.value.raw.events||[],item=>String(item.id),append);
+    if(seq===detailSequence&&selected.value?.id===number){selected.value=present({...result.ticket,events:result.items});eventPage.value=result.page;remember(result.ticket);return true;}
+  }catch(e){if(seq===detailSequence)detailError.value=e instanceof Error?e.message:'详情加载失败';}
+  finally{if(seq===detailSequence)detailLoading.value=false;}
 }
 async function refreshDetail() {
   if(actionBusy.value || detailLoading.value) return;
@@ -167,7 +189,6 @@ function sortedProgress(events: FeedbackTicket['events']) {
   });
 }
 function latestProgressId(raw: FeedbackTicket) {
-  if (eventPage.value !== 1) return null;
   const events = raw.events ?? [];
   const latest = sortedProgress(events)[0];
   if (!latest) return null;
@@ -206,7 +227,7 @@ function progressActor(actorType: string) {
               <span class="skeleton-status" />
             </div>
           </div>
-          <p v-if="listError" class="feedback-list-error" role="alert">{{ listError }} <button class="feedback-secondary" @click="loadList">重试</button></p>
+          <p v-if="listError" class="feedback-list-error" role="alert">{{ listError }} <button class="feedback-secondary" @click="loadList()">重试</button></p>
           <div v-if="!loading && !listError && !items.length" class="feedback-empty">
             <MessageSquare :size="32" /><h3>{{ query ? '没有找到匹配的反馈' : '还没有提交过反馈' }}</h3>
             <p>{{ query ? '试试其他关键词或完整编号' : '提交后会生成编号，方便查看进度和在群里跟进。' }}</p>
@@ -218,7 +239,7 @@ function progressActor(actorType: string) {
           </button>
         </div>
       </section>
-      <div v-if="total > 20" class="list-toolbar"><button class="feedback-secondary" :disabled="page===1 || loading" @click="page--;loadList()">上一页</button><span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="feedback-secondary" :disabled="page*20>=total || loading" @click="page++;loadList()">下一页</button></div>
+      <ListPagination :error="listError" :page="page" :total="total" :page-size="20" :pending="loading" label="反馈工单分页" @update:page="next=>loadList(next,next===page+1)"/>
     </template>
 
     <template v-else>
@@ -228,7 +249,7 @@ function progressActor(actorType: string) {
         <div class="detail-section"><h4>问题描述</h4><p class="description">{{ selected.description }}</p></div>
         <div v-if="selected.raw.attachments?.length" class="detail-section"><h4>问题附件 · {{ selected.raw.attachments.length }} 个</h4><FeedbackAttachments :attachments="selected.raw.attachments" /></div>
         <div v-if="selected.raw.reproductionSteps" class="detail-section"><h4>复现步骤</h4><p class="description">{{ selected.raw.reproductionSteps }}</p></div>
-        <div class="detail-section"><h4 class="feedback-progress-heading">处理进度<button type="button" class="plain-icon-button" :disabled="actionBusy || detailLoading" :aria-busy="detailLoading" :aria-label="detailLoading ? '正在刷新进度' : '刷新进度'" :title="detailLoading ? '正在刷新进度' : '刷新进度'" @click="refreshDetail"><RefreshCw :size="15" :class="{ 'spin-icon': detailLoading }" aria-hidden="true" /></button></h4><p v-if="selected.raw.fixedVersion">修复版本：{{ selected.raw.fixedVersion }}</p><p v-if="detailError" role="alert">{{ detailError }}</p><ol class="feedback-timeline"><li v-for="event in sortedProgress(selected.raw.events)" :key="event.id" :class="{ 'is-latest': latestProgressId(selected.raw) === event.id }"><div class="feedback-event-heading"><span v-if="latestProgressId(selected.raw) === event.id" class="feedback-latest">最新</span><strong :class="event.actorType === 'admin' ? 'is-admin' : event.actorType === 'user' ? 'is-user' : 'is-system'">{{ progressActor(event.actorType) }}</strong><span v-if="event.toStatus" class="feedback-status" :class="feedbackStatusTone(event.toStatus)">{{ feedbackStatus[event.toStatus] }}</span><span v-else class="feedback-reply-kind">补充回复</span></div><p>{{ new Date(event.createdAt).toLocaleString() }}<span v-if="event.fixedVersion"> · 修复版本 {{ event.fixedVersion }}</span></p><p v-if="event.content" class="description">{{ event.content }}</p><FeedbackAttachments v-if="event.attachments?.length" :attachments="event.attachments" /></li></ol><div v-if="(selected.raw.eventTotal||0)>10" class="list-toolbar"><button :disabled="eventPage===1||actionBusy" @click="eventPage--;loadDetail()">上一页</button><span>第 {{ eventPage }} 页</span><button :disabled="eventPage*10>=(selected.raw.eventTotal||0)||actionBusy" @click="eventPage++;loadDetail()">下一页</button></div></div>
+        <div class="detail-section"><h4 class="feedback-progress-heading">处理进度<button type="button" class="plain-icon-button" :disabled="actionBusy || detailLoading" :aria-busy="detailLoading" :aria-label="detailLoading ? '正在刷新进度' : '刷新进度'" :title="detailLoading ? '正在刷新进度' : '刷新进度'" @click="refreshDetail"><RefreshCw :size="15" :class="{ 'spin-icon': detailLoading }" aria-hidden="true" /></button></h4><p v-if="selected.raw.fixedVersion">修复版本：{{ selected.raw.fixedVersion }}</p><p v-if="detailError" role="alert">{{ detailError }}</p><ol class="feedback-timeline"><li v-for="event in sortedProgress(selected.raw.events)" :key="event.id" :class="{ 'is-latest': latestProgressId(selected.raw) === event.id }"><div class="feedback-event-heading"><span v-if="latestProgressId(selected.raw) === event.id" class="feedback-latest">最新</span><strong :class="event.actorType === 'admin' ? 'is-admin' : event.actorType === 'user' ? 'is-user' : 'is-system'">{{ progressActor(event.actorType) }}</strong><span v-if="event.toStatus" class="feedback-status" :class="feedbackStatusTone(event.toStatus)">{{ feedbackStatus[event.toStatus] }}</span><span v-else class="feedback-reply-kind">补充回复</span></div><p>{{ new Date(event.createdAt).toLocaleString() }}<span v-if="event.fixedVersion"> · 修复版本 {{ event.fixedVersion }}</span></p><p v-if="event.content" class="description">{{ event.content }}</p><FeedbackAttachments v-if="event.attachments?.length" :attachments="event.attachments" /></li></ol><ListPagination :error="detailError" :page="eventPage" :total="selected.raw.eventTotal||0" :page-size="10" :pending="actionBusy||detailLoading" label="反馈进度分页" @update:page="next=>loadDetail(next,next===eventPage+1)"/></div>
         <div class="detail-section"><h4>补充说明</h4><textarea v-model="message" aria-label="补充说明" rows="3" maxlength="3000" :disabled="actionBusy" placeholder="补充问题情况，请勿填写家庭物品、个人信息或账号密钥" /><FeedbackAttachmentPicker v-model="messageAttachments" :key="selected.id" :disabled="actionBusy" @editing="editingImage = $event" /><div class="modal-actions"><button class="feedback-secondary" :disabled="actionBusy||(!message.trim()&&!messageAttachments.length)" @click="updateFeedback('message')">{{ actionBusy ? '发送中…' : '发送补充' }}</button><button v-if="selected.raw.status==='released_pending_verification'" class="feedback-primary" :disabled="actionBusy" @click="updateFeedback('confirm')">确认已解决</button><button v-if="['released_pending_verification','resolved'].includes(selected.raw.status)" class="feedback-secondary" :disabled="actionBusy||!message.trim()" @click="updateFeedback('reopen')">仍未解决</button></div></div>
         <details v-if="selected.raw.environment" class="environment-info detail-section"><summary>提交时的环境信息</summary><dl><div v-for="item in feedbackSnapshotDisplay(selected.raw.environment)" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div></dl></details>
         <footer><span>请通过反馈编号跟进问题；如需紧急了解处理进展，可在 QQ 群发送此编号进行跟进。</span><button class="feedback-secondary" @click="copyNumber"><Copy :size="15" />复制编号</button></footer>
@@ -297,7 +318,7 @@ h3 { font-size: 16px; line-height: 1.6; } h4 { font-size: 16px; }
 p { color: var(--muted); font-size: 12px; line-height: 1.8; }
 .feedback-hero p { margin-top: 5px; word-break: keep-all; overflow-wrap: break-word; }
 .feedback-primary,.feedback-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 15px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.feedback-primary { border: 1px solid var(--brand); background: var(--brand); color: white; }
+.feedback-primary { border: 1px solid var(--green-button,var(--brand)); background: var(--green-button,var(--brand)); color: white; }
 .feedback-primary:hover { background: var(--brand-strong); }
 .feedback-secondary { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .feedback-card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
@@ -354,7 +375,7 @@ button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-
 .environment-preview { padding: 11px 12px; border-radius: 10px; background: var(--fill-2); font-size: 12px; }.environment-preview summary { cursor: pointer; }.environment-preview span { color: var(--muted); margin-left: 8px; }.environment-preview p { margin-top: 10px; }
 footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 18px; }footer > span { font-size: 12px; color: var(--muted); }
 .success-card { display: grid; justify-items: center; gap: 16px; padding: 40px 24px; text-align: center; }.number-box { display: grid; justify-items: center; gap: 12px; width: min(100%, 320px); padding: 24px; border-radius: 14px; background: var(--fill-2); }.number-box > span { font-size: 12px; color: var(--muted); }.number-box strong { font-size: 28px; letter-spacing: .05em; }
-.feedback-detail { padding: 26px; }.feedback-detail header { display: grid; gap: 8px; min-width: 0; }.feedback-detail header .row-meta { align-items: center; min-width: 0; }.feedback-detail header .feedback-status { margin-left: auto; }.feedback-detail header h3 { margin-top: 0; min-width: 0; overflow-wrap: break-word; word-break: keep-all; }.detail-section { margin-top: 26px; }.detail-section > p { margin-top: 10px; }.description { white-space: pre-wrap; overflow-wrap: anywhere; }.feedback-timeline { padding: 0 0 0 18px; margin: 18px 0 24px; border-left: 2px solid var(--brand-soft); list-style: none; }.feedback-timeline li { position: relative; margin-bottom: 20px; min-width: 0; }.feedback-timeline li::before { content: ''; position: absolute; left: -24px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); border: 2px solid var(--surface); }.feedback-timeline li.is-latest { margin-bottom: 16px; padding: 10px 12px 2px; border: 1px solid var(--brand-soft); border-radius: 12px; background: var(--brand-softer); }.feedback-timeline li.is-latest::before { width: 12px; height: 12px; left: -25px; top: 16px; background: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }.feedback-event-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }.feedback-timeline strong { font-size: 14px; font-weight: 600; }.feedback-timeline .is-admin { color: var(--brand-strong); }.feedback-timeline .is-user { color: var(--ink-2); }.feedback-timeline .is-system { color: var(--info); }.feedback-latest { padding: 2px 8px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12px; font-weight: 600; }.feedback-reply-kind { color: var(--muted); font-size: 12px; }
+.feedback-detail { padding: 26px; }.feedback-detail header { display: grid; gap: 8px; min-width: 0; }.feedback-detail header .row-meta { align-items: center; min-width: 0; }.feedback-detail header .feedback-status { margin-left: auto; }.feedback-detail header h3 { margin-top: 0; min-width: 0; overflow-wrap: break-word; word-break: keep-all; }.detail-section { margin-top: 26px; }.detail-section > p { margin-top: 10px; }.description { white-space: pre-wrap; overflow-wrap: anywhere; }.feedback-timeline { padding: 0 0 0 18px; margin: 18px 0 24px; border-left: 2px solid var(--brand-soft); list-style: none; }.feedback-timeline li { position: relative; margin-bottom: 20px; min-width: 0; }.feedback-timeline li::before { content: ''; position: absolute; left: -24px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); border: 2px solid var(--surface); }.feedback-timeline li.is-latest { margin-bottom: 16px; padding: 10px 12px 2px; border: 1px solid var(--brand-soft); border-radius: 12px; background: var(--brand-softer); }.feedback-timeline li.is-latest::before { width: 12px; height: 12px; left: -25px; top: 16px; background: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }.feedback-event-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }.feedback-timeline strong { font-size: 14px; font-weight: 600; }.feedback-timeline .is-admin { color: var(--brand-strong); }.feedback-timeline .is-user { color: var(--ink-2); }.feedback-timeline .is-system { color: var(--info); }.feedback-latest { padding: 2px 8px; border-radius: 999px; background: var(--green-button,var(--brand)); color: #fff; font-size: 12px; font-weight: 600; }.feedback-reply-kind { color: var(--muted); font-size: 12px; }
 .feedback-progress-heading { display: flex; align-items: center; gap: 6px; }
 button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 @media(max-width:600px) {
@@ -375,7 +396,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
   .modal-heading { padding: 12px 16px 14px; }
   .feedback-form { flex: 1; }
   .feedback-form-body { padding: 16px; flex: 1; }
-  .modal-footer { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); gap: 8px; }
+  .modal-footer { padding: 8px 16px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
   .modal-actions > button { flex: 1; min-height: 44px; }
 }
 .environment-info { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill-2); }

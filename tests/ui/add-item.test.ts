@@ -3,7 +3,7 @@ import {flushPromises,mount} from '@vue/test-utils';
 import AddItemModal from '../../packages/ui/src/components/AddItemModal.vue';
 import AppShell from '../../packages/ui/src/layouts/AppShell.vue';
 import SubscriptionsPage from '../../packages/ui/src/components/SubscriptionsPage.vue';
-vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn().mockResolvedValue([]),apiUrl:(p:string)=>'/api/'+p}));
+vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn().mockResolvedValue({items:[],total:0,page:1,pageSize:20,monthlyTotals:[]}),apiUrl:(p:string)=>'/api/'+p}));
 import {request} from '../../packages/ui/src/utils/api';
 const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());vi.mocked(request).mockClear();});
@@ -17,7 +17,7 @@ it('does not offer ordinary family members a subscription mutation entry',()=>{
 });
 it('opens the type chooser from the central button instead of immediately opening the camera',async()=>{
  const family={id:'f',name:'家庭',locations:[]} as any;
- const w=mount(AppShell,{props:{activeView:'overview',families:[family],selectedFamilyId:'f',currentFamily:family,selectedLocationId:'',dashboard:null,serverOnline:true,searchEnabled:false,searchQuery:'',searchPlaceholder:''}});wrappers.push(w);
+ const w=mount(AppShell,{props:{activeView:'overview',families:[family],selectedFamilyId:'f',currentFamily:family,selectedLocationId:'',dashboard:null,serverOnline:true}});wrappers.push(w);
  await w.get('.mobile-add[aria-label="新增"]').trigger('click');expect(w.emitted('open-add')).toHaveLength(1);expect(w.emitted('open-photo-intake')).toBeUndefined();
  await w.setProps({currentFamily:null});expect(w.get('.mobile-add').attributes('disabled')).toBeDefined();
 });

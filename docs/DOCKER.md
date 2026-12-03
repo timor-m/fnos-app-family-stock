@@ -18,9 +18,13 @@ FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.4
 
 ## 访问路径与首次登录
 
-容器沿用应用路径 `/app/fnos-app-family-stock/`。访问 `/` 会返回 HTTP 302 并跳转到该路径。网页资源、API、登录 Cookie 的 Path 和健康检查均使用此路径，反向代理需要保留完整路径。健康检查地址为 `/app/fnos-app-family-stock/healthz`。
+从 1.0.5 起，Docker 默认使用根路径 `/`，网页、资源和 API 分别位于 `/`、`/assets/`、`/api/`，登录 Cookie 的 Path 为 `/`，健康检查为 `/healthz`。飞牛原生包继续使用 `/app/fnos-app-family-stock/` 前缀。
 
-以下 Nginx 示例将整个站点转发到容器，保留浏览器访问的 Host 与端口。外部 HTTPS 来源还需按后面的说明加入 `APP_ORIGIN` 或 `APP_ORIGINS`。
+Docker 旧地址保留兼容跳转。例如 `/app/fnos-app-family-stock/inventory?search=milk` 返回 HTTP 308 并跳转至 `/inventory?search=milk`，查询参数保留，POST 请求也保留原方法和请求体。从旧地址访问时，会迁移仍有效的登录 Cookie 并清除旧路径 Cookie。已有库存、账号和会话继续使用原数据卷。
+
+已发布的 1.0.4 使用原前缀，访问 `/` 会自动跳转到旧入口。
+
+以下 Nginx 示例将整个站点转发到容器，保留完整请求路径、浏览器访问的 Host 与端口。外部 HTTPS 来源还需按后面的说明加入 `APP_ORIGIN` 或 `APP_ORIGINS`。
 
 ```nginx
 location / {
@@ -29,9 +33,9 @@ location / {
 }
 ```
 
-打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
+打开 `http://NAS地址:3333/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
 
-自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /app/fnos-app-family-stock/api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /app/fnos-app-family-stock/api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /app/fnos-app-family-stock/api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
+自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
 
 “我的 → 账号安全”上方显示当前登录账号（只读），并提供修改密码和退出登录；同页下方的“本地账号管理”仅应用管理员可见，可新增普通账号、重置密码、停用、启用和删除账号，并为每个账号分配家庭及角色（成员、家庭管理员、所有者）。普通账号没有全局账号管理权限；家庭管理员也不等于应用管理员。管理员账号不能停用或删除。
 
@@ -92,7 +96,7 @@ docker compose logs --tail=100
 
 更新前可在应用内导出备份；数据库有结构更新时，服务会复用现有迁移流程并生成升级前 SQLite 备份。不要使用 `docker compose down -v`，该选项会删除数据卷。回退旧程序前应确认数据库版本兼容，必要时使用对应版本的完整备份恢复。
 
-镜像健康检查访问 `/app/fnos-app-family-stock/healthz`，业务 API、图片和反馈都要求登录。独立 MCP 入口继续使用自己的 Bearer Token，不能拿登录 Cookie 调用，也不能拿 Agent Token 管理网页配置。
+镜像健康检查访问 `/healthz`，业务 API、图片和反馈都要求登录。独立 MCP 入口继续使用自己的 Bearer Token，不能拿登录 Cookie 调用，也不能拿 Agent Token 管理网页配置。
 
 
 ## OCR 依赖
@@ -121,7 +125,7 @@ DOCKER_TEST_IMAGE=family-stock:iteration node scripts/test-docker-restore.mjs
 
 ## 反向代理与多个访问入口
 
-`APP_ORIGINS` 为待发布的 1.0.5 新增配置。已发布的 1.0.4 使用单个 `APP_ORIGIN`，可包含端口。
+`APP_ORIGINS` 为 1.0.5 新增配置。已发布的 1.0.4 使用单个 `APP_ORIGIN`，可包含端口。
 
 直接通过 NAS 的 HTTP 端口访问时，浏览器 Origin 与容器收到的地址一致即可通过来源校验。反代改变 Host、协议或端口时，在 Compose 的 `environment` 中声明浏览器实际访问的 origin。单个入口可继续使用 `APP_ORIGIN`，多个入口使用逗号分隔的 `APP_ORIGINS`，两者会共同生效。
 

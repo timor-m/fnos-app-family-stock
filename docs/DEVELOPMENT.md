@@ -81,6 +81,14 @@ TRIM_PKGVAR/log
 
 应用升级时，只要 fnOS 的持久化数据目录不被删除，SQLite 数据库、图片、OCR 虚拟环境、AI 加密密钥和日志不会随应用包重装丢失。备份/迁移时必须同时保留数据库、图片目录和 `secrets/` 目录，否则已保存的 AI API Key 无法解密。若用户在 fnOS 卸载时选择同时删除应用数据，则上述持久化数据也会被清除。
 
+## Docker 构建
+
+```sh
+docker build -t family-stock:local .
+```
+
+Dockerfile 在构建前端和服务端时设置 `APP_DEPLOYMENT=docker`，生成根路径产物。普通本地开发与 fnOS 打包继续生成带应用前缀的产物，构建产物需与部署方式对应。
+
 ## fnOS 打包
 
 生成 `app.tgz`：

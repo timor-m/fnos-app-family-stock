@@ -1,3 +1,4 @@
+import {loadNext} from './helpers/load-next';
 import {afterEach,expect,it,vi} from 'vitest';
 import {mount,flushPromises} from '@vue/test-utils';
 import BackupSettingsPanel from '../../packages/ui/src/components/BackupSettingsPanel.vue';
@@ -8,7 +9,7 @@ const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{for(const wrapper of wrappers.splice(0))wrapper.unmount();vi.useRealTimers();vi.clearAllMocks();});
 const manifest={appVersion:'1.0.7',schemaVersion:8,createdAt:'2026-11-29T01:00:00Z',fileCount:5,totalBytes:1024,counts:{families:1,products:2,media_assets:1}};
 const empty=()=>({backups:[],running:null,recovery:null,limits:{compressed:2*1024**3,expanded:10*1024**3,files:50000}});
-function button(wrapper:ReturnType<typeof mount>,text:string){return wrapper.findAll('button').find(item=>item.text()===text)!;}
+function button(wrapper:ReturnType<typeof mount>,text:string){return wrapper.findAll('button').find(item=>item.text()===text||item.attributes('aria-label')===text)!;}
 it('device admins see backup settings but an ordinary family admin does not',()=>{
   const props={profileName:'用户',profileUid:'2000',profileRoleLabel:'管理员',session:{authenticated:true,uid:'2000',username:'用户',isAdmin:false},currentFamily:null,families:[],familyMembers:{},canManageFamily:true,expandedProfileSection:null,expandedFamilyTreeId:'',selectedFamilyId:'',dashboard:null,refreshing:false,ocrStatus:null,aiStatus:null,systemStatus:null};
   const regular=mount(ProfilePage,{props});wrappers.push(regular);expect(regular.text()).not.toContain('备份与恢复');
@@ -45,6 +46,9 @@ it('migration requires validation and explicit confirmation, then permits family
   const upload=wrapper.get('input[type=file]');Object.defineProperty(upload.element,'files',{value:[new File(['backup'],'data.tar.gz')],configurable:true});await upload.trigger('change');
   await button(wrapper,'上传并校验').trigger('click');await flushPromises();await vi.advanceTimersByTimeAsync(1000);await flushPromises();
   expect(wrapper.text()).toContain('校验通过');expect(wrapper.find('option[value=same]').exists()).toBe(false);
+  expect(wrapper.get('.backup-restore-warning').text()).toContain('替换当前数据');
+  expect(wrapper.findAll('.backup-restore-warning li')).toHaveLength(3);
+  expect(wrapper.get('.backup-restore-warning').text()).toContain('自动回滚');
   expect(button(wrapper,'备份当前数据并恢复').attributes('disabled')).toBeDefined();await wrapper.get('input[autocomplete=off]').setValue('恢复数据');
   await wrapper.get('.backup-preview form').trigger('submit');await flushPromises();
   const restore=vi.mocked(request).mock.calls.find(([path])=>path==='backups/restore')!;expect(JSON.parse(restore[1]!.body as string)).toMatchObject({validationId:'validated',mode:'migration',confirmation:'恢复数据'});
@@ -64,7 +68,40 @@ it('Docker recovery chooses real local accounts and offers account management in
  expect(w.find('input[list=backup-users]').exists()).toBe(false);expect(w.find('a[href=account]').text()).toBe('管理账号');
  expect(button(w,'分配家庭数据权限').attributes('disabled')).toBeDefined();
  const {default:FormSelect}=await import('../../packages/ui/src/components/form/FormSelect.vue');
- const picker=w.findComponent(FormSelect);expect(picker.props('options')).toContainEqual({value:'local_member',label:'小明（alice）'});
+ const picker=w.findAllComponents(FormSelect).find(picker=>picker.props('ariaLabel')==='目标本地账号')!;expect(picker.props('options')).toContainEqual({value:'local_member',label:'小明（alice）'});
  picker.vm.$emit('update:modelValue','local_member');await flushPromises();await w.get('form.form-grid').trigger('submit');await flushPromises();
  const assignment=vi.mocked(request).mock.calls.find(([path])=>path==='backups/assign')!;expect(JSON.parse(assignment[1]!.body as string).userId).toBe('local_member');
+});
+
+it('paginates backup files and maintenance jobs independently and follows the server after deleting the last page',async()=>{
+ let deleted=false;
+ vi.mocked(request).mockImplementation(async(path,init)=>{
+  if(init?.method==='DELETE'){deleted=true;return {deleted:true};}
+  const params=new URL(String(path),'http://local/').searchParams;
+  const requested=Number(params.get('page')||1),page=deleted?Math.min(2,requested):requested,jobsPage=Number(params.get('jobsPage')||1);
+  return {...empty(),backups:[{id:'backup-'+page,kind:'manual',bytes:123,createdAt:manifest.createdAt,manifest}],recentJobs:[{id:'job-'+jobsPage,createdAt:manifest.createdAt,kind:'export',status:'complete',phase:'维护记录 '+jobsPage}],pagination:{backups:{page,pageSize:20,total:deleted?40:41},jobs:{page:jobsPage,pageSize:20,total:41}}};
+ });
+ const w=mount(BackupSettingsPanel);wrappers.push(w);await flushPromises();
+ const files=()=>w.get('[aria-label="备份文件分页"]'),jobs=()=>w.get('[aria-label="维护任务分页"]');
+ await loadNext(w,'备份文件分页');await flushPromises();
+ await loadNext(w,'备份文件分页');await flushPromises();
+ expect(w.findAll('a[download]').map(link=>link.attributes('href'))).toEqual([1,2,3].map(page=>`/api/backups/backup-${page}/download`));
+ await loadNext(w,'维护任务分页');await flushPromises();
+ expect(vi.mocked(request).mock.calls.some(([url])=>String(url).includes('page=3')&&String(url).includes('jobsPage=2'))).toBe(true);expect(w.text()).toContain('维护记录 2');
+ await w.findAll('button').filter(b=>b.attributes('aria-label')==='删除备份').at(-1)!.trigger('click');await button(w,'确认删除').trigger('click');await flushPromises();
+ expect(w.findAll('a[download]').map(link=>link.attributes('href'))).toEqual([1,2].map(page=>`/api/backups/backup-${page}/download`));expect(files().text()).toContain('已全部加载');expect(jobs().text()).toContain('向下滚动加载更多');expect(w.text()).toContain('维护记录 1');expect(w.text()).toContain('维护记录 2');
+});
+it('assigns a migrated wardrobe independently of families and removes the completed assignment form',async()=>{
+ let assigned=false;
+ vi.mocked(request).mockImplementation(async(path,init)=>{
+  if(path==='auth/directory')return [{userId:'local_member',username:'alice',displayName:'小明'}];
+  if(path==='backups/assign'){assigned=true;return {assigned:true};}
+  return {...empty(),localAccounts:true,recovery:{restoreId:'restore',families:[],users:[],wardrobes:[{id:'private-profile',name:'旧衣橱',ownerName:assigned?'小明':'原持有人',pending:!assigned}]}};
+ });
+ const w=mount(BackupSettingsPanel);wrappers.push(w);await flushPromises();expect(w.text()).toContain('个人衣橱重新分配');expect(w.text()).not.toContain('迁移数据重新分配');
+ const {default:FormSelect}=await import('../../packages/ui/src/components/form/FormSelect.vue');
+ w.findAllComponents(FormSelect).find(p=>p.props('ariaLabel')==='衣橱新持有人')!.vm.$emit('update:modelValue','local_member');await flushPromises();
+ await w.get('form.backup-assignment').trigger('submit');await flushPromises();
+ const call=vi.mocked(request).mock.calls.find(([path])=>path==='backups/assign')!;expect(JSON.parse(String(call[1]?.body))).toEqual({wardrobeProfileId:'private-profile',userId:'local_member',displayName:''});
+ expect(w.text()).toContain('当前持有人：小明');expect(w.find('form.backup-assignment').exists()).toBe(false);
 });

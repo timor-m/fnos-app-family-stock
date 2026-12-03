@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue';
 import {Plus,ImagePlus,Check,Search} from '@lucide/vue';
+import {readListPage} from '../utils/list-loading';
 import {request,apiUrl} from '../utils/api';
 import {useConfirm} from '../composables/useConfirm';
 import {useToast} from '../composables/useToast';
@@ -8,12 +9,14 @@ import ModalFrame from './form/ModalFrame.vue';
 import FormSelect from './form/FormSelect.vue';
 import DateField from './form/DateField.vue';
 import SubscriptionCard from './SubscriptionCard.vue';
-import type {Subscription as Item} from '../types/api';
+import ListPagination from './ListPagination.vue';
+import type {Subscription as Item,PageResult} from '../types/api';
 import {cycleLabels as cycles} from '../utils/subscriptions';
 import {subscriptionPresets as presets} from '../utils/subscription-presets';
 const emit=defineEmits<{changed:[];createHandled:[];editHandled:[]}>();
 const props=defineProps<{familyId:string;canManage:boolean;createRequested?:boolean;editRequested?:string}>();
-const items=ref<Item[]>([]),loading=ref(false),busy=ref(false),error=ref(''),search=ref(''),filter=ref('active');
+const items=ref<Item[]>([]),loading=ref(false),busy=ref(false),error=ref(''),filter=ref('active');
+const page=ref(1),total=ref(0),pageSize=20,totals=ref<Array<{currency:string;amountCents:number}>>([]),editLoadingId=ref('');
 const open=ref(false),editing=ref<Item|null>(null),file=shallowRef<File|null>(null),preview=ref('');
 const logoPicker=ref<HTMLDetailsElement|null>(null);
 const logoLoading=ref(false),selectedPreset=ref(''),customCurrency=ref(false),logoSearch=ref('');
@@ -22,11 +25,19 @@ const matchingPresets=computed(()=>{const query=logoSearch.value.trim().toLowerC
 const empty=()=>({name:'',amount:'',currency:'CNY',cycle:'monthly',nextPaymentDate:'',platformUrl:'',cancelUrl:'',notes:'',status:'active',removeLogo:false});
 const form=ref(empty());
 const currencies=computed(()=>{const options=[{value:'CNY',label:'CNY · 人民币'},{value:'USD',label:'USD · 美元'},{value:'HKD',label:'HKD · 港币'},{value:'EUR',label:'EUR · 欧元'},{value:'JPY',label:'JPY · 日元'},{value:'GBP',label:'GBP · 英镑'},{value:'TWD',label:'TWD · 新台币'}];if(!options.some(option=>option.value===form.value.currency))options.push({value:form.value.currency,label:form.value.currency});options.push({value:'other',label:'其他币种…'});return options;});
-const {askConfirm}=useConfirm(),{showToast}=useToast();let initial='',generation=0,handledEditRequest='';
-const visible=computed(()=>items.value.filter(item=>(filter.value==='all'||item.status===filter.value)&&item.name.toLowerCase().includes(search.value.trim().toLowerCase())));
-const monthlyTotals=computed(()=>{const sums:Record<string,number>={};for(const item of items.value.filter(i=>i.status==='active'))sums[item.currency]=(sums[item.currency]||0)+item.amountCents*({weekly:52/12,monthly:1,quarterly:1/3,yearly:1/12}[item.cycle]||0);return Object.entries(sums).map(([currency,cents])=>`${currency} ${(cents/100).toFixed(2)}`).join(' / ');});
+const {askConfirm}=useConfirm(),{showToast}=useToast();let initial='',generation=0,handledEditRequest='',listSequence=0,resettingFilters=false;
+const monthlyTotals=computed(()=>totals.value.map(({currency,amountCents})=>`${currency} ${(amountCents/100).toFixed(2)}`).join(' / '));
 const logoUrl=(item:Item)=>apiUrl(`subscriptions/${item.id}/logo?v=${item.logoVersion}`);
-async function load(){const current=++generation,familyId=props.familyId;loading.value=true;error.value='';try{const result=await request<Item[]>(`subscriptions?familyId=${encodeURIComponent(familyId)}`);if(current===generation)items.value=result;}catch(e){if(current===generation)error.value=e instanceof Error?e.message:'读取订阅失败';}finally{if(current===generation)loading.value=false;}}
+async function load(targetPage=page.value,append=false){
+ const current=++listSequence,familyId=props.familyId;loading.value=true;error.value='';
+ const params=new URLSearchParams({familyId,page:String(targetPage),pageSize:String(pageSize),status:filter.value});
+ try{type SubscriptionPage=PageResult<Item>&{monthlyTotals:Array<{currency:string;amountCents:number}>};
+ const result=await readListPage<Item,SubscriptionPage>(n=>{const query=new URLSearchParams(params);query.set('page',String(n));return request<SubscriptionPage>(`subscriptions?${query}`);},targetPage,items.value,item=>item.id,append);
+  if(current===listSequence&&familyId===props.familyId){items.value=result.items;total.value=result.total;page.value=result.page;totals.value=result.monthlyTotals;}
+ }catch(e){if(current===listSequence)error.value=e instanceof Error?e.message:'读取订阅失败';}finally{if(current===listSequence)loading.value=false;}
+}
+function resetList(){items.value=[];page.value=1;total.value=0;void load(1);}
+
 function clearPreview(){if(preview.value)URL.revokeObjectURL(preview.value);preview.value='';file.value=null;selectedPreset.value='';}
 function edit(item:Item|null){logoSearch.value='';customCurrency.value=false;editing.value=item;form.value=item?{name:item.name,amount:(item.amountCents/100).toFixed(2),currency:item.currency,cycle:item.cycle,nextPaymentDate:item.nextPaymentDate,platformUrl:item.platformUrl,cancelUrl:item.cancelUrl,notes:item.notes,status:item.status,removeLogo:false}:empty();clearPreview();error.value='';initial=JSON.stringify(form.value);open.value=true;}
 async function close(){if(busy.value||logoLoading.value)return;if((JSON.stringify(form.value)!==initial||file.value)&&!await askConfirm({title:'放弃修改？',message:'尚未保存的订阅信息和 Logo 将丢失。',confirmText:'放弃修改'}))return;open.value=false;clearPreview();error.value='';}
@@ -58,26 +69,41 @@ async function action(item:Item,kind:'renew'|'delete'){if(busy.value)return;
  if(!await askConfirm({title:kind==='renew'?'确认已续费？':'删除订阅？',message:kind==='renew'?`确认 ${item.name} 已完成一期付费？下次日期将按${cycles[item.cycle]}推进一次。`:`将删除“${item.name}”及其 Logo，无法撤销。`,confirmText:kind==='renew'?'确认已续费':'删除',danger:kind==='delete'}))return;
  busy.value=true;error.value='';const current=generation;
  try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(current!==generation)return;await load();emit('changed');showToast(kind==='renew'?'下次付费日期已更新':'订阅已删除');}catch(e){if(current===generation)error.value=e instanceof Error?e.message:'操作失败';}finally{busy.value=false;}}
-watch(()=>props.familyId,()=>{generation++;items.value=[];open.value=false;editing.value=null;clearPreview();search.value='';void load();},{immediate:true});
+watch(()=>props.familyId,()=>{
+ generation++;listSequence++;handledEditRequest='';editLoadingId.value='';items.value=[];totals.value=[];open.value=false;editing.value=null;clearPreview();
+ resettingFilters=true;filter.value='active';resettingFilters=false;resetList();
+},{immediate:true,flush:'sync'});
+watch(filter,()=>{if(!resettingFilters)resetList();},{flush:'sync'});
 watch(()=>props.createRequested,requested=>{if(!requested)return;if(props.canManage)edit(null);emit('createHandled');},{immediate:true});
-watch([()=>props.editRequested,items,loading,()=>props.canManage,open,busy,logoLoading],()=>{
+watch([()=>props.editRequested,items,loading,()=>props.canManage,open,busy,logoLoading,editLoadingId],async()=>{
  const id=props.editRequested||'';
  if(!id){handledEditRequest='';return;}
- if(id===handledEditRequest||loading.value||open.value||busy.value||logoLoading.value||!props.canManage)return;
- const item=items.value.find(row=>row.id===id);if(!item)return;
- handledEditRequest=id;edit(item);emit('editHandled');
+ if(id===handledEditRequest||loading.value||open.value||busy.value||logoLoading.value||editLoadingId.value||!props.canManage)return;
+ const familyId=props.familyId,current=generation;
+ let item=items.value.find(row=>row.id===id);handledEditRequest=id;
+ if(!item){
+  editLoadingId.value=id;
+  try{item=await request<Item>(`subscriptions/${encodeURIComponent(id)}`);}
+  catch(e){if(current===generation)error.value=e instanceof Error?e.message:'读取订阅失败';}
+  finally{if(current===generation)editLoadingId.value='';}
+ }
+ if(current!==generation||props.editRequested!==id||item?.familyId!==familyId)return;
+ edit(item);emit('editHandled');
 },{immediate:true});
-defineExpose({refresh:load});
-onBeforeUnmount(()=>{generation++;clearPreview();});
+defineExpose({refresh:()=>load(1)});
+onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 </script>
 <template>
  <section class="subscriptions-page" aria-label="订阅与会员管理">
-  <header class="subscription-heading"><div><p class="subscription-total">{{monthlyTotals?`预计月均费用 · ${monthlyTotals}`:'记录会员、订阅服务和续费日期'}}</p><p class="muted">月均按币种估算。续费提醒沿用外部推送设置。</p></div><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button></header>
-  <div class="subscription-toolbar"><input v-model="search" type="search" aria-label="搜索订阅" placeholder="搜索订阅或会员"/><FormSelect v-model="filter" aria-label="订阅状态" :options="[{value:'active',label:'使用中'},{value:'cancelled',label:'已取消'},{value:'all',label:'全部'}]"/></div>
-  <p v-if="error&&!open" class="form-error" role="alert">{{error}} <button type="button" class="secondary-action" @click="load">刷新</button></p>
+  <header class="subscription-heading">
+   <p class="subscription-total" title="按付费周期折算，各币种分别统计"><span>月均费用</span><strong>{{monthlyTotals||'—'}}</strong></p>
+   <div class="subscription-toolbar"><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button><FormSelect v-model="filter" :disabled="busy" aria-label="订阅状态" :options="[{value:'active',label:'使用中'},{value:'cancelled',label:'已取消'},{value:'all',label:'全部'}]"/></div>
+  </header>
+  <p v-if="error&&!open" class="form-error" role="alert">{{error}} <button type="button" class="secondary-action" @click="load()">刷新</button></p>
   <p v-if="!canManage" class="muted">你可以查看订阅；修改信息请联系家庭管理员。</p>
   <p v-if="loading&&!items.length" class="subscription-empty" role="status">正在读取订阅…</p>
-  <div v-else-if="visible.length" class="subscription-list"><SubscriptionCard v-for="item in visible" :key="item.id" :item="item" :can-manage="canManage" :busy="busy" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div><p v-else class="subscription-empty">{{search?'没有匹配的订阅':'暂无订阅记录'}}</p>
+  <div v-else-if="items.length" class="subscription-list"><SubscriptionCard v-for="item in items" :key="item.id" :item="item" :can-manage="canManage" :busy="busy" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div><p v-else class="subscription-empty">暂无订阅记录</p>
+  <ListPagination :error="error" label="订阅分页" :page="page" :total="total" :page-size="pageSize" :pending="loading||busy" @update:page="next=>load(next,next===page+1)" />
   <ModalFrame :open="open" :busy="busy||logoLoading" :title="editing?'编辑订阅':'新增订阅或会员'" description="记下费用和续费日期，提前留意每次扣费" panel-class="stock-form-modal subscription-modal" @close="close">
    <form class="subscription-form stock-modal-form" @submit.prevent="save">
     <div class="subscription-form-content stock-modal-content">
@@ -120,11 +146,11 @@ onBeforeUnmount(()=>{generation++;clearPreview();});
 </template>
 <style scoped>
 .subscriptions-page{min-width:0}
-.subscription-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.subscription-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;min-width:0}
 .subscription-heading button{flex-shrink:0;display:flex;align-items:center;gap:6px}
-.subscription-total{font-size:15px;font-weight:600;margin:0 0 8px}.muted{font-size:12px;line-height:1.6;color:var(--muted);margin:4px 0}
-.subscription-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px;margin:18px 0}
-.subscription-toolbar>input{min-width:0;width:100%;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--surface);font:inherit;font-size:13px;color:var(--text)}
+.subscription-total{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;flex:1;min-width:0;margin:0;font-size:14px;line-height:1.6}.subscription-total>span{font-size:12px;color:var(--muted);white-space:nowrap}.subscription-total>strong{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.muted{font-size:12px;line-height:1.6;color:var(--muted);margin:4px 0}
+.subscription-toolbar{display:flex;align-items:center;gap:8px;flex:none}.subscription-toolbar>.form-select{width:112px}
+
 .subscription-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px}
 .subscription-empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:36px 16px;text-align:center;color:var(--muted);font-size:13px}
 .subscription-form-content{display:grid;gap:16px;align-content:start}
@@ -182,7 +208,7 @@ onBeforeUnmount(()=>{generation++;clearPreview();});
 .subscription-upload{min-height:36px;padding-inline:9px}
 .subscription-logo-hint{font-size:10px}
  .subscription-preset-grid{grid-template-columns:repeat(4,minmax(0,1fr));max-height:214px}
-.subscription-preset-search input{height:40px;font-size:16px}
+.subscription-preset-search input{height:40px}
 .subscription-preset-grid button{min-height:64px;font-size:10px}
 .subscription-fields{gap:10px}
 .subscription-form-content :deep(.form-select-trigger),.subscription-form-content :deep(.date-field-trigger){height:40px;font-size:14px}

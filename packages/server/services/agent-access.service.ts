@@ -6,6 +6,8 @@ import { getDatabase } from "../database/client";
 import { getFamilyRole, requireAppAdmin, requireFamilyAccess } from "../utils/access-control";
 import type { RequestUser } from "../utils/request-user";
 import {localAuthRequired,findLocalAccount} from './local-auth.service';
+import templateConfig from '../../../template.config.json' with {type:'json'};
+import {pageWindow} from '../utils/pagination';
 
 export const agentScopes = ["inventory:read", "history:read", "inventory:propose", "subscription:read", "subscription:propose"] as const;
 export type AgentGrant = { id:string; userId:string; familyId:string; name:string; scopesJson:string; expiresAt:string; revokedAt:string|null; userName:string };
@@ -14,10 +16,14 @@ const grantSelect = `SELECT g.id,g.user_id AS userId,g.family_id AS familyId,g.n
 export function agentError(message:string,statusCode=400):never { throw createError({statusCode,statusMessage:message}); }
 export function tokenHash(value:string) { return createHash("sha256").update(value).digest("hex"); }
 export function grantUser(grant:AgentGrant):RequestUser { return {id:grant.userId,displayName:grant.userName,isGatewayAuthenticated:true,isGatewayAdmin:false}; }
+function consoleAddress(value:string){
+ const previousPath=templateConfig.gatewayPrefix;
+ return process.env.APP_DEPLOYMENT==='docker'&&value.endsWith(previousPath)?value.slice(0,-previousPath.length):value;
+}
 export function agentSettings() {
  const row=getDatabase().prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='agent.access'").get() as {value:string}|undefined;
  const stored=row?JSON.parse(row.value):{};
- return {enabled:stored.enabled===true,publicUrl:stored.publicUrl||"",consoleUrl:stored.consoleUrl||"",listenMode:stored.listenMode==='lan'?'lan':'local',listenPort:Number(stored.listenPort||3335)};
+ return {enabled:stored.enabled===true,publicUrl:stored.publicUrl||"",consoleUrl:consoleAddress(stored.consoleUrl||""),listenMode:stored.listenMode==='lan'?'lan':'local',listenPort:Number(stored.listenPort||3335)};
 }
 export function updateAgentSettings(user:RequestUser,body:Record<string,unknown>) {
  requireAppAdmin(user);
@@ -26,14 +32,14 @@ export function updateAgentSettings(user:RequestUser,body:Record<string,unknown>
  const listenMode=body.listenMode===undefined?previous.listenMode:body.listenMode;
  const listenPort=body.listenPort===undefined?previous.listenPort:Number(body.listenPort);
  if(!['local','lan'].includes(String(listenMode))||!Number.isInteger(listenPort)||listenPort<1024||listenPort>65535) agentError("请选择有效的访问范围和端口（1024–65535）");
- const consoleUrl=String(body.consoleUrl===undefined?(previous.consoleUrl||publicUrl.replace(/\/mcp$/,'')):body.consoleUrl).trim().replace(/\/$/,'');
+ const consoleUrl=consoleAddress(String(body.consoleUrl===undefined?(previous.consoleUrl||publicUrl.replace(/\/mcp$/,'')):body.consoleUrl).trim().replace(/\/$/,''));
  for(const [value,kind] of [[publicUrl,'mcp'],[consoleUrl,'console']]) {
   if(!value) continue;
   try {
    const url=new URL(value),host=url.hostname.replace(/^\[|\]$/g,'');
    const privateV4=isIP(host)===4&&(/^(127\.|10\.|192\.168\.)/.test(host)||/^172\.(1[6-9]|2\d|3[01])\./.test(host));
    const privateV6=isIP(host)===6&&(/^(fc|fd|fe80:)/i.test(host)||host==='::1');
-   if(url.username||url.password||url.search||url.hash||!['http:','https:'].includes(url.protocol)||(url.protocol==='http:'&&host!=='localhost'&&!privateV4&&!privateV6)||(kind==='mcp'&&!url.pathname.endsWith('/mcp'))||(kind==='console'&&url.pathname!==getAppConfig().gatewayPrefix)) throw Error();
+   if(url.username||url.password||url.search||url.hash||!['http:','https:'].includes(url.protocol)||(url.protocol==='http:'&&host!=='localhost'&&!privateV4&&!privateV6)||(kind==='mcp'&&!url.pathname.endsWith('/mcp'))||(kind==='console'&&url.pathname!==(getAppConfig().gatewayPrefix||'/'))) throw Error();
   } catch {agentError("MCP 地址需以 /mcp 结尾；确认页面需为家藏入口。HTTP 仅支持本机或私有 IP，公网需 HTTPS");}
  }
  if(body.enabled===true&&(!publicUrl||!consoleUrl)) agentError("请先配置 MCP 和家藏确认页面地址");
@@ -62,11 +68,19 @@ export function authenticateAgent(header:string|null) {
  return current;
 }
 export function requireAgentScope(grant:AgentGrant,scope:string) { grant=checkGrant(grant); if(!JSON.parse(grant.scopesJson).includes(scope)) agentError("授权范围不足",403); return grant; }
-export function listAgentGrants(user:RequestUser) {
- return getDatabase().prepare(`SELECT g.id,g.name,g.family_id AS familyId,f.name AS familyName,g.scopes_json AS scopesJson,g.token_hint AS tokenHint,
+const grantListSelect=`SELECT g.id,g.name,g.family_id AS familyId,f.name AS familyName,g.scopes_json AS scopesJson,g.token_hint AS tokenHint,
  g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.last_used_at AS lastUsedAt
- FROM agent_grants g JOIN families f ON f.id=g.family_id WHERE g.user_id=? ORDER BY g.created_at DESC LIMIT 100`).all(user.id)
- .map((row:any)=>({...row,scopes:JSON.parse(row.scopesJson),scopesJson:undefined}));
+ FROM agent_grants g JOIN families f ON f.id=g.family_id WHERE g.user_id=?`;
+const publicGrant=(row:any)=>({...row,scopes:JSON.parse(row.scopesJson),scopesJson:undefined});
+export function listAgentGrants(user:RequestUser) {
+ return getDatabase().prepare(grantListSelect+' ORDER BY g.created_at DESC,g.id DESC LIMIT 100').all(user.id).map(publicGrant);
+}
+export function listAgentGrantsPage(user:RequestUser,options:{page?:unknown;pageSize?:unknown}={}) {
+ const db=getDatabase();
+ const total=Number((db.prepare('SELECT COUNT(*) AS total FROM agent_grants g JOIN families f ON f.id=g.family_id WHERE g.user_id=?').get(user.id) as {total:number}).total);
+ const {offset,...pagination}=pageWindow(total,options.page,options.pageSize,10);
+ const items=db.prepare(grantListSelect+' ORDER BY g.created_at DESC,g.id DESC LIMIT ? OFFSET ?').all(user.id,pagination.pageSize,offset).map(publicGrant);
+ return {...pagination,items};
 }
 export function createAgentGrant(user:RequestUser,body:Record<string,unknown>) {
  const name=String(body.name||"").trim(),familyId=String(body.familyId||"");

@@ -48,7 +48,7 @@ test('medicine packages own their lifecycle while common inventory retains its b
   function action(batch:string,body:Record<string,unknown>){return actOnMedicine(user,batch,body);}
   try{
     await t.test('non-destructive upgrade and non-medicine scope',()=>{
-      assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as {v:number}).v,9);
+      assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as {v:number}).v,12);
       const food=stock('普通食品',{categoryId:'category-food',quantity:3,unit:'袋'});
       applyStockOperation(food.batchId,{operationType:'consume',quantity:1,reason:null},user);
       assert.equal(getDashboard(user,'default-family').inventory.find(row=>row.batchId===food.batchId)?.quantity,2);
