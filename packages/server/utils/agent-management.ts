@@ -1,6 +1,7 @@
 import { createError, getHeader, getRequestURL, type H3Event } from 'h3';
 import { getRequestUser } from './request-user';
 import { getAppConfig } from './runtime-config';
+import { isConfiguredAppOrigin } from './app-origins';
 export function agentManagementUser(event:H3Event) {
  if(getHeader(event,'authorization')) throw createError({statusCode:403,statusMessage:'Agent 凭据不能管理授权或确认操作'});
  const user=getRequestUser(event);
@@ -14,7 +15,7 @@ export function agentManagementUser(event:H3Event) {
   const devOrigin=process.env.NODE_ENV!=='production'?new URL(process.env.VITE_DEV_SERVER_URL||`http://127.0.0.1:${Number(process.env.WEB_PORT||Number(getAppConfig().appPort)+1)}`).origin:null;
   const allowed=trustedGateway
    ? validOrigin&&getHeader(event,'x-family-stock-request')==='1'&&getHeader(event,'sec-fetch-site')!=='cross-site'
-   : Boolean(origin&&(origin===getRequestURL(event).origin||origin===devOrigin||origin===process.env.APP_ORIGIN));
+   : Boolean(origin&&(origin===getRequestURL(event).origin||origin===devOrigin||isConfiguredAppOrigin(origin)));
   if(!allowed||getHeader(event,'sec-fetch-site')==='cross-site') throw createError({statusCode:403,statusMessage:'请从家藏页面提交操作'});
  }
  return user;

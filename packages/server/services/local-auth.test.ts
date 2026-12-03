@@ -47,6 +47,41 @@ test('Docker accounts migrate stable identities, manage families and isolate ses
    assert.equal(a.temporaryPassword,'admin');await assert.rejects(auth.createLocalAccount(event(adminCookie),{username:'alice',displayName:'重复'}),/已存在/);
    assert.ok(!JSON.stringify(auth.listLocalAccounts(event(adminCookie))).includes('passwordHash'));
   });
+  await t.test('allows configured proxy origins across browser actions and scopes Secure cookies to HTTPS access',async()=>{
+   const previousOrigin=process.env.APP_ORIGIN,previousOrigins=process.env.APP_ORIGINS,previousSecure=process.env.AUTH_COOKIE_SECURE;
+   const {backupAdmin}=await import('../utils/backup-admin.ts');
+   const {agentManagementUser}=await import('../utils/agent-management.ts');
+   process.env.APP_ORIGIN='https://legacy.example:9443';
+   process.env.APP_ORIGINS=' https://nas.example:8443, https://nas.example:9024, http://nas.lan:3333, https://bad.example/path ';
+   delete process.env.AUTH_COOKIE_SECURE;
+   const check=(origin:string,extra:Record<string,string>={})=>event(adminCookie,'auth/login','POST',{'x-family-stock-request':'1',origin,...extra});
+   try{
+    for(const origin of ['https://nas.example:8443','https://nas.example:9024','http://nas.lan:3333','https://legacy.example:9443']){
+     const request=check(origin);
+     auth.requireLocalBrowserRequest(request);
+     assert.equal(backupAdmin(request).id,'local-owner');
+     assert.equal(agentManagementUser(request).id,'local-owner');
+     await auth.loginLocalAccount(request,{username:'legacy_admin',password:legacyPassword});
+     assert.equal(/; Secure(?:;|$)/i.test(request.res.headers.get('set-cookie')!),origin.startsWith('https://'));
+    }
+    for(const origin of ['https://nas.example:9025','https://nas.example','https://nas.example.evil:8443','https://bad.example/path','null']){
+     for(const guard of [auth.requireLocalBrowserRequest,backupAdmin,agentManagementUser]){
+      assert.throws(()=>guard(check(origin,{'x-forwarded-host':'nas.example:8443'})),/页面/);
+     }
+    }
+    for(const guard of [auth.requireLocalBrowserRequest,backupAdmin,agentManagementUser]){
+     assert.throws(()=>guard(check('https://nas.example:9024',{'sec-fetch-site':'cross-site'})),/页面/);
+    }
+    process.env.AUTH_COOKIE_SECURE='true';
+    const secureRequest=check('http://nas.lan:3333');
+    await auth.loginLocalAccount(secureRequest,{username:'legacy_admin',password:legacyPassword});
+    assert.match(secureRequest.res.headers.get('set-cookie')!,/; Secure(?:;|$)/i);
+   }finally{
+    for(const [key,value] of Object.entries({APP_ORIGIN:previousOrigin,APP_ORIGINS:previousOrigins,AUTH_COOKIE_SECURE:previousSecure})){
+     if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+   }
+  });
   await t.test('saves profiles and family permissions together and rejects invalid creates without leftovers',async()=>{
    await assert.rejects(auth.createLocalAccount(event(adminCookie),{username:'invalid_family',displayName:'无效',families:[{familyId:'missing',role:'member'}]}),/家庭不存在/);
    assert.equal(localAuthDatabase().prepare('SELECT 1 FROM local_accounts WHERE username=?').get('invalid_family'),undefined);

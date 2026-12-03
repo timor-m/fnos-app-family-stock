@@ -8,13 +8,28 @@ cd fnos-app-family-stock
 docker compose up -d
 ```
 
-如需固定到 1.0.4，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
+如需固定到 1.0.5，在 `compose.yaml` 同目录的 `.env` 中设置下面这行，再运行 `docker compose up -d`。
 
 ```dotenv
-FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.4
+FAMILY_STOCK_IMAGE=timorm/fnos-app-family-stock:1.0.5
+```
+
+## 访问路径与首次登录
+
+容器沿用应用路径 `/app/fnos-app-family-stock/`。访问 `/` 会返回 HTTP 302 并跳转到该路径。网页资源、API、登录 Cookie 的 Path 和健康检查均使用此路径，反向代理需要保留完整路径。健康检查地址为 `/app/fnos-app-family-stock/healthz`。
+
+以下 Nginx 示例将整个站点转发到容器，保留浏览器访问的 Host 与端口。外部 HTTPS 来源还需按后面的说明加入 `APP_ORIGIN` 或 `APP_ORIGINS`。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3333;
+    proxy_set_header Host $http_host;
+}
 ```
 
 打开 `http://NAS地址:3333/app/fnos-app-family-stock/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
+
+自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /app/fnos-app-family-stock/api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /app/fnos-app-family-stock/api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /app/fnos-app-family-stock/api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。写请求都需要 `Content-Type: application/json`、`X-Family-Stock-Request: 1` 和与访问地址匹配的 `Origin`。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
 
 “我的 → 账号安全”上方显示当前登录账号（只读），并提供修改密码和退出登录；同页下方的“本地账号管理”仅应用管理员可见，可新增普通账号、重置密码、停用、启用和删除账号，并为每个账号分配家庭及角色（成员、家庭管理员、所有者）。普通账号没有全局账号管理权限；家庭管理员也不等于应用管理员。管理员账号不能停用或删除。
 
@@ -111,7 +126,22 @@ DOCKER_TEST_IMAGE=family-stock:iteration node scripts/test-docker-restore.mjs
 - 本地镜像 `family-stock:validation-ecc1d6b-arm64` 的 image ID 为 `sha256:7926cbd9e0912071a6dae3f078de2ce28016683af2d45e6d87e8975251bdaeb8`，inspect Size 为 308,920,147 字节；`family-stock:validation-ecc1d6b-amd64` 为 `sha256:97e19d686b7e4b757b9da61d3888d12ba4b4ab39dadecbd18e280de9227a9617`，337,458,132 字节。Docker Desktop 列表分别显示 1.25 GB / 1.34 GB；这些都是本地镜像记录，不是镜像仓库发布摘要。
 - 验证报告位于 `dist/verification-current-20261202-ecc1d6b/docker-validation.json`，记录每组命令结果和日志摘要。没有推送镜像、创建 Release 或提交飞牛审核。FPK 的 NAS 真机安装与平台验包仍需另行执行。
 
-经反向代理访问时，设置 `APP_ORIGIN=https://你的域名`（仅 origin，不带路径和末尾斜线），用于校验网页请求来源；HTTPS origin 会自动启用 Secure Cookie。也可单独设置 `AUTH_COOKIE_SECURE=true`。直接通过 NAS 的 HTTP 端口访问不需要额外配置。
+## 反向代理与多个访问入口
+
+直接通过 NAS 的 HTTP 端口访问时，浏览器 Origin 与容器收到的地址一致即可通过来源校验。反代改变 Host、协议或端口时，在 Compose 的 `environment` 中声明浏览器实际访问的 origin。单个入口可继续使用 `APP_ORIGIN`，多个入口使用逗号分隔的 `APP_ORIGINS`，两者会共同生效。
+
+Origin 包含协议、主机名与非默认端口。例如 `https://nas.example:8443` 和 `https://nas.example:9024` 是两个不同的 origin，都需要显式列出。配置值应使用浏览器的 `location.origin`，不包含路径或末尾斜线。
+
+```yaml
+services:
+  family-stock:
+    environment:
+      APP_ORIGINS: "https://nas.example:8443,https://nas.example:9024,http://192.168.1.10:3333"
+```
+
+修改 Compose 环境后运行 `docker compose up -d` 重建容器。上述配置让两个 HTTPS 反代入口与一个内网 HTTP 入口都可提交操作。登录改密、备份恢复、MCP 授权管理和反馈均使用该来源列表。
+
+通过已配置的 HTTPS origin 登录会使用 Secure Cookie，通过 HTTP 登录则使用普通 Cookie。仅允许 HTTPS 访问的部署可以额外设置 `AUTH_COOKIE_SECURE=true`，强制所有登录 Cookie 带 Secure 属性。混用 HTTP 和 HTTPS 时按上述方式配置来源列表即可。`AUTH_COOKIE_SECURE` 控制 Cookie 传输属性，来源白名单由 `APP_ORIGIN` 和 `APP_ORIGINS` 配置。
 
 ## 运行环境边界
 

@@ -19,11 +19,13 @@
   "runAs": "package",
   "logLevel": "info",
   "releaseNotes": {
-    "summary": "精简 Docker OCR 镜像，保留本地文字识别。",
+    "summary": "修复 Docker 多入口反向代理的来源校验与登录 Cookie，完善部署和初始化说明。",
     "highlights": [
-      "使用 headless OpenCV，移除 GUI 图形依赖及 libgl1",
-      "仅安装 OCR 推理所需依赖，移除 sympy、mpmath 符号计算组件",
-      "Docker 发布前分别在 amd64 和 arm64 原生环境验证图片上传、实际 OCR 与备份恢复"
+      "新增 APP_ORIGINS，支持多个域名或端口，与原 APP_ORIGIN 共同生效",
+      "登录改密、备份恢复、MCP 管理和反馈统一匹配可信来源，保留跨站与端口校验",
+      "按当前访问入口设置 HTTPS Secure Cookie，支持 HTTP 与 HTTPS 部署入口",
+      "补充应用路径、反代配置、首次登录及自动化改密说明",
+      "发布前分别验证 amd64、arm64 的反代来源、实际 OCR、持久化与备份恢复"
     ]
   }
 }

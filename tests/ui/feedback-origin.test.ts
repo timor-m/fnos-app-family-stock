@@ -98,3 +98,18 @@ it('allows the configured development frontend only outside production',async()=
   vi.stubEnv('NODE_ENV','development');
   await expect(submit(headers)).resolves.toMatchObject({ok:true});
 });
+
+it('allows each configured proxy origin and preserves exact scheme, host and port matching',async()=>{
+  vi.stubEnv('FNOS_SOCKET_PATH','');
+  vi.stubEnv('APP_ORIGIN','https://legacy.example:9443');
+  vi.stubEnv('APP_ORIGINS',' https://nas.example:8443, https://nas.example:9024, http://nas.lan:3333, https://invalid.example/path ');
+  for(const origin of ['https://nas.example:8443','https://nas.example:9024','http://nas.lan:3333','https://legacy.example:9443']){
+    await expect(submit({origin})).resolves.toMatchObject({ok:true});
+  }
+  vi.mocked(sendFeedbackRequest).mockClear();
+  for(const origin of ['https://nas.example:9025','http://nas.example:8443','https://nas.example.evil:8443','https://invalid.example/path']){
+    await expect(submit({origin})).rejects.toMatchObject({statusCode:403});
+  }
+  await expect(submit({origin:'https://nas.example:9024','sec-fetch-site':'cross-site'})).rejects.toMatchObject({statusCode:403});
+  expect(sendFeedbackRequest).not.toHaveBeenCalled();
+});

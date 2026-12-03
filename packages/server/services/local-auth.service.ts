@@ -4,6 +4,7 @@ import {getAppConfig} from '../utils/runtime-config';
 import {getDatabase} from '../database/client';
 import {accountSelect,localAuthDatabase,type LocalAccount} from './local-auth.database';
 import {resolveFeedbackAppsIdentity} from './feedback-installation.service';
+import {isConfiguredAppOrigin} from '../utils/app-origins';
 export {closeLocalAuthDatabase} from './local-auth.database';
 const cookieName='family_stock_session',sessionSeconds=7*86400;
 const fail=(message:string,statusCode=400):never=>{throw createError({statusCode,statusMessage:message});};
@@ -12,10 +13,15 @@ export function requireLocalBrowserRequest(event:H3Event){
   const origin=getHeader(event,'origin');const localOrigin=getRequestURL(event).origin;
   const devOrigin=process.env.NODE_ENV!=='production'?process.env.VITE_DEV_SERVER_URL:null;
   if(!origin||!URL.canParse(origin)||!['http:','https:'].includes(new URL(origin).protocol)||new URL(origin).origin!==origin
-    ||getHeader(event,'x-family-stock-request')!=='1'||![localOrigin,process.env.APP_ORIGIN,devOrigin].includes(origin)
+    ||getHeader(event,'x-family-stock-request')!=='1'||!([localOrigin,devOrigin].includes(origin)||isConfiguredAppOrigin(origin))
     ||getHeader(event,'sec-fetch-site')==='cross-site')fail('请从家藏页面提交操作',403);
 }
-function cookieOptions(event:H3Event){return {httpOnly:true,sameSite:'strict' as const,path:getAppConfig().gatewayPrefix+'/',secure:process.env.AUTH_COOKIE_SECURE==='true'||Boolean(process.env.APP_ORIGIN?.startsWith('https://'))||getRequestURL(event).protocol==='https:',maxAge:sessionSeconds};}
+function cookieOptions(event:H3Event){
+  const origin=getHeader(event,'origin');
+  const secure=process.env.AUTH_COOKIE_SECURE==='true'||getRequestURL(event).protocol==='https:'
+    ||Boolean(isConfiguredAppOrigin(origin)&&origin?.startsWith('https://'));
+  return {httpOnly:true,sameSite:'strict' as const,path:getAppConfig().gatewayPrefix+'/',secure,maxAge:sessionSeconds};
+}
 const hashToken=(token:string)=>createHash('sha256').update(token).digest('hex');
 function derivePassword(password:string,salt:string):Promise<Buffer>{return new Promise((resolve,reject)=>scrypt(password,salt,64,{N:16384,r:8,p:1},(err,key)=>err?reject(err):resolve(key)));}
 function validUsername(value:unknown){if(typeof value!=='string'||!/^[A-Za-z0-9._-]{3,64}$/.test(value.trim()))fail('用户名需为 3–64 位字母、数字、点、下划线或短横线');return value.trim();}

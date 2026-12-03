@@ -14,7 +14,12 @@ const containerNode=code=>docker(['exec',name,'node','--input-type=module','-e',
 const hash=value=>createHash('sha256').update(value).digest('hex');
 let base='',cookie='';
 async function start(tag=image){
-  docker(['run','-d','--name',name,'--init','-p','127.0.0.1::3333','-v',`${volume}:/data`,'-e','TRIM_SYS_MACHINE_ID=synthetic-fnos-device-not-for-docker','-e','FNOS_SOCKET_PATH=/tmp/incorrect-fnos.sock',...(tag===replacement?['-e','VITE_DEV_SERVER_URL=http://127.0.0.1:9']:[]),'-e','OCR_POLL_INTERVAL_MS=500',tag]);
+  const replacementEnvironment=tag===replacement?[
+    '-e','VITE_DEV_SERVER_URL=http://127.0.0.1:9',
+    '-e','APP_ORIGIN=https://legacy.example:9443',
+    '-e','APP_ORIGINS=https://nas.example:8443,https://nas.example:9024,http://nas.lan:3333'
+  ]:[];
+  docker(['run','-d','--name',name,'--init','-p','127.0.0.1::3333','-v',`${volume}:/data`,'-e','TRIM_SYS_MACHINE_ID=synthetic-fnos-device-not-for-docker','-e','FNOS_SOCKET_PATH=/tmp/incorrect-fnos.sock',...replacementEnvironment,'-e','OCR_POLL_INTERVAL_MS=500',tag]);
   const address=docker(['port',name,'3333/tcp']);base=`http://${address}/app/fnos-app-family-stock`;
   const deadline=Date.now()+60000;
   while(Date.now()<deadline){try{if((await fetch(base+'/healthz')).ok){const page=await fetch(base+'/');assert.equal(page.status,200);assert.match(await page.text(),/<div id="app">/);return;}}catch{}await new Promise(r=>setTimeout(r,100));}
@@ -22,7 +27,7 @@ async function start(tag=image){
 }
 async function api(path,method='GET',body,extra={}){
   const r=await fetch(`${base}/api/${path}`,{method,headers:{origin:new URL(base).origin,'x-family-stock-request':'1',cookie,...(body instanceof FormData?{}:{'content-type':'application/json'}),...extra},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
-  return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};
+  return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0],setCookie:r.headers.get('set-cookie')};
 }
 const stored=key=>JSON.parse(containerNode(`import{DatabaseSync}from'node:sqlite';const db=new DatabaseSync('/data/db/family-stock.sqlite');console.log(db.prepare('SELECT value_json AS value FROM app_settings WHERE setting_key=?').get(${JSON.stringify(key)}).value);db.close();`));
 try {
@@ -106,6 +111,16 @@ print("Slim OCR dependencies verified")
   assert.equal((await api('auth/logout','POST',{})).status,200);assert.equal((await api('session')).status,401);
   assert.equal(stored('x-client-id'),clientId);
   login=await api('auth/login','POST',{username:'admin',password:'synthetic-test-password'});assert.equal(login.status,200);cookie=login.cookie;
+  for(const origin of ['https://nas.example:8443','https://nas.example:9024','http://nas.lan:3333','https://legacy.example:9443']){
+    const proxyLogin=await api('auth/login','POST',{username:'admin',password:'synthetic-test-password'},{origin});
+    assert.equal(proxyLogin.status,200,origin);
+    assert.equal(/; Secure(?:;|$)/i.test(proxyLogin.setCookie),origin.startsWith('https://'));
+  }
+  for(const origin of ['https://nas.example:9025','https://nas.example.evil:8443']){
+    assert.equal((await api('auth/login','POST',{username:'admin',password:'synthetic-test-password'},{origin})).status,403);
+  }
+  assert.equal((await api('auth/login','POST',{username:'admin',password:'synthetic-test-password'},{origin:'https://nas.example:9024','sec-fetch-site':'cross-site'})).status,403);
+  console.log('Docker proxy validation passed: two HTTPS ports, legacy APP_ORIGIN, HTTP access, Secure cookies and unlisted/cross-site origin rejection.');
   const oldCookie=cookie;const changed=await api('auth/password','POST',{currentPassword:'synthetic-test-password',password:'synthetic-new-password'});assert.equal(changed.status,200);cookie=changed.cookie;
   assert.equal((await api('session','GET',undefined,{cookie:oldCookie})).status,401);
   assert.equal((await api('auth/login','POST',{username:'admin',password:'synthetic-test-password'})).status,401);
