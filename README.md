@@ -14,11 +14,11 @@
 
 以下预览统一使用应用商店上架海报。
 
-![家藏桌面库存概览海报](docs/images/posters/pc/01-overview.png)
+![家藏桌面库存概览海报](snapshots/pc/01-overview.png)
 
 | 按位置找物 | 临期管理 | 订阅与会员 |
 | --- | --- | --- |
-| ![手机按位置找物](docs/images/posters/mobile/02-inventory.png) | ![手机临期管理](docs/images/posters/mobile/03-expiry.png) | ![手机订阅与会员](docs/images/posters/mobile/05-subscriptions.png) |
+| ![手机按位置找物](snapshots/mobile/02-inventory.png) | ![手机临期管理](snapshots/mobile/03-expiry.png) | ![手机订阅与会员](snapshots/mobile/05-subscriptions.png) |
 
 [查看全部桌面、手机和平板海报](docs/SCREENSHOTS.md)
 

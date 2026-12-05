@@ -189,7 +189,7 @@ export function listBackups(admin:RequestUser,options?:{page?:unknown;pageSize?:
       members:db.prepare('SELECT m.user_id AS userId,m.role,u.display_name AS name FROM family_members m JOIN users u ON u.id=m.user_id WHERE m.family_id=?').all(family.id)}));
     recovery.users=db.prepare('SELECT id,display_name AS name FROM users WHERE id NOT IN (SELECT historical_id FROM restored_users)').all();
     const wardrobeIds:Array<string>=recovery.wardrobeProfileIds||[];
-    recovery.wardrobes=(db.prepare(`SELECT p.id,p.name,u.display_name AS ownerName,EXISTS(SELECT 1 FROM restored_users r WHERE r.historical_id=p.owner_user_id) AS pending FROM wardrobe_profiles p JOIN users u ON u.id=p.owner_user_id`).all() as Array<{id:string;name:string;ownerName:string;pending:number}>).filter(item=>wardrobeIds.includes(item.id)).map(item=>({...item,pending:Boolean(item.pending)}));
+    recovery.wardrobes=(db.prepare(`SELECT p.id,COALESCE(p.deleted_name,p.name)||CASE WHEN p.deleted_at IS NOT NULL THEN '（回收站）' ELSE '' END AS name,u.display_name AS ownerName,EXISTS(SELECT 1 FROM restored_users r WHERE r.historical_id=p.owner_user_id) AS pending FROM wardrobe_profiles p JOIN users u ON u.id=p.owner_user_id`).all() as Array<{id:string;name:string;ownerName:string;pending:number}>).filter(item=>wardrobeIds.includes(item.id)).map(item=>({...item,pending:Boolean(item.pending)}));
   }
   return {backups,running,recovery,recentJobs,pagination,localAccounts:localAuthRequired(),limits:backupLimits};
 }

@@ -1,3 +1,4 @@
+import type {MaintenanceReminder} from '../../shared/assets';
 export type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy";
 export type PushSchedule = "weekly" | "daily";
 
@@ -22,6 +23,10 @@ export type DigestLowStockRow = {
 
 export type DigestSubscriptionRow={name:string;familyName:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number};
 export type PushDigest = {
+  maintenance?:MaintenanceReminder[];
+  maintenanceCount?:number;
+  warrantyCount?:number;
+  warranties?:Array<{batchId:string;deviceNumber:string|null;warrantyUntil:string;name:string;familyName:string;locationName:string}>;
   subscriptionCount?: number;
   subscriptions?: DigestSubscriptionRow[];
   generatedAt: string;
@@ -109,8 +114,12 @@ export function buildPushPayload(channel: PushChannel, digest: PushDigest, topic
       expiredCount: digest.expiredCount,
       expiringCount: digest.expiringCount,
       lowStockCount: digest.lowStockCount,
+      warrantyCount:digest.warrantyCount,
+      maintenanceCount:digest.maintenanceCount||0,
       expiringDays: digest.expiringDays
     },
+    warranties:digest.warranties,
+    maintenance:digest.maintenance,
     expired: digest.expired,
     expiring: digest.expiring,
     lowStock: digest.lowStock,

@@ -130,6 +130,7 @@ function prepare(grant:AgentGrant,tool:string,args:Record<string,any>) {
  } else if(tool==='prepare_stock_operation') {
   const item=batch(grant,args.batchId); if(item.version!==args.expectedVersion) agentError('STALE_VERSION：库存已变动，请重新查询',409);
   if(db.prepare("SELECT 1 FROM products WHERE id=? AND category_id='category-medicine'").get(item.productId)) agentError('药品需按实际包装记录使用，请在应用中打开药品详情',409);
+  if(db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(args.batchId)) agentError('设备已开启单件管理，请在应用中打开设备详情',409);
   if(item.status!=='active'||item.quantity<args.quantity) agentError('库存不足',409);
   parseStockOperationInput(params);if(args.operationType==='transfer') validatePlace(grant,args.toLocationId,args.toStoragePlaceId);
   snapshot={displayName:item.name,unit:item.unit,locationName:item.locationName,beforeQuantity:item.quantity,afterQuantity:item.quantity-args.quantity,toLocationName:args.toLocationId?(db.prepare('SELECT name FROM locations WHERE id=?').get(args.toLocationId) as any)?.name:undefined};

@@ -7,9 +7,10 @@ import {filterPreferenceKey} from '../../packages/ui/src/utils/filter-preference
 import SortControl from '../../packages/ui/src/components/SortControl.vue';
 import FormSelect from '../../packages/ui/src/components/form/FormSelect.vue';
 vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn(),apiUrl:(path:string)=>'/api/'+path}));
+const {toastSpy}=vi.hoisted(()=>({toastSpy:vi.fn()}));
 const {askConfirm}=vi.hoisted(()=>({askConfirm:vi.fn().mockResolvedValue(true)}));
 vi.mock('../../packages/ui/src/composables/useConfirm',()=>({useConfirm:()=>({askConfirm})}));
-vi.mock('../../packages/ui/src/composables/useToast',()=>({useToast:()=>({showToast:vi.fn()})}));
+vi.mock('../../packages/ui/src/composables/useToast',()=>({useToast:()=>({showToast:toastSpy})}));
 import {request} from '../../packages/ui/src/utils/api';
 const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{localStorage.clear();wrappers.splice(0).forEach(w=>w.unmount());vi.mocked(request).mockReset();vi.restoreAllMocks();document.body.innerHTML='';});
@@ -59,7 +60,7 @@ it('ignores a previous profile response after switching archives and clears priv
  window.dispatchEvent(new Event('family-stock-session-changing'));await flushPromises();expect(w.text()).not.toContain('衣物 page-1');expect(w.findAll('.wardrobe-card')).toHaveLength(0);
 });
 it('resets the category and mobile scroll on every profile switch, including when all categories are already selected',async()=>{
- vi.spyOn(window,'matchMedia').mockImplementation(query=>({matches:true,media:query} as MediaQueryList));
+ vi.spyOn(window,'matchMedia').mockImplementation(query=>({matches:query.includes('max-width'),media:query,addEventListener:vi.fn(),removeEventListener:vi.fn()} as unknown as MediaQueryList));
  api();const w=await setup(),strip=w.get('.wardrobe-category-filter').element;
  // Match the browser's non-negative horizontal scroll range; happy-dom does not clamp it.
  let scrollLeft=0;Object.defineProperty(strip,'scrollLeft',{get:()=>scrollLeft,set:(value:number)=>{scrollLeft=Math.max(0,value);},configurable:true});
@@ -96,7 +97,8 @@ it('keeps the profile editor open when deleting the archive is cancelled',async(
 it('pages the clothes chooser independently and preserves the parent selection',async()=>{
  api();const w=mount(WardrobePicker,{props:{open:true,profileId:'mine',resource:'items',selectedIds:['page-1']},global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();w.findComponent(ListPagination).vm.$emit('update:page',2);await flushPromises();expect(w.text()).toContain('衣物 page-1');expect(w.text()).toContain('衣物 page-2');expect(w.props('selectedIds')).toEqual(['page-1']);expect(params().get('season')).toBeNull();
 });
-it('keeps optional filters collapsed while preserving their selections and separates profile management',async()=>{
+it('keeps mobile filters collapsed while preserving their selections and separates profile management',async()=>{
+ vi.spyOn(window,'matchMedia').mockImplementation(query=>({matches:query.includes('max-width'),media:query,addEventListener:vi.fn(),removeEventListener:vi.fn()} as unknown as MediaQueryList));
  api();const w=await setup();expect(w.find('[aria-label="衣橱季节"]').exists()).toBe(false);
  await w.get('.wardrobe-filter-toggle').trigger('click');
  w.findAllComponents(FormSelect).find(c=>c.props('ariaLabel')==='衣橱季节')!.vm.$emit('update:modelValue','all');await flushPromises();
@@ -142,4 +144,18 @@ it('uses the shared unsaved-changes guard before closing a modified garment',asy
  api();const w=await setup();await button(w,'新增衣物').trigger('click');await w.get('[aria-label="衣物名称"]').setValue('未保存的衣物');
  askConfirm.mockResolvedValueOnce(false);await w.get('.wardrobe-editor .modal-header [aria-label="关闭"]').trigger('click');await flushPromises();expect(w.find('.wardrobe-editor-form').exists()).toBe(true);
  askConfirm.mockResolvedValueOnce(true);await w.get('.wardrobe-editor .modal-header [aria-label="关闭"]').trigger('click');await flushPromises();expect(w.find('.wardrobe-editor-form').exists()).toBe(false);
+});
+
+it('moves garments to the recycle bin and offers an undo bound to the deletion revision',async()=>{
+ toastSpy.mockClear();
+ api((path,_q,init)=>{
+  if(path==='wardrobe/items/page-1'&&init?.method==='DELETE')return {deleted:true,trash:{kind:'items',id:'page-1',revision:7}};
+  if(path==='trash/restore'&&init?.method==='POST')return {restored:true};
+ });
+ const w=await setup();await w.get('[aria-label="删除衣物 衣物 page-1"]').trigger('click');await flushPromises();
+ expect(askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({confirmText:'移入回收站'}));
+ const toast=toastSpy.mock.calls.find(c=>c[0]==='已移入回收站')!;expect(toast[2].actionLabel).toBe('撤销');
+ await toast[2].onAction();await flushPromises();
+ const posted=vi.mocked(request).mock.calls.find(([path,init])=>path==='trash/restore'&&init?.method==='POST')!;
+ expect(JSON.parse(String(posted[1]?.body))).toEqual({kind:'items',id:'page-1',revision:7});
 });

@@ -1,3 +1,4 @@
+import {getAssetSummary} from "./asset.service";
 import {getAppConfig} from "../utils/runtime-config";
 import {getMedicineSummary} from "./medicine-summary.service";
 
@@ -89,7 +90,7 @@ export const inventorySelect = `
 export function hydrateInventory(rows:InventoryRow[]) {
   const gatewayPrefix=getAppConfig().gatewayPrefix.replace(/\/$/, "");
   return rows.map((row) => {
-    const result={...row,coverImageUrl:row.coverImageId ? `${gatewayPrefix}/api/media/${row.coverImageId}?variant=thumb` : null};
+    const result={...row,asset:getAssetSummary(row.batchId),coverImageUrl:row.coverImageId ? `${gatewayPrefix}/api/media/${row.coverImageId}?variant=thumb` : null};
     if(row.categoryKey!=='medicine')return result;
     const medicine=getMedicineSummary(row.batchId,row.expirationDate);
     const managementExpirationDate=medicine.configured?medicine.earliestExpiry:row.expirationDate;

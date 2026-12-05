@@ -1,3 +1,5 @@
+import {pendingMaintenancePushes,markMaintenancePushesSent} from './maintenance.service';
+import {pendingWarrantyPushes,markWarrantyPushesSent} from "./asset.service";
 import {subscriptionReminders} from "./subscription.service";
 import {maintenanceOperation} from "./data-maintenance";
 import {getMedicineSummary,medicineAvailableStock} from "./medicine-summary.service";
@@ -295,9 +297,11 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     : [];
 
   const subscriptions=subscriptionReminders(scopedFamilyIds,days);
-  const totalCount = expired.length + expiring.length + lowStock.length + subscriptions.length;
+  const warranties=pendingWarrantyPushes(scopedFamilyIds);
+  const maintenance=pendingMaintenancePushes(scopedFamilyIds);
+  const totalCount = expired.length + expiring.length + lowStock.length + subscriptions.length + warranties.length + maintenance.length;
   const title = totalCount
-    ? `家藏提醒：${expired.length} 已过期 / ${expiring.length} 临期 / ${lowStock.length} 低库存${subscriptions.length?` / ${subscriptions.length} 待续费`:""}`
+    ? `家藏提醒：${expired.length} 已过期 / ${expiring.length} 临期 / ${lowStock.length} 低库存${subscriptions.length?` / ${subscriptions.length} 待续费`:""}${warranties.length?` / ${warranties.length} 保修到期`:""}${maintenance.length?` / ${maintenance.length} 待维护`:""}`
     : "家藏提醒：当前库存状态良好";
 
   const lines: string[] = [];
@@ -330,6 +334,8 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     lines.push(`【订阅 / 会员续费（${subscriptions.length}）】`);
     for(const item of subscriptions.slice(0,8))lines.push(`- ${item.name}（${item.familyName}）：${item.currency} ${(item.amountCents/100).toFixed(2)}，${item.nextPaymentDate} ${item.daysRemaining<0?`已逾期 ${Math.abs(item.daysRemaining)} 天`:item.daysRemaining===0?'今天付费':`剩 ${item.daysRemaining} 天`}`);
   }
+  if(warranties.length){lines.push(`【30天内保修到期（${warranties.length}）】`);for(const item of warranties)lines.push(`- ${item.name}${item.deviceNumber?' '+item.deviceNumber:''}（${item.familyName}/${item.locationName}）：${item.warrantyUntil} 保修截止`);}
+  if(maintenance.length){lines.push(`【设备维护（${maintenance.length}）】`);for(const item of maintenance)lines.push(`- ${item.productName} ${item.deviceNumber}（${item.familyName}/${item.locationName}）：${item.name}，${item.nextDue}${item.daysRemaining<0?' 已逾期':' 到期'}`);}
   if (!lines.length) {
     lines.push(`未来 ${days} 天内暂无临期物品、待续费订阅或低库存商品。`);
   }
@@ -346,6 +352,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     totalCount,
     subscriptionCount:subscriptions.length,
     subscriptions,
+    warranties,warrantyCount:warranties.length,maintenance,maintenanceCount:maintenance.length,
     title,
     markdown,
     text,
@@ -433,7 +440,7 @@ export async function testPushNotification(override?: {
   };
 }
 
-export async function sendPushDigestNow(options: { scheduled?: boolean; periodKey?: string } = {}) {
+async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string } = {}) {
   const stored = parseStoredSettings();
   const channel = normalizeChannel(stored.channel);
   const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored) : undefined;
@@ -462,6 +469,8 @@ export async function sendPushDigestNow(options: { scheduled?: boolean; periodKe
 
   try {
     await postPushMessage(channel, webhookUrl, digest, ntfy);
+    markWarrantyPushesSent(digest.warranties||[]);
+    markMaintenancePushesSent(digest.maintenance||[]);
     saveStoredSettings({
       ...stored,
       lastSentAt: new Date().toISOString(),
@@ -480,6 +489,13 @@ export async function sendPushDigestNow(options: { scheduled?: boolean; periodKe
     });
     throw createError({ statusCode: 502, statusMessage: `推送发送失败：${message}` });
   }
+}
+
+let digestSending=false;
+export async function sendPushDigestNow(options:{scheduled?:boolean;periodKey?:string}={}) {
+ if(digestSending)throw createError({statusCode:409,statusMessage:'推送正在发送，请稍后重试'});
+ digestSending=true;
+ try{return await sendPushDigest(options);}finally{digestSending=false;}
 }
 
 class PushNotificationRunner {

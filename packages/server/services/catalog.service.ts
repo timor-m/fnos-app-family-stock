@@ -398,6 +398,7 @@ export function deleteLocation(user: RequestUser, locationId: string) {
     });
   }
 
+  if(db.prepare('SELECT 1 FROM inventory_batches b JOIN products p ON p.id=b.product_id WHERE b.location_id=? AND p.deleted_at IS NOT NULL LIMIT 1').get(locationId))throw createError({statusCode:409,statusMessage:'该地点仍有回收站物品，请先恢复并迁移这些物品再删除地点'});
   const photos=db.prepare("SELECT photo_path AS path FROM storage_places WHERE location_id=? AND photo_path IS NOT NULL").all(locationId) as Array<{path:string}>;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -505,6 +506,7 @@ export function deleteStoragePlace(user: RequestUser, storagePlaceId: string) {
   }
 
   requireFamilyRole(user, place.familyId);
+  if(db.prepare('SELECT 1 FROM inventory_batches b JOIN products p ON p.id=b.product_id WHERE b.storage_place_id=? AND p.deleted_at IS NOT NULL LIMIT 1').get(storagePlaceId))throw createError({statusCode:409,statusMessage:'该位置仍有回收站物品，请先恢复并迁移这些物品再删除位置'});
 
   db.exec("BEGIN IMMEDIATE");
   try {

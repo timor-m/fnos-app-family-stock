@@ -5,10 +5,12 @@ import { formatDate, formatDateTime, formatQuantity } from '../utils/format';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { Camera, CheckCircle2, ChevronRight, MessageSquare, TriangleAlert } from "@lucide/vue";
 import { feedbackStatus, type FeedbackTicket } from '../utils/feedback-service';
+import ModalFrame from "./form/ModalFrame.vue";
 import ListPagination from "./ListPagination.vue";
 import type { Dashboard, IntakeDraft, InventoryItem } from "../types/api";
 
 const props = withDefaults(defineProps<{
+  settingsOpen?: boolean;
   reminderMuted?: ReminderType[];
   hasIgnoredReminders?: boolean;
   deletingIntakeId?: string;
@@ -27,7 +29,7 @@ const pendingDrafts = computed(() =>
 );
 
 type MessageFilter='all'|'intakes'|'inventory'|'subscriptions'|'feedback';
-const reminderOptions=[{value:'expiry',label:'临期与过期'},{value:'lowStock',label:'低库存'},{value:'medicine',label:'药品包装核对'},{value:'subscriptions',label:'订阅续费'}] as const;
+const reminderOptions=[{value:'expiry',label:'临期与过期'},{value:'lowStock',label:'低库存'},{value:'medicine',label:'药品包装核对'},{value:'subscriptions',label:'订阅续费'},{value:'warranty',label:'设备保修'},{value:'maintenance',label:'设备维护'}] as const;
 const filter=ref<MessageFilter>('all');
 const filterStrip=ref<HTMLElement|null>(null),moreFilters=ref(false),previousFilters=ref(false);
 let filterResize:ResizeObserver|undefined;
@@ -65,6 +67,7 @@ const draftSections=computed(()=>[
   {label:'后台处理中',items:pendingDrafts.value.filter(item=>!draftNeedsAction(item))}
 ]);
 const emit = defineEmits<{
+  (event: "update:settings-open", open: boolean): void;
   (event: "update:intake-page", page: number): void;
   (event: "retry-intakes"): void;
   (event: "delete-intake", item: IntakeDraft): void;
@@ -72,6 +75,7 @@ const emit = defineEmits<{
   (event: "toggle-reminder", type:ReminderType): void;
   (event: "restore-reminders"): void;
   (event: "show-subscriptions"): void;
+  (event: "open-device",batchId:string): void;
   (event: "show-expiry"): void;
   (event: "show-low-stock"): void;
   (event: "open-medicine", item: InventoryItem): void;
@@ -106,7 +110,7 @@ function intakeName(item: IntakeDraft) {
 const inventoryReminderCount = computed(() =>
   (props.dashboard && props.dashboard.summary.expiringCount + props.dashboard.summary.expiredCount > 0 ? 1 : 0) +
   (props.dashboard?.summary.lowStockCount ? 1 : 0) +
-  (props.dashboard?.medicineReview?.length || 0)
+  (props.dashboard?.medicineReview?.length || 0) + (props.dashboard?.warrantyReminders?.length||0) + (props.dashboard?.maintenanceReminders?.length||0)
 );
 const filters=computed(()=>{
  const intakes=intakeCount.value,inventory=inventoryReminderCount.value,subscriptions=props.dashboard?.subscriptionReminders?.length||0,feedback=props.feedbackUpdates?.length||0;
@@ -136,12 +140,14 @@ const description = computed(() => [
       <button v-for="option in filters" :key="option.value" type="button" :aria-label="option.label" :aria-pressed="filter===option.value" @click="filter=option.value">{{option.label}}<small>{{option.count}}</small></button>
     </div>
     </div>
-    <details class="message-display-settings">
-      <summary>提醒显示设置</summary>
+    <ModalFrame :open="!!settingsOpen" title="提醒显示设置" compact @close="emit('update:settings-open',false)">
+      <div class="message-display-settings">
       <p>仅影响当前账号、当前家庭在本浏览器的消息列表和红点。库存数据及外部推送继续按原设置处理。</p>
       <div class="message-setting-options"><label v-for="option in reminderOptions" :key="option.value"><input type="checkbox" :checked="!reminderMuted?.includes(option.value)" @change="emit('toggle-reminder',option.value)" />{{option.label}}</label></div>
       <button v-if="hasIgnoredReminders" type="button" class="message-view-all" @click="emit('restore-reminders')">恢复已忽略提醒</button>
-    </details>
+      <p class="message-settings-hint">更改后立即生效</p>
+      </div>
+    </ModalFrame>
     <p class="messages-summary">{{filter==='all'?description:`${selectedFilter.count} ${filter==='intakes'||filter==='feedback'?'条':'项'}${selectedFilter.label}`}}</p>
     <div class="message-content">
       <section v-if="(filter==='all'||filter==='feedback')&&feedbackUpdates?.length" class="message-section">
@@ -180,6 +186,8 @@ const description = computed(() => [
           </button>
             <button type="button" class="message-dismiss" @click="emit('ignore-reminder','lowStock')">忽略此次提醒</button>
           </div>
+          <div v-for="item in (dashboard?.maintenanceReminders || [])" :key="item.id" class="message-action-row"><button type="button" @click="emit('open-device',item.batchId)"><div class="message-reminder-icon"><TriangleAlert :size="18" /></div><div class="task-main"><strong>{{item.productName}} · {{item.name}}</strong><span>{{item.deviceNumber}} · {{item.locationName}}{{item.storagePlaceName?` / ${item.storagePlaceName}`:''}} · {{item.nextDue}} · {{item.daysRemaining<0?`维护已逾期 ${-item.daysRemaining} 天`:item.daysRemaining===0?'今天维护':`${item.daysRemaining} 天后维护`}}</span></div><ChevronRight class="message-arrow" :size="16" /></button><button type="button" class="message-dismiss" @click="emit('ignore-reminder','maintenance',item.id)">忽略此次提醒</button></div>
+          <div v-for="item in (dashboard?.warrantyReminders || [])" :key="item.batchId" class="message-action-row"><button type="button" @click="emit('open-device',item.batchId)"><div class="message-reminder-icon"><TriangleAlert :size="18" /></div><div class="task-main"><strong>{{item.name}}{{item.deviceNumber?` · ${item.deviceNumber}`:''}}</strong><span>{{item.locationName}}{{item.storagePlaceName?` / ${item.storagePlaceName}`:''}} · {{item.warrantyUntil}} 保修截止 · {{item.daysRemaining===0?'今天到期':`剩余 ${item.daysRemaining} 天`}}</span></div><ChevronRight class="message-arrow" :size="16" /></button><button type="button" class="message-dismiss" @click="emit('ignore-reminder','warranty',item.batchId)">忽略此次提醒</button></div>
           <div class="message-action-row" v-for="item in visibleMedicineReview" :key="item.batchId">
             <button type="button" @click="emit('open-medicine', item)">
             <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
@@ -252,11 +260,12 @@ const description = computed(() => [
 .message-view-all:focus-visible{outline:2px solid var(--green);outline-offset:3px}.message-loading{font-size:12px;color:var(--muted);padding:8px 0}
 @media(max-width:760px),(pointer:coarse){.message-view-all{position:relative}.message-view-all::before,.message-intake-error button::before{content:'';position:absolute;inset:-5px 0}}
 
-.message-display-settings{margin:0 0 6px;font-size:12px;color:var(--muted)}
-.message-display-settings summary{cursor:pointer;padding:4px 0;line-height:20px}
+.message-display-settings{padding:0 22px 22px;font-size:12px;color:var(--muted)}
 .message-display-settings p{font-size:12px;line-height:1.5;margin:2px 0 4px;color:var(--muted)}
-.message-setting-options{display:flex;flex-wrap:wrap;gap:2px 16px}
-.message-setting-options label{position:relative;display:flex;align-items:center;gap:6px;min-height:30px;cursor:pointer}
+.message-setting-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;margin-top:14px}
+.message-setting-options label{position:relative;display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;color:var(--text)}
+.message-setting-options input{accent-color:var(--green)}
+.message-display-settings .message-settings-hint{margin:14px 0 0;font-size:11px}
 .message-action-row{min-width:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
 .message-action-row>button:first-child{display:flex;align-items:center;gap:12px;min-width:0;width:100%;padding:14px;border:0;background:transparent;text-align:left;color:var(--text);font:inherit;cursor:pointer}
 .message-action-row>button:first-child .task-main{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -265,5 +274,5 @@ const description = computed(() => [
 .message-dismiss:hover{color:var(--green)}
 .message-action-row button:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
 .message-dismiss:disabled{opacity:.5;cursor:default}
-@media(max-width:760px),(pointer:coarse){.message-action-row>button:first-child{padding:10px;gap:8px}.message-dismiss{min-height:44px}.message-display-settings summary{position:relative;min-height:30px}.message-display-settings summary::before{content:"";position:absolute;inset:-7px 0}.message-setting-options label{min-height:36px}.message-setting-options label::before{content:"";position:absolute;inset:-4px 0}}
+@media(max-width:760px),(pointer:coarse){.message-action-row>button:first-child{padding:10px;gap:8px}.message-dismiss{min-height:44px}.message-setting-options label{min-height:44px}.message-setting-options label::before{content:"";position:absolute;inset:-4px 0}}
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {deviceStatusLabels} from '../../../shared/assets';
 import { computed } from 'vue';
 import { CalendarDays, CheckCheck, ChevronRight, MapPin, Minus, MoreHorizontal, PackageOpen } from '@lucide/vue';
 import { expiryLabel, formatQuantity } from '../utils/format';
@@ -13,9 +14,10 @@ const emit = defineEmits<{
 }>();
 const batch = computed(() => 'batchId' in props.item ? props.item : null);
 const group = computed(() => 'batchId' in props.item ? null : props.item);
+const device=computed(()=>Boolean(batch.value?.asset?.managed));
 const medicine = computed(() => batch.value ? batch.value.categoryKey === 'medicine' : Boolean(group.value?.medicine));
-const expiry = computed(() => batch.value ? inventoryExpiry(batch.value) : { date: group.value?.earliestExpiry || null, label: '最早已知期限' });
-const days = computed(() => batch.value?.daysRemaining ?? null);
+const expiry = computed(() => batch.value ? inventoryExpiry(batch.value) : group.value?.deviceCount ? {date:group.value.earliestWarranty||null,label:'最早保修截止'} : { date: group.value?.earliestExpiry || null, label: '最早已知期限' });
+const days = computed(() => batch.value?.asset?.managed ? batch.value.asset.warranty.daysRemaining : batch.value?.daysRemaining ?? null);
 const subtitle = computed(() => [props.item.medicineGenericName ? `通用名：${props.item.medicineGenericName}` : '', props.item.brand, props.item.specification].filter(Boolean).join(' · '));
 const location = computed(() => batch.value
   ? [batch.value.locationName, batch.value.storagePlaceName].filter(Boolean).join(' · ') || '未设置位置'
@@ -29,6 +31,7 @@ const packaging = computed(() => {
   return [`${value.openedCount} 个已开封`, `${value.sealedCount} 个确认未开封`, value.unknownCount ? `${value.unknownCount} 个未记录开封` : '', value.unknownExpiryCount ? '部分期限待核对' : ''].filter(Boolean).join(' · ');
 });
 function open() {
+  if(props.busy)return;
   if ('batchId' in props.item) emit('operate', props.item);
   else emit('select-group', props.item);
 }
@@ -38,25 +41,30 @@ function consume(mode: 'one' | 'all') {
 </script>
 
 <template>
-  <article class="stock-card asset-card">
+  <article class="stock-card asset-card" tabindex="0" role="group" :aria-label="`${item.name}，查看详情`" @click="open" @keydown.enter.self.prevent="open" @keydown.space.self.prevent="open">
     <div class="stock-main">
       <img v-if="batch?.coverImageUrl" class="stock-symbol" :src="batch.coverImageUrl" :alt="item.name" loading="lazy" />
       <span v-else class="stock-symbol placeholder"><PackageOpen :size="20" aria-hidden="true" /></span>
       <div class="stock-name"><strong>{{ item.name }}</strong><span v-if="subtitle">{{ subtitle }}</span></div>
-      <span class="stock-kind">实物</span>
+      <span class="stock-kind">{{device?'设备':'实物'}}</span>
     </div>
-    <div class="stock-date"><span><CalendarDays :size="13" aria-hidden="true" />{{ expiry.label }} <time v-if="expiry.date" :datetime="expiry.date">{{ expiry.date }}</time><span v-else>未记录</span></span><small v-if="batch && days !== null" class="stock-state" :class="{ overdue: days < 0, soon: days >= 0 && days <= 7 }">{{ expiryLabel(days) }}</small></div>
+    <div class="stock-body">
+    <div class="stock-date"><span><CalendarDays :size="13" aria-hidden="true" />{{ expiry.label }} <time v-if="expiry.date" :datetime="expiry.date">{{ expiry.date }}</time><span v-else>未记录</span></span><small v-if="batch && days !== null" class="stock-state" :class="{ overdue: days < 0, soon: days >= 0 && days <= 7 }">{{device ? batch?.asset?.warranty.label : expiryLabel(days)}}</small></div>
     <div class="stock-location"><MapPin :size="12" aria-hidden="true" /><span :title="location">{{ location }}</span><span v-if="batch" class="stock-category">{{ batch.categoryName || '未设置品类' }}</span></div>
     <p v-if="packaging" class="stock-package-state">{{ packaging }}</p>
+    <p v-if="device && batch?.asset" class="stock-note">{{batch.asset.deviceNumber}} · {{deviceStatusLabels[batch.asset.deviceStatus]}} · {{batch.asset.warranty.label}}</p>
+    <p v-else-if="group?.deviceCount" class="stock-note">{{group.deviceCount}} 件设备 · {{group.inUseCount || 0}} 在用 · {{group.idleCount || 0}} 闲置</p>
     <p v-else-if="group?.medicine" class="stock-note">包含待核对及过期余量，使用前请查看包装。</p>
+    <p v-if="device&&batch?.asset?.nextMaintenance" class="stock-note" :class="{'maintenance-overdue':batch.asset.nextMaintenance.daysRemaining<0}">{{batch.asset.nextMaintenance.name}} · {{batch.asset.nextMaintenance.nextDue}}{{batch.asset.nextMaintenance.daysRemaining<0?' 已逾期':batch.asset.nextMaintenance.daysRemaining===0?' 今天维护':' 待维护'}}</p>
+    </div>
     <footer class="stock-footer">
       <div class="stock-amount"><small>{{ group ? '在库合计' : '库存' }}</small><strong>{{ formatQuantity(amount) }}<span>{{ unit }}</span></strong><span v-if="group" class="stock-batches">{{ group.batchCount }} 个批次</span></div>
       <div class="stock-actions">
-        <button v-if="group" class="secondary-action" type="button" :disabled="busy" :aria-label="`${item.name}，在库合计 ${formatQuantity(item.quantity)}${item.unit}，${group.batchCount} 个批次，查看批次明细`" @click="open">查看批次<ChevronRight :size="12" /></button>
+        <button v-if="group" class="secondary-action" type="button" :disabled="busy" :aria-label="`${item.name}，在库合计 ${formatQuantity(item.quantity)}${item.unit}，${group.batchCount} 个批次，查看批次明细`" @click.stop="open">查看批次<ChevronRight :size="12" /></button>
         <template v-else-if="batch">
-          <button v-if="!medicine && item.quantity > 1" class="secondary-action quick-action-btn" type="button" :disabled="busy" :aria-label="`快捷消耗 1 ${item.unit} ${item.name}`" :title="`快捷消耗 1 ${item.unit}`" @click="consume('one')"><Minus :size="12" />1</button>
-          <button v-if="!medicine" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click="consume('all')"><CheckCheck :size="13" />用完</button>
-          <button class="secondary-action row-action" type="button" :disabled="busy" :aria-label="`${medicine ? '药品详情' : '处理'} ${item.name}`" :title="`处理 ${item.name}`" @click="open"><template v-if="medicine">{{ days !== null && days < 0 ? '核对 / 清理' : '记录使用' }}</template><MoreHorizontal v-else :size="15" /></button>
+          <button v-if="!medicine && !device && item.quantity > 1" class="secondary-action quick-action-btn" type="button" :disabled="busy" :aria-label="`快捷消耗 1 ${item.unit} ${item.name}`" :title="`快捷消耗 1 ${item.unit}`" @click.stop="consume('one')"><Minus :size="12" />1</button>
+          <button v-if="!medicine && !device" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click.stop="consume('all')"><CheckCheck :size="13" />用完</button>
+          <button class="secondary-action row-action" type="button" :disabled="busy" :aria-label="`${medicine ? '药品详情' : device ? '设备详情' : '物品详情'} ${item.name}`" :title="`查看 ${item.name} 详情`" @click.stop="open"><template v-if="medicine">{{ days !== null && days < 0 ? '核对 / 清理' : '记录使用' }}</template><MoreHorizontal v-else :size="15" /></button>
         </template>
       </div>
     </footer>
@@ -64,6 +72,7 @@ function consume(mode: 'one' | 'all') {
 </template>
 
 <style scoped>
+.stock-card{cursor:pointer}.stock-card:focus-visible{outline:2px solid var(--green);outline-offset:3px}.stock-note.maintenance-overdue{color:var(--red)}
 .stock-card { min-width:0; border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:12px; }
 .stock-main { display:flex; align-items:center; gap:10px; }
 .stock-symbol { flex:0 0 36px; width:36px; height:36px; object-fit:cover; border-radius:9px; }
@@ -94,5 +103,11 @@ function consume(mode: 'one' | 'all') {
 @media(max-width:760px),(pointer:coarse) {
   .stock-actions button { height:32px; min-height:32px; min-width:32px; }
   .stock-actions button::before { position:absolute; content:''; inset:-4px; }
+}
+@media(min-width:761px) {
+  .stock-card { display:flex; flex-direction:column; }
+  .stock-main,.stock-footer { flex:0 0 auto; }
+  .stock-body { flex:1 0 auto; min-width:0; padding-bottom:10px; }
+  .stock-footer { margin-top:0; min-height:40px; }
 }
 </style>

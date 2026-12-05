@@ -1,9 +1,9 @@
 import {computed, ref, watch, type Ref} from 'vue';
 import type {Dashboard} from '../types/api';
 
-export type ReminderType = 'expiry' | 'lowStock' | 'medicine' | 'subscriptions';
+export type ReminderType = 'expiry' | 'lowStock' | 'medicine' | 'subscriptions' | 'warranty' | 'maintenance';
 type Preferences = {muted: ReminderType[]; ignored: Record<string, string>};
-const reminderTypes: ReminderType[] = ['expiry', 'lowStock', 'medicine', 'subscriptions'];
+const reminderTypes: ReminderType[] = ['expiry', 'lowStock', 'medicine', 'subscriptions', 'warranty', 'maintenance'];
 
 export function useMessagePreferences(scope: () => string, dashboard: Ref<Dashboard | null>) {
   const preferences = ref<Preferences>({muted: [], ignored: {}});
@@ -39,6 +39,8 @@ export function useMessagePreferences(scope: () => string, dashboard: Ref<Dashbo
   // Compare the underlying reminder state, excluding the daily countdown.
   function signature(type: ReminderType, id = '') {
     const data = dashboard.value;
+    if(type==='maintenance'){const item=data?.maintenanceReminders?.find(item=>item.id===id);return JSON.stringify([item?.nextDue,item?.lastCompletedAt]);}
+    if(type==='warranty'){const item=data?.warrantyReminders?.find(item=>item.batchId===id);return JSON.stringify([item?.warrantyStart,item?.warrantyUntil]);}
     if (type === 'medicine') {
       const item = data?.medicineReview?.find(item => item.batchId === id);
       return JSON.stringify([item?.quantity, item?.unit, item?.managementExpirationDate, item?.expirationDate, item?.medicine]);
@@ -82,6 +84,8 @@ export function useMessagePreferences(scope: () => string, dashboard: Ref<Dashbo
         expiredCount: visible('expiry') ? data.summary.expiredCount : 0,
         lowStockCount: visible('lowStock') ? data.summary.lowStockCount : 0
       },
+      maintenanceReminders:(data.maintenanceReminders||[]).filter(item=>visible('maintenance',item.id)),
+      warrantyReminders:(data.warrantyReminders||[]).filter(item=>visible('warranty',item.batchId)),
       medicineReview: (data.medicineReview || []).filter(item => visible('medicine', item.batchId)),
       subscriptionReminders: (data.subscriptionReminders || []).filter(item => visible('subscriptions', item.id))
     };

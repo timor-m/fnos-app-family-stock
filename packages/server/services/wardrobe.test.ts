@@ -19,7 +19,7 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
    const {migrateDatabase}=await import('../database/client.ts');
    db.exec('DROP TABLE wardrobe_profile_shares;DELETE FROM schema_migrations WHERE version>11;INSERT OR IGNORE INTO schema_migrations(version)VALUES(11)');
    migrateDatabase(db);
-   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,12);
+   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,15);
    assert.equal(w.listWardrobeProfiles(owner).length,2);assert.equal(w.listWardrobeProfiles(owner)[0].sharing?.mode,'private');
    assert.throws(()=>w.getWardrobeRecord(other,'profiles',profile.id),/不存在/);
   });
@@ -131,13 +131,13 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
   });
   await t.test('backs up wardrobe photos and logos and detects a corrupted image reference',async()=>{
    const job=backup.exportBackup(owner);let status:any;for(let i=0;i<600;i++){status=backup.backupJob(owner,job.id);if(status.status!=='running')break;await new Promise(r=>setTimeout(r,10));}assert.equal(status.status,'complete',status.error);
-   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,12);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
+   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,15);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
    const file=(db.prepare('SELECT image_path path FROM wardrobe_items WHERE id=?').get(item.id) as any).path;writeFileSync(join(stage,'images',file),'corrupt');const bad=join(root,'bad.tar.gz');await archive.makeArchive(stage,bad,manifest.sourceId);await assert.rejects(archive.validateArchive(bad,join(root,'bad-stage')),/衣橱图片与数据库校验值不一致/);
   });
-  await t.test('preserves garments when deleting brands, detaches deleted garments from outfits and cleans all private images',()=>{
-   w.deleteWardrobe(owner,'brands',brand.id,brand.version);item=w.getWardrobeRecord(owner,'items',item.id);assert.equal(item.brandId,null);w.deleteWardrobe(owner,'items',item.id,item.version);assert.equal((w.getWardrobeRecord(owner,'outfits',outfit.id) as any).items.length,0);
-   assert.throws(()=>w.deleteWardrobe(other,'profiles',profile.id,profile.version),/不存在/);w.deleteWardrobe(owner,'profiles',profile.id,profile.version);assert.equal(w.listWardrobeProfiles(owner).length,1);assert.equal((db.prepare('SELECT COUNT(*) n FROM wardrobe_items WHERE profile_id=?').get(profile.id) as any).n,0);
-   assert.deepEqual(readdirSync(join(root,'images','wardrobe','items')),[]);assert.deepEqual(readdirSync(join(root,'images','wardrobe','brands')),[]);
+  await t.test('soft deletes wardrobes while preserving private images and temporarily hiding linked garments',()=>{
+   w.deleteWardrobe(owner,'brands',brand.id,brand.version);item=w.getWardrobeRecord(owner,'items',item.id);assert.equal(item.brandId,brand.id);assert.equal(item.brandName,'品牌已在回收站');w.deleteWardrobe(owner,'items',item.id,item.version);assert.equal((w.getWardrobeRecord(owner,'outfits',outfit.id) as any).items.length,0);
+   assert.throws(()=>w.deleteWardrobe(other,'profiles',profile.id,profile.version),/不存在/);w.deleteWardrobe(owner,'profiles',profile.id,profile.version);assert.equal(w.listWardrobeProfiles(owner).length,1);assert.ok((db.prepare('SELECT COUNT(*) n FROM wardrobe_items WHERE profile_id=?').get(profile.id) as any).n>0);
+   assert.ok(readdirSync(join(root,'images','wardrobe','items')).length>0);assert.ok(readdirSync(join(root,'images','wardrobe','brands')).length>0);
   });
  }finally{closeDatabaseForRestore();rmSync(root,{recursive:true,force:true});}
 });

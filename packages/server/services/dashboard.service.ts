@@ -1,3 +1,5 @@
+import {maintenanceReminders} from './maintenance.service';
+import {assetReminders} from "./asset.service";
 import {inventorySelect,hydrateInventory,type InventoryRow} from "./inventory-read.service";
 import {listSubscriptions,subscriptionReminders} from "./subscription.service";
 import {medicineAvailableStock} from "./medicine-summary.service";
@@ -74,6 +76,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
       depletedLowStock: [],
       inventoryGroups: [],
       medicineReview: [],
+      warrantyReminders: [],
+      maintenanceReminders:[],
       expiring: [],
       lowStock: [],
       recent: [],
@@ -175,6 +179,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
 
   return {
     summary,
+    warrantyReminders:assetReminders(user,familyId,locationId),
+    maintenanceReminders:maintenanceReminders(user,familyId,locationId),
     subscriptions:listSubscriptions(user,familyId).filter(item=>item.status==='active'),
     subscriptionReminders:subscriptionReminders([familyId]),
     medicineReview: inventory.filter(row=>'medicine' in row && (!row.medicine.configured || row.medicine.unknownCount>0 || row.medicine.unknownExpiryCount>0)),

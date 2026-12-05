@@ -17,6 +17,7 @@ const workspaceRoutes: RouteRecordRaw[] = [
   { path: "/intakes", component: WorkspacePage, meta: { view: "intakes", title: "拍照录入任务" } },
   { path: "/me", component: WorkspacePage, meta: { view: "locations", title: "我的" } },
   {path:"/me/account",component:WorkspacePage,meta:{view:"locations",profileSection:"account",title:"账号安全"}},
+  { path: "/me/trash", component: WorkspacePage, meta: {view:"locations",profileSection:"trash",title:"回收站"} },
   { path: "/me/backup", component: WorkspacePage, meta: { view: "locations", profileSection: "backup", title: "备份与恢复" } },
   { path: "/me/families", component: WorkspacePage, meta: { view: "locations", profileSection: "family", title: "家庭分组" } },
   { path: "/me/locations", redirect: "/me/families" },

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AssetFields from "./AssetFields.vue";
+import type {AssetInput} from "../../../shared/assets";
 import { computed, nextTick, ref, watch } from "vue";
 import { Camera, LoaderCircle, PackagePlus, Pencil, TriangleAlert } from "@lucide/vue";
 import MedicineIntakeFields from "./MedicineIntakeFields.vue";
@@ -16,6 +18,7 @@ import QuantityInput from "./QuantityInput.vue";
 import type { Category, Location } from "../types/api";
 
 type ManualIntakeForm = {
+  asset?:AssetInput;
   medicine:MedicineProfile;
   medicineBatchNumber:string;
   productId?: string;
@@ -161,6 +164,8 @@ function onExtraToggle(event: Event) {
           </div>
         </details>
       </div>
+
+      <AssetFields v-if="form.asset" v-model="form.asset" :category-key="selectedCategory?.key" :quantity="Number(form.quantity)" />
 
       <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 

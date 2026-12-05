@@ -1,3 +1,4 @@
+import {validAssetDate} from '../../shared/assets';
 import {createHash,randomBytes} from 'node:crypto';
 import {createReadStream,createWriteStream,existsSync,readFileSync,mkdirSync,writeFileSync,chmodSync,lstatSync,readdirSync,statSync,statfsSync} from 'node:fs';
 import {dirname,join,relative,resolve} from 'node:path';
@@ -101,6 +102,35 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
     const placePhotos=hasPlacePhotos?db.prepare('SELECT photo_path AS path,photo_sha256 AS sha256 FROM storage_places WHERE photo_path IS NOT NULL OR photo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
     for(const photo of placePhotos)if(typeof photo.path!=='string'||!/^storage-places\/[a-f0-9-]{36}\.jpg$/.test(photo.path)||typeof photo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(photo.sha256)||!existsSync(join(root,'images',photo.path)))fail('存放位置照片引用缺失或无效');
     for(const table of ['wardrobe_profiles','wardrobe_outfits'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    for(const table of ['product_assets','inventory_assets','asset_events']) {
+      const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+      if(version>=13&&!exists)fail('备份缺少设备管理数据表');
+      if(exists)counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    }
+    if(version>=13 && db.prepare(`SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id JOIN inventory_batches origin ON origin.id=a.origin_batch_id
+      WHERE b.product_id!=origin.product_id OR (a.managed=1 AND (a.device_number IS NULL OR
+      (a.device_status IN ('in_use','idle') AND (b.current_quantity!=1 OR b.status!='active' OR a.ended_at IS NOT NULL)) OR
+      (a.device_status IN ('transferred','retired') AND (b.current_quantity!=0 OR b.status='active' OR a.ended_at IS NULL)))) LIMIT 1`).get())fail('设备状态与库存数量不一致');
+    const maintenanceTable=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='asset_maintenance'").get();
+    if(version>=14&&!maintenanceTable)fail('备份缺少设备维护数据表');
+    if(version>=14&&!(db.prepare('PRAGMA table_info(inventory_assets)').all() as Array<{name:string}>).some(column=>column.name==='installation_position'))fail('备份缺少设备安装位置字段');
+    if(maintenanceTable){
+      counts.asset_maintenance=(db.prepare('SELECT COUNT(*) n FROM asset_maintenance').get() as {n:number}).n;
+      const plans=db.prepare('SELECT m.*,a.managed FROM asset_maintenance m JOIN inventory_assets a ON a.batch_id=m.batch_id').all() as Array<{managed:number;next_due:string;last_completed_at:string|null;interval_value:number;interval_unit:string}>;
+      for(const plan of plans)if(plan.managed!==1||!validAssetDate(plan.next_due)||(plan.last_completed_at&&(!validAssetDate(plan.last_completed_at)||plan.next_due<=plan.last_completed_at))||!Number.isInteger(plan.interval_value)||plan.interval_value<1||!['days','months'].includes(plan.interval_unit)||plan.interval_value>(plan.interval_unit==='months'?1200:36500))fail('设备维护计划日期或周期无效');
+    }
+    if(version>=15){
+      if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recycle_events'").get())fail('备份缺少回收站审计表');
+      counts.recycle_events=(db.prepare('SELECT COUNT(*) n FROM recycle_events').get() as {n:number}).n;
+      counts.recycled_records=0;
+      for(const table of ['products','wardrobe_profiles','wardrobe_items','wardrobe_brands','wardrobe_outfits']){
+        const fields=(db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name:string}>).map(column=>column.name);
+        if(['deleted_at','deleted_by','trash_revision',...(table==='products'?[]:['deleted_name'])].some(field=>!fields.includes(field)))fail('备份缺少回收站恢复字段');
+        if(db.prepare(`SELECT 1 FROM ${table} WHERE trash_revision<0 OR typeof(trash_revision)!='integer' LIMIT 1`).get())fail('回收站修订信息无效');
+        if(table!=='products'&&db.prepare(`SELECT 1 FROM ${table} WHERE deleted_at IS NOT NULL AND (deleted_name IS NULL OR length(trim(deleted_name))=0) LIMIT 1`).get())fail('回收站原始名称缺失');
+        counts.recycled_records+=(db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE deleted_at IS NOT NULL`).get() as {n:number}).n;
+      }
+    }
     const wardrobeImages:Array<{path:string;sha256:string}>=[];
     for(const resource of ['items','brands']){
       const table='wardrobe_'+resource;if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))continue;

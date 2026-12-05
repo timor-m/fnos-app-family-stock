@@ -78,7 +78,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const job=await completed(initial);assert.equal(job.status,'complete',job.error);backupId=job.result!.backupId as string;
       originalArchive=service.backupDownload(admin,backupId).path;
       const stage=join(storage,'test-inspected');const manifest=await archive.validateArchive(originalArchive,stage);
-      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,12);
+      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,15);
       assert(manifest.files.some(row=>row.path==='secrets/ai-settings.key'));assert(manifest.files.some(row=>row.path==='images/draft/photo.jpg'));
       assert(!manifest.files.some(row=>/ocr-venv|models|logs|^auth\//.test(row.path)));
       assert.equal(readFileSync(join(stage,'images','draft','photo.jpg')).toString(),image.toString());

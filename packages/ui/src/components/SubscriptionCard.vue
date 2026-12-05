@@ -23,8 +23,10 @@ const logo = computed(() => apiUrl(`subscriptions/${props.item.id}/logo?v=${prop
       <div class="subscription-name"><strong>{{ item.name }}</strong><span>{{ item.currency }} {{ (item.amountCents / 100).toFixed(2) }} / {{ cycleLabels[item.cycle] || item.cycle }}</span></div>
       <span class="subscription-kind">订阅</span>
     </div>
+    <div class="subscription-body">
     <div class="subscription-date"><span><CalendarClock :size="13" aria-hidden="true" />下次续费 <time :datetime="item.nextPaymentDate">{{ item.nextPaymentDate }}</time></span><small class="subscription-state" :class="{ overdue: item.status === 'active' && days !== null && days < 0, soon: item.status === 'active' && days !== null && days >= 0 && days <= 7 }">{{ status }}</small></div>
     <p v-if="item.notes" class="subscription-notes">{{ item.notes }}</p>
+    </div>
     <footer v-if="item.platformUrl || item.cancelUrl || canManage" class="subscription-footer">
       <div class="subscription-links"><a v-if="item.platformUrl" :href="item.platformUrl" target="_blank" rel="noopener noreferrer">使用平台<ExternalLink :size="11" /></a><a v-if="item.cancelUrl" :href="item.cancelUrl" target="_blank" rel="noopener noreferrer">退订网址<ExternalLink :size="11" /></a></div>
       <div v-if="canManage" class="subscription-actions">
@@ -64,5 +66,11 @@ const logo = computed(() => apiUrl(`subscriptions/${props.item.id}/logo?v=${prop
   .subscription-actions button { height:32px; min-height:32px; min-width:32px; }
   .subscription-actions .icon-button { width:32px; }
   .subscription-actions button::before { position:absolute; content:''; inset:-4px; }
+}
+@media(min-width:761px) {
+  .subscription-card { display:flex; flex-direction:column; }
+  .subscription-main,.subscription-footer { flex:0 0 auto; }
+  .subscription-body { flex:1 0 auto; min-width:0; padding-bottom:10px; }
+  .subscription-footer { margin-top:0; min-height:40px; }
 }
 </style>

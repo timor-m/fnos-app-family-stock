@@ -105,7 +105,7 @@
 | `POST /api/wardrobe/{profiles,items,brands,outfits}` | 新增本人档案，或在本人/可协作档案内新增记录 |
 | `GET /api/wardrobe/:resource/:id` | 获取一条所属记录 |
 | `PUT /api/wardrobe/:resource/:id` | 更新，必须传当前整数 `version` |
-| `DELETE /api/wardrobe/:resource/:id` | 删除，JSON 传 `version` |
+| `DELETE /api/wardrobe/:resource/:id` | 移入回收站，JSON 传 `version`，返回 `trash` 恢复凭据 |
 | `GET /api/wardrobe/{items,brands}/:id/image` | 读取照片或 Logo，禁止共享缓存 |
 | `POST /api/wardrobe/{items,brands}/:id/image?version=N` | 原始 JPG / PNG 图片上传，衣物 8 MB、品牌 2 MB 上限 |
 | `DELETE /api/wardrobe/{items,brands}/:id/image?version=N` | 删除图片，递增版本 |
@@ -119,3 +119,39 @@
 跨安装恢复后，`GET /api/backups` 的 `recovery.wardrobes` 提供待分配档案的名称和历史归属，不提供衣物内容。管理员可向现有 `POST /api/backups/assign` 传 `{wardrobeProfileId,userId,displayName}`，将历史档案分配给新登录账号。Docker / 本地认证必须选择已启用的本地账号；已完成分配的档案拒绝再次改派。
 
 档案 POST/PUT 可传 `sharing: {mode: "private" | "view" | "collaborate", familyId?: string}`；新建默认私有，更新省略 `sharing` 保持原权限。非私有模式必须选择所有者已加入的家庭。共享覆盖档案内衣物、品牌、搭配、图片与全局搜索。数据库 v11 升级默认无共享，跨安装迁移恢复清除共享授权。
+
+## 设备与保修（数据版本 13）
+
+- `POST /api/inventory/intakes` 与拍照草稿 `values` 可选 `asset`：`managed`、`model`、`serialNumber`、`startedAt`、`warrantyStart`、`warrantyUntil`、`warrantyProvider`、`warrantyNotes`、初始 `status=in_use|idle`。省略时保持原数量管理，普通库存也可记录保修。
+- `GET /api/inventory/batches/:batchId` 返回一条完整库存资料，包含可选 `asset` 摘要。
+- `GET /api/inventory/batches/:batchId/asset` 返回当前批次、同物品设备、保修状态、持有成本及最近 100 条设备操作记录。
+- `POST /api/inventory/batches/:batchId/asset` 必须带最新整数 `version`，冲突返回 409。`action=configure` 配置普通保修／开启设备，转换须 `confirmed:true`；`action=update` 修改设备资料；`action=status` 传 `status=in_use|idle|transferred|retired`、可选 `endedAt,reason` 并明确确认；`action=move` 传同家庭 `locationId,storagePlaceId`。
+- `GET /api/assets` 可传 `deviceStatus=all|in_use|idle|transferred|retired`，设备过滤包括历史设备；省略保持原在库查询。日期排序与列表展示的保修日期一致。
+- Dashboard 增加 `warrantyReminders`，30 天内到期且在库的设备或普通保修批次进入提醒。
+
+以上接口均按家庭成员权限读取／操作。设备写接口要求同源浏览器请求，拒绝 Agent 令牌；MCP 不提供设备专用写工具，通用消耗／盘点不能修改单件设备。药品不可转入单件设备管理。备份校验检查新表、外键和设备状态与数量的一致性；恢复沿用本机／迁移恢复契约。
+
+### 设备详情补齐（数据版本 14）
+
+`asset.installationPosition` 为可选安装位置，独立于地点／存放位置。设备明细 `items[].elapsedUseDays` 返回自然日启用时长（包含闲置，结束后冻结），不记录打卡时长。
+
+设备详情响应增加 `maintenance` 数组。沿用 `POST /api/inventory/batches/:batchId/asset`、同源校验、家庭权限和批次 `version`：
+
+- `action=maintenance_save`：`planId`（新增省略）、`name`、整数 `intervalValue`、`intervalUnit=days|months`、`nextDue`；名称在同设备内唯一，每台最多 20 个项目。周期天数上限 36500、月数上限 1200。
+- `action=maintenance_complete`：`planId,completedAt,notes?,confirmed:true`，完成后从完成日重新计算下次日期，追加操作历史并递增版本，重复旧版本返回 409。
+- `action=maintenance_toggle`：`planId,enabled`；只停用提醒，保留计划与历史。
+
+维护仅用于已开启单件管理且仍在用／闲置的设备，不改变数量或保修。完成日不得晚于今天、早于购买日期，且必须晚于该项目最近完成日；下次日期须晚于最近完成日。项目 ID 必须属于当前设备。
+
+Dashboard 增加 `maintenanceReminders`，包括提前 7 天及逾期项目；库存 `asset.nextMaintenance` 返回最近启用的项目摘要。消息忽略按项目、下次日期和最近完成日匹配；外部推送按同样周期成功后去重。备份校验增加维护表、日期和周期检查；v13 升级保留设备身份，安装位置为空，不自动生成维护计划。
+
+
+## 回收站（数据版本 15）
+
+- `GET /api/trash`：`scope=all|inventory|wardrobe`、`q`、`page`；按当前权限过滤后搜索及分页，每页 20 条。返回记录包含 `kind,id,name,revision,deletedAt,deletedByName,sourceName,categoryName,batchCount,barcodeConflict`。
+- `POST /api/trash/restore`：传 `{kind,id,revision,name?,clearBarcode?}`。`kind=inventory|profiles|items|brands|outfits`，`revision` 必须与本次删除相符；已恢复、再次删除、重名或条码冲突返回 409。条码冲突需显式 `clearBarcode:true`，仅清除被恢复记录的条码，不合并库存。名称可选，最多 80 字。
+- 库存整物品删除及衣橱整条记录删除返回 `trash:{kind,id,revision}`，可用于即时撤销。恢复不修改数量、设备状态、药品包装或原关联。
+
+接口要求当前浏览器登录及页面校验，拒绝 Agent 令牌。库存按当前家庭成员授权；衣橱按当前所有权／协作权授权，已删除档案仅所有者可恢复。只读共享、已移除的家庭成员及无对应权限的管理员均不能恢复。删除父档案后，子记录须先恢复父档案再操作。
+
+数据版本 15 增加删除人、删除修订号、衣橱原名称及 `recycle_events` 删除／恢复审计。完整备份保留回收站数据、图片及审计；旧版软删除库存升级后可恢复，旧版已物理删除的衣橱记录无法追溯恢复。

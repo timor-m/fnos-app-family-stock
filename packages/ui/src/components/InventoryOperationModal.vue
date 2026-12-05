@@ -45,6 +45,7 @@ const emit = defineEmits<{
   (event: "edit-info"): void;
   (event: "restock"): void;
   (event: "delete"): void;
+  (event: "asset"): void;
   (event: "storage-place-created"): void;
 }>();
 
@@ -173,6 +174,7 @@ function clearStock() {
           </div>
           <strong>{{ formatQuantity(item.quantity) }} {{ item.unit }}</strong>
           <div class="operation-summary-actions">
+            <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('asset')">设备与保修</button>
             <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('restock')">
               <PackagePlus :size="15" />
               同款补货

@@ -1,8 +1,9 @@
-export const schemaVersion = 12;
+export const schemaVersion = 15;
 
 export const schemaSql = `
 CREATE TABLE IF NOT EXISTS wardrobe_profiles (
  id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL COLLATE NOCASE,gender TEXT NOT NULL DEFAULT 'unisex',version INTEGER NOT NULL DEFAULT 1,
+ deleted_at TEXT,deleted_by TEXT REFERENCES users(id),deleted_name TEXT,trash_revision INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner_user_id,name)
 );
 CREATE INDEX IF NOT EXISTS wardrobe_profiles_owner ON wardrobe_profiles(owner_user_id);
@@ -14,10 +15,12 @@ CREATE TABLE IF NOT EXISTS wardrobe_profile_shares (
 CREATE INDEX IF NOT EXISTS wardrobe_shares_family ON wardrobe_profile_shares(family_id);
 
 CREATE TABLE IF NOT EXISTS wardrobe_brands (
+ deleted_at TEXT,deleted_by TEXT REFERENCES users(id),deleted_name TEXT,trash_revision INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,
  image_path TEXT,image_sha256 TEXT,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(profile_id,name)
 );
 CREATE TABLE IF NOT EXISTS wardrobe_items (
+ deleted_at TEXT,deleted_by TEXT REFERENCES users(id),deleted_name TEXT,trash_revision INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,brand_id TEXT REFERENCES wardrobe_brands(id) ON DELETE SET NULL,
  name TEXT NOT NULL,category_key TEXT NOT NULL,gender TEXT NOT NULL DEFAULT 'unisex',seasons_json TEXT NOT NULL,price_cents INTEGER,
  size TEXT NOT NULL DEFAULT '',storage_note TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',
@@ -26,6 +29,7 @@ CREATE TABLE IF NOT EXISTS wardrobe_items (
 CREATE INDEX IF NOT EXISTS wardrobe_items_profile ON wardrobe_items(profile_id,updated_at,id);
 CREATE INDEX IF NOT EXISTS wardrobe_items_brand ON wardrobe_items(brand_id);
 CREATE TABLE IF NOT EXISTS wardrobe_outfits (
+ deleted_at TEXT,deleted_by TEXT REFERENCES users(id),deleted_name TEXT,trash_revision INTEGER NOT NULL DEFAULT 0,
  id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES wardrobe_profiles(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,
  seasons_json TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(profile_id,name)
 );
@@ -34,6 +38,13 @@ CREATE TABLE IF NOT EXISTS wardrobe_outfit_items (
  outfit_id TEXT NOT NULL REFERENCES wardrobe_outfits(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES wardrobe_items(id) ON DELETE CASCADE,sort_order INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(outfit_id,item_id)
 );
 CREATE INDEX IF NOT EXISTS wardrobe_outfit_items_item ON wardrobe_outfit_items(item_id);
+
+CREATE TABLE IF NOT EXISTS recycle_events (
+ id TEXT PRIMARY KEY,resource_type TEXT NOT NULL CHECK(resource_type IN ('inventory','profiles','items','brands','outfits')),
+ resource_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('delete','restore')),
+ detail_json TEXT NOT NULL DEFAULT '{}',operator_user_id TEXT NOT NULL REFERENCES users(id),occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS recycle_events_resource ON recycle_events(resource_type,resource_id,occurred_at);
 
 CREATE TABLE IF NOT EXISTS subscriptions (
  id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id),
@@ -138,6 +149,8 @@ CREATE TABLE IF NOT EXISTS products (
   low_stock_threshold REAL,
   cover_image_id TEXT,
   deleted_at TEXT,
+  deleted_by TEXT REFERENCES users(id),
+  trash_revision INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -169,6 +182,50 @@ CREATE TABLE IF NOT EXISTS inventory_batches (
 
 CREATE INDEX IF NOT EXISTS inventory_batches_location_idx ON inventory_batches(location_id, status);
 CREATE INDEX IF NOT EXISTS inventory_batches_expiration_idx ON inventory_batches(expiration_date, status);
+
+CREATE TABLE IF NOT EXISTS product_assets (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  model TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS inventory_assets (
+  batch_id TEXT PRIMARY KEY REFERENCES inventory_batches(id),
+  origin_batch_id TEXT NOT NULL REFERENCES inventory_batches(id),
+  managed INTEGER NOT NULL DEFAULT 0 CHECK (managed IN (0,1)),
+  device_number TEXT UNIQUE,
+  serial_number TEXT NOT NULL DEFAULT '',
+  started_at TEXT,
+  installation_position TEXT NOT NULL DEFAULT '',
+  warranty_start TEXT,
+  warranty_until TEXT,
+  warranty_provider TEXT NOT NULL DEFAULT '',
+  warranty_notes TEXT NOT NULL DEFAULT '',
+  device_status TEXT NOT NULL DEFAULT 'in_use' CHECK(device_status IN ('in_use','idle','transferred','retired')),
+  ended_at TEXT,
+  CHECK ((managed=0 AND device_number IS NULL) OR (managed=1 AND device_number IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS inventory_assets_warranty ON inventory_assets(warranty_until);
+CREATE TABLE IF NOT EXISTS asset_events (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES inventory_batches(id),
+  action TEXT NOT NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  operator_user_id TEXT NOT NULL REFERENCES users(id),
+  occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS asset_events_batch ON asset_events(batch_id,occurred_at);
+
+CREATE TABLE IF NOT EXISTS asset_maintenance (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES inventory_assets(batch_id),
+  name TEXT NOT NULL,
+  interval_value INTEGER NOT NULL CHECK(interval_value BETWEEN 1 AND 36500),
+  interval_unit TEXT NOT NULL CHECK(interval_unit IN ('days','months')),
+  next_due TEXT NOT NULL,
+  last_completed_at TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+  UNIQUE(batch_id,name)
+);
+CREATE INDEX IF NOT EXISTS asset_maintenance_due ON asset_maintenance(enabled,next_due);
 
 CREATE TABLE IF NOT EXISTS medicine_profiles (
   product_id TEXT PRIMARY KEY REFERENCES products(id),

@@ -1,3 +1,5 @@
+import type {MaintenanceReminder} from '../../../shared/assets';
+import type {AssetSummary,WarrantyReminder} from "../../../shared/assets";
 import type {WardrobeItem} from '../../../shared/wardrobe';
 import type {MedicineSummary} from "../../../shared/medicine";
 export type PageResult<T> = {items:T[];total:number;page:number;pageSize:number};
@@ -49,6 +51,7 @@ export type Category = {
 };
 
 export type InventoryItem = {
+  asset?:AssetSummary|null;
   medicineGenericName?:string|null;
   medicine?:MedicineSummary;
   managementExpirationDate?:string|null;
@@ -121,7 +124,7 @@ export type LowStockItem = {
   threshold: number;
 };
 
-export type InventoryGroup={productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type InventoryGroup={earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type AssetType = 'all' | 'physical' | 'subscription';
 export type Subscription = {
   id: string;
@@ -140,6 +143,8 @@ export type Subscription = {
   version: number;
 };
 export type Dashboard = {
+  warrantyReminders?:WarrantyReminder[];
+  maintenanceReminders?:MaintenanceReminder[];
   subscriptions?: Subscription[];
   subscriptionReminders?:Array<{id:string;name:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number}>;
   depletedLowStock?: LowStockItem[];

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AssetFields from "./AssetFields.vue";
+import {emptyAssetInput} from "../../../shared/assets";
 import {useConfirm} from "../composables/useConfirm";
 import MedicineIntakeFields from "./MedicineIntakeFields.vue";
 import {emptyMedicineProfile,type MedicineProfile} from "../../../shared/medicine";
@@ -33,6 +35,7 @@ import type {StoragePlace} from "../types/api";
 type Location = { id: string; name: string; isDefault: boolean; storagePlaces?: StoragePlace[] };
 type Family = { id: string; name: string; locations: Location[] };
 type Category = {
+  key?: string;
   id: string;
   name: string;
   fields: { enabled: string[]; defaultUnit: string; expirationEnabled: boolean };
@@ -138,6 +141,7 @@ let savePromise: Promise<boolean> | null = null;
 let leavingDraft = false;
 
 const form = ref({
+  asset:emptyAssetInput(),
   medicine:emptyMedicineProfile(),
   medicineBatchNumber:"",
   name: "",
@@ -271,6 +275,7 @@ function reset() {
   purchaseExtraOpen.value = false;
   captureMode.value = "quick";
   form.value = {
+    asset:emptyAssetInput(),
     medicine:emptyMedicineProfile(),
     medicineBatchNumber:"",
     name: "",
@@ -307,6 +312,7 @@ function mediaUrl(mediaId: string) {
 }
 
 function setFromValues(values: Record<string, unknown>) {
+  if(values.asset && typeof values.asset==='object')form.value.asset={...emptyAssetInput(),...values.asset};
   if (values.medicine && typeof values.medicine === "object") form.value.medicine={...emptyMedicineProfile(),...values.medicine as MedicineProfile};
   const keys = Object.keys(form.value) as Array<keyof typeof form.value>;
   for (const key of keys) {
@@ -1077,6 +1083,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </details>
         </div>
 
+        <AssetFields v-model="form.asset" :category-key="selectedCategory?.key" :quantity="Number(form.quantity)" />
         <section class="purchase-section">
           <header><h3>数量和位置</h3></header>
           <div class="form-grid purchase-fields">

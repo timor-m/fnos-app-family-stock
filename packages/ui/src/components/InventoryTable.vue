@@ -118,7 +118,8 @@ function locationLabel(item: InventoryItem) {
           </td>
           <td class="quantity-cell" data-label="库存">
             <strong class="stock-amount">{{ formatQuantity(item.medicine?.configured?item.medicine.quantity:item.quantity) }} {{ item.medicine?.configured?item.medicine.unit:item.unit }}</strong>
-            <div v-if="item.categoryKey==='medicine'" class="package-state">
+            <div v-if="item.asset?.managed" class="package-state"><span>{{item.asset.deviceNumber}} · {{item.asset.warranty.label}}</span></div>
+            <div v-else-if="item.categoryKey==='medicine'" class="package-state">
               <template v-if="item.medicine?.configured"><span>{{ item.medicine.openedCount }} 个已开封 · {{ item.medicine.sealedCount }} 个确认未开封</span><span v-if="item.medicine.unknownCount">{{ item.medicine.unknownCount }} 个未记录开封</span><span v-if="item.medicine.unknownExpiryCount">部分期限待核对</span></template>
               <span v-else>待确认实际包装</span>
             </div>
@@ -133,7 +134,7 @@ function locationLabel(item: InventoryItem) {
           <td v-if="showActions" class="action-cell" data-label="操作">
             <div class="row-actions">
               <button
-                v-if="item.categoryKey !== 'medicine' && item.quantity > 1"
+                v-if="item.categoryKey !== 'medicine' && !item.asset?.managed && item.quantity > 1"
                 class="quick-action-btn"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
@@ -143,7 +144,7 @@ function locationLabel(item: InventoryItem) {
                 <Minus :size="13" />1
               </button>
               <button
-                v-if="item.categoryKey !== 'medicine'"
+                v-if="item.categoryKey !== 'medicine' && !item.asset?.managed"
                 class="quick-action-btn finish"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
@@ -157,8 +158,8 @@ function locationLabel(item: InventoryItem) {
                 :class="{ 'medicine-use-entry': item.categoryKey === 'medicine' }"
                 type="button"
                 :disabled="quickActionBusyId === item.batchId"
-                :aria-label="`${item.categoryKey === 'medicine' ? '药品详情' : '处理'} ${item.name}`"
-                :title="`处理 ${item.name}`"
+                :aria-label="`${item.categoryKey === 'medicine' ? '药品详情' : item.asset?.managed ? '设备详情' : '物品详情'} ${item.name}`"
+                :title="`查看 ${item.name} 详情`"
                 @click="$emit('operate', item)"
               >
                 <span v-if="item.categoryKey === 'medicine'">{{ item.daysRemaining !== null && item.daysRemaining < 0 ? '核对 / 清理' : '记录使用' }}</span><MoreHorizontal v-else :size="18" />

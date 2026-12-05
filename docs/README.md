@@ -30,5 +30,11 @@
 | 文档 | 内容 |
 | --- | --- |
 | [开发计划](../家庭物品管理应用-TODO.md) | 已实现能力、待办与迭代范围 |
+| [回收站设计](RECYCLE_BIN_PLAN.md) | 删除、恢复、权限与数据保留边界 |
+| [回收站验收](testing/RECYCLE_BIN_ACCEPTANCE.md) | 自动检查、桌面与手机截图 |
+| [设备与保修设计](DEVICE_MANAGEMENT_PLAN.md) | 管理边界、生命周期与实施验收 |
+| [物品详情与设备补齐](DEVICE_FOLLOWUP_PLAN.md) | 启用时长、安装位置、周期维护与详情入口 |
+| [本轮补齐验收](testing/DEVICE_FOLLOWUP_ACCEPTANCE.md) | 维护闭环、手机详情与截图清单 |
+| [设备与保修验收](testing/DEVICE_MANAGEMENT_ACCEPTANCE.md) | 桌面、手机截图和恢复验证结果 |
 | [交互基线与验收记录](EXPERIENCE_BASELINE.md) | 交互规则和历史验证记录 |
 | [MCP 设计与授权规划](MCP_AND_AUTHORIZATION_PLAN.md) | 已交付契约与后续授权规划 |

@@ -24,7 +24,7 @@ it('keeps expiry-first rows and forwards the original batch for inventory action
   const item = { batchId: 'milk', name: '牛奶', categoryKey: 'food', categoryName: '食品', quantity: 2, unit: '盒', expirationDate: '2026-12-03', daysRemaining: 1 } as InventoryItem;
   const wrapper = mount(ExpiryPage, { props: { pageData: page([item]), filtered: false } });
   expect(wrapper.findComponent(StockCard).props('item')).toEqual(item);expect(wrapper.get('.stock-date').text()).toContain('到期日期');expect(wrapper.get('time').attributes('datetime')).toBe('2026-12-03');
-  await wrapper.get('[aria-label="处理 牛奶"]').trigger('click');
+  await wrapper.get('[aria-label="物品详情 牛奶"]').trigger('click');
   expect(wrapper.emitted('operate')?.[0]).toEqual([item]);
   await wrapper.get('[title="快捷消耗 1 盒"]').trigger('click');
   expect(wrapper.emitted('quick-consume')?.[0]).toEqual([item, 'one']);

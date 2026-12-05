@@ -59,6 +59,13 @@ function seedSystemData(db: DatabaseSync) {
 
 export function migrateDatabase(db: DatabaseSync) {
   db.exec(schemaSql);
+  for(const table of ['products','wardrobe_profiles','wardrobe_items','wardrobe_brands','wardrobe_outfits']){
+    const columns=db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name:string}>;
+    const fields=[['deleted_at','TEXT'],['deleted_by','TEXT REFERENCES users(id)'],['trash_revision','INTEGER NOT NULL DEFAULT 0'],...(table==='products'?[]:[['deleted_name','TEXT']])];
+    for(const [name,type] of fields)if(!columns.some(column=>column.name===name))db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+  const assetColumns=db.prepare('PRAGMA table_info(inventory_assets)').all() as Array<{name:string}>;
+  if(!assetColumns.some(column=>column.name==='installation_position'))db.exec("ALTER TABLE inventory_assets ADD COLUMN installation_position TEXT NOT NULL DEFAULT ''");
   const placeColumns = db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>;
   for(const [name,type] of [['photo_path','TEXT'],['photo_sha256','TEXT'],['photo_version','INTEGER NOT NULL DEFAULT 0']]) {
     if(!placeColumns.some(column=>column.name===name))db.exec(`ALTER TABLE storage_places ADD COLUMN ${name} ${type}`);

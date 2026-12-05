@@ -117,6 +117,7 @@ function onPurchaseToggle(event: Event) {
         </FormField>
         <UnitField v-model="form.unit" required span />
         <WhereField
+          v-if="!item.asset?.managed"
           :locations="[{ id: item.locationId, name: item.locationName, storagePlaces: storagePlaces || [] }]"
           :location-id="item.locationId"
           :place-id="form.storagePlaceId"

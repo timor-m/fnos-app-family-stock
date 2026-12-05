@@ -29,6 +29,7 @@ const renewalCount=computed(()=>{
 });
 const emit = defineEmits<{
   (event: "show-pending"):void;
+  (event: "open-device",batchId:string):void;
   (event: "navigate", view: "inventory" | "expiry" | "intakes" | "subscriptions"): void;
   (event: "show-low-stock"): void;
   (event: "operate", item: InventoryItem): void;
@@ -179,6 +180,7 @@ function placeText(item: InventoryItem) {
     </section>
   </div>
 
+  <section v-if="dashboard.maintenanceReminders?.length" class="data-section overview-maintenance" aria-label="设备维护提醒"><header class="section-heading"><div><h2>设备维护</h2><p>7 天内到期及逾期项目</p></div><button type="button" @click="emit('show-pending')">查看全部</button></header><div class="expiry-list"><button v-for="plan in dashboard.maintenanceReminders.slice(0,3)" :key="plan.id" type="button" @click="emit('open-device',plan.batchId)"><span class="item-symbol">{{plan.productName.slice(0,1)}}</span><span class="item-main"><strong>{{plan.productName}} · {{plan.name}}</strong><span>{{plan.locationName}} · {{plan.nextDue}}</span></span><span class="status-chip" :class="plan.daysRemaining<0?'danger':'warning'">{{plan.daysRemaining<0?`逾期 ${-plan.daysRemaining} 天`:plan.daysRemaining===0?'今天维护':`${plan.daysRemaining} 天后`}}</span></button></div></section>
   <section class="data-section table-section overview-recent">
     <header class="section-heading">
       <div>

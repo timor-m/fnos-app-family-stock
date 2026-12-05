@@ -1,3 +1,6 @@
+import {recordRecycleEvent} from './trash.service';
+import {initializeStockAsset,parseAssetInput} from "./asset.service";
+import type {AssetInput} from "../../shared/assets";
 import {pageWindow} from "../utils/pagination";
 import {parseMedicineProfile} from "./medicine-profile";
 import {isMedicineDate,type MedicineProfile} from "../../shared/medicine";
@@ -8,6 +11,7 @@ import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
 
 export type ManualStockInInput = {
+  asset?: AssetInput;
   medicine?: MedicineProfile;
   medicineBatchNumber?: string | null;
   productId?: string | null;
@@ -201,6 +205,7 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   }
 
   return {
+    asset: parseAssetInput(body.asset),
     medicine: categoryId === "category-medicine" && body.medicine !== undefined ? parseMedicineProfile(body.medicine) : undefined,
     medicineBatchNumber: categoryId === "category-medicine" ? optionalText(body.medicineBatchNumber)?.slice(0,200) : null,
     productId: optionalText(body.productId),
@@ -361,6 +366,7 @@ export function createManualStockIn(
   if (existingProductId && input.categoryId !== 'category-medicine' && db.prepare('SELECT 1 FROM medicine_lots l JOIN inventory_batches b ON b.id=l.batch_id WHERE b.product_id=?').get(existingProductId)) {
     throw createError({statusCode:409,statusMessage:'此商品已有药品生命周期记录，补货时不能改变品类'});
   }
+  if(existingProductId && input.categoryId==='category-medicine' && db.prepare('SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id WHERE b.product_id=? AND a.managed=1').get(existingProductId)) throw createError({statusCode:409,statusMessage:'已有单件设备档案，不能直接改为药品管理'});
   const productId = existingProductId || createId("product");
   const batchId = createId("batch");
   const transactionId = createId("txn");
@@ -464,6 +470,7 @@ export function createManualStockIn(
         db.prepare('INSERT INTO medicine_profiles(product_id,data_json) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data_json=excluded.data_json').run(productId,JSON.stringify(profile));
       }
     }
+    if (input.asset && (input.asset.managed || Object.entries(input.asset).some(([key,value])=>!['managed','status'].includes(key)&&Boolean(value)))) initializeStockAsset(user,batchId,input.asset);
     if (manageTransaction) {
       db.exec("COMMIT");
     }
@@ -519,6 +526,9 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       const original=db.prepare('SELECT b.unit,c.system_key AS category FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=?').get(batchId) as {unit:string;category:string};
       if (input.unit!==original.unit || input.categoryId!=='category-medicine') throw createError({statusCode:409,statusMessage:'已建立药品包装记录，不能直接改变品类或库存单位'});
     }
+    if (input.categoryId==='category-medicine' && db.prepare('SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id WHERE b.product_id=? AND a.managed=1').get(batch.productId)) throw createError({statusCode:409,statusMessage:'已有单件设备档案，不能直接改为药品管理'});
+    const deviceDates=db.prepare('SELECT started_at AS startedAt,ended_at AS endedAt FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId) as {startedAt:string|null;endedAt:string|null}|undefined;
+    if(input.purchasedAt&&deviceDates&&((deviceDates.startedAt&&input.purchasedAt>deviceDates.startedAt)||(deviceDates.endedAt&&input.purchasedAt>deviceDates.endedAt))) throw createError({statusCode:400,statusMessage:'购买日期不能晚于设备启用或结束日期'});
     const category = db.prepare("SELECT 1 FROM category_templates WHERE id = ?").get(input.categoryId);
     if (!category) {
       throw createError({
@@ -537,6 +547,11 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       if (!place) {
         storagePlaceId = null;
       }
+    }
+
+    if(deviceDates){
+      const originalPlace=db.prepare('SELECT storage_place_id AS id FROM inventory_batches WHERE id=?').get(batchId) as {id:string|null};
+      if(storagePlaceId!==originalPlace.id)throw createError({statusCode:409,statusMessage:'请在设备详情中移动设备，以保留位置变更记录'});
     }
 
     db.prepare(`
@@ -705,6 +720,9 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         statusMessage: "库存批次不存在"
       });
     }
+    if (db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId)) {
+      throw createError({statusCode:409,statusMessage:'请在设备详情中逐件变更状态或移动位置'});
+    }
     if (!options.medicineLifecycle && db.prepare("SELECT 1 FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=? AND c.system_key='medicine'").get(batchId)) {
       throw createError({statusCode:409,statusMessage:'请在药品详情中确认实际包装，并记录使用、清理或移动包装'});
     }
@@ -833,6 +851,8 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           batch.channel
         );
 
+        db.prepare(`INSERT INTO inventory_assets(batch_id,origin_batch_id,managed,warranty_start,warranty_until,warranty_provider,warranty_notes)
+          SELECT ?,origin_batch_id,0,warranty_start,warranty_until,warranty_provider,warranty_notes FROM inventory_assets WHERE batch_id=? AND managed=0`).run(destinationBatchId,batchId);
         const outTransactionId = createId("txn");
         const inTransactionId = createId("txn");
         db.prepare(`
@@ -929,6 +949,7 @@ export function undoStockConsumption(batchId: string, transactionId: string, use
       locationId:string;status:string;transactionOrder:number
     } | undefined;
     if (!row) throw createError({statusCode:404,statusMessage:'可撤销的消耗记录不存在'});
+    if (db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId)) throw createError({statusCode:409,statusMessage:'设备已开启单件管理，请在设备详情中纠正状态'});
     const latest = db.prepare('SELECT rowid AS n FROM inventory_transactions WHERE batch_id=? ORDER BY rowid DESC LIMIT 1').get(batchId) as {n:number};
     if(latest.n!==row.transactionOrder || !['active','depleted'].includes(row.status))
       throw createError({statusCode:409,statusMessage:'库存已有后续操作，无法撤销这次消耗，请刷新后核对'});
@@ -1045,15 +1066,17 @@ export function deleteInventoryProduct(batchId: string, user: RequestUser) {
       WHERE b.id=?
     `).get(user.id, batchId) as {id:string;familyId:string;unit:string;locationId:string}|undefined;
     if (!product) throw createError({statusCode:404,statusMessage:"物品不存在"});
-    const changed = db.prepare("UPDATE products SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL").run(product.id).changes;
+    const changed = db.prepare("UPDATE products SET deleted_at=CURRENT_TIMESTAMP,deleted_by=?,trash_revision=trash_revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL").run(user.id,product.id).changes;
     if (changed) {
       db.prepare(`INSERT INTO inventory_transactions
         (id,family_id,product_id,batch_id,transaction_type,quantity,unit,from_location_id,reason,operator_user_id)
         VALUES(?,?,?,?,'adjust',0,?,?,?,?)`)
         .run(createId("txn"),product.familyId,product.id,batchId,product.unit,product.locationId,"删除误录物品（隐藏全部批次，保留原始记录）",user.id);
     }
+    const row=db.prepare('SELECT trash_revision revision,name FROM products WHERE id=?').get(product.id) as {revision:number;name:string};
+    if(changed)recordRecycleEvent(user,'inventory',product.id,'delete',{name:row.name,revision:row.revision});
     db.exec("COMMIT");
-    return {productId:product.id};
+    return {productId:product.id,trash:{kind:'inventory' as const,id:product.id,revision:row.revision}};
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
