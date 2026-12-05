@@ -31,9 +31,9 @@ async function changePassword() {
       <div class="account-actions"><button type="button" class="secondary-action" :disabled="busy" :aria-expanded="expanded" @click="expanded=!expanded">修改密码</button><button type="button" class="secondary-action" :disabled="busy" @click="logout">退出登录</button></div>
     </div>
     <form v-if="expanded" class="password-form" @submit.prevent="changePassword">
-      <label class="field"><span>当前密码</span><input v-model="currentPassword" aria-label="当前密码" type="password" required maxlength="256" autocomplete="current-password" /></label>
-      <label class="field"><span>新密码</span><input v-model="password" aria-label="新密码" type="password" required minlength="8" maxlength="128" autocomplete="new-password" :disabled="busy" /></label>
-      <label class="field"><span>确认新密码</span><input v-model="confirmation" aria-label="确认新密码" type="password" required minlength="8" maxlength="128" autocomplete="new-password" :disabled="busy" /></label>
+      <label class="field"><span>当前密码</span><input v-model="currentPassword" aria-label="当前密码" type="password" required autocomplete="current-password" /></label>
+      <label class="field"><span>新密码</span><input v-model="password" aria-label="新密码" type="password" required minlength="8" autocomplete="new-password" :disabled="busy" /></label>
+      <label class="field"><span>确认新密码</span><input v-model="confirmation" aria-label="确认新密码" type="password" required minlength="8" autocomplete="new-password" :disabled="busy" /></label>
       <button type="submit" class="primary-button" :disabled="busy">{{ busy?'正在保存':'保存新密码' }}</button>
     </form>
     <p v-if="error" class="form-error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>

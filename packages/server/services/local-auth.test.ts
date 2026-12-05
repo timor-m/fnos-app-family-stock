@@ -194,13 +194,28 @@ test('Docker accounts migrate stable identities, manage families and isolate ses
    auth.closeLocalAuthDatabase();closeDatabaseForRestore();process.env.STORAGE_DIR=join(root,'fresh');
    const status=auth.localAuthStatus(event());assert.equal(status.configured,true);let c=await login('admin','admin');
    assert.equal(auth.localSession(event(c))?.mustChangePassword,true);assert.throws(()=>guard(event(c,'dashboard')),/修改临时密码/);
-   const e=event(c);await auth.changeLocalPassword(e,{currentPassword:'admin',password:'new-strong-password'});c=cookie(e);assert.equal(auth.localSession(event(c))?.mustChangePassword,false);
+   const longPassword='长密码'.repeat(150);
+   await assert.rejects(auth.changeLocalPassword(event(c),{currentPassword:'admin',password:'1234567'}),/至少/);
+   await auth.changeLocalPassword(event(c),{currentPassword:'admin',password:longPassword});
+   c=await login('admin',longPassword);
+   const e=event(c);await auth.changeLocalPassword(e,{currentPassword:longPassword,password:'new-strong-password'});c=cookie(e);assert.equal(auth.localSession(event(c))?.mustChangePassword,false);
    for(let i=0;i<10;i++)await assert.rejects(login('admin','incorrect'),/用户名或密码错误/);
    auth.closeLocalAuthDatabase();await assert.rejects(login('admin','new-strong-password'),/尝试过多/);
    process.env.FNOS_SOCKET_PATH='/tmp/fixture.sock';delete process.env.APP_DEPLOYMENT;assert.equal(auth.localAuthRequired(),false);
    assert.equal(getGatewayUser(event('',undefined,undefined,{'x-trim-userid':'fnos-user','x-trim-isadmin':'true'})).uid,'fnos-user');
    assert.throws(()=>guard(event('','ocr/status')),/飞牛登录/);
    guard(event('','health'));
+   const {default:saveRoute}=await import('../routes/api/subscriptions/index.ts');
+   const {subscriptionJson}=await import('../utils/subscription-request.ts');
+   const headers={origin:'https://nas.example','x-family-stock-request':'1','x-trim-userid':'local-owner'};
+   const subscription={name:'会员',familyId:'default-family',amount:'10',currency:'CNY',cycle:'monthly',nextPaymentDate:'2027-01-01',status:'active'};
+   const subscriptionRequest=(extra:Record<string,string>={})=>new H3Event(new Request('http://localhost/api/subscriptions',{
+     method:'POST',headers:{...headers,...extra},body:JSON.stringify(subscription)
+   }));
+   assert.equal((await saveRoute(subscriptionRequest())).data.name,'会员');
+   for(const extra of [{'sec-fetch-site':'cross-site'},{'x-family-stock-request':''},{'x-trim-userid':''},{origin:'null'}]){
+    await assert.rejects(subscriptionJson(subscriptionRequest(extra)),/页面/);
+   }
   });
  }finally{auth.closeLocalAuthDatabase();closeDatabaseForRestore();rmSync(root,{recursive:true,force:true});}
 });

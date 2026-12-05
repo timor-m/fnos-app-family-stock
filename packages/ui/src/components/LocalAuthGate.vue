@@ -35,9 +35,9 @@ onUnmounted(()=>window.removeEventListener('family-stock-session-expired',checkS
       <p v-if="status">{{ status.mustChangePassword ? '首次登录或密码重置后，请先设置新密码' : '使用本地账号登录；新安装默认 admin / admin' }}</p>
       <form v-if="status" @submit.prevent="submit">
         <label v-if="!status.mustChangePassword" class="field"><span>用户名</span><input v-model="username" aria-label="用户名" autocomplete="username" required maxlength="64" :disabled="busy" /></label>
-        <label v-if="status.mustChangePassword" class="field"><span>当前密码</span><input v-model="currentPassword" aria-label="当前密码" type="password" autocomplete="current-password" required maxlength="256" :disabled="busy" /></label>
-        <label class="field"><span>{{ status.mustChangePassword?'新密码':'密码' }}</span><input v-model="password" aria-label="密码" type="password" :autocomplete="status.mustChangePassword?'new-password':'current-password'" required :minlength="status.mustChangePassword?8:1" :maxlength="status.mustChangePassword?128:256" :disabled="busy" /></label>
-        <label v-if="status.mustChangePassword" class="field"><span>确认密码</span><input v-model="confirmation" aria-label="确认密码" type="password" autocomplete="new-password" required minlength="8" maxlength="128" :disabled="busy" /><small>新密码至少 8 个字符，不可继续使用临时密码。</small></label>
+        <label v-if="status.mustChangePassword" class="field"><span>当前密码</span><input v-model="currentPassword" aria-label="当前密码" type="password" autocomplete="current-password" required :disabled="busy" /></label>
+        <label class="field"><span>{{ status.mustChangePassword?'新密码':'密码' }}</span><input v-model="password" aria-label="密码" type="password" :autocomplete="status.mustChangePassword?'new-password':'current-password'" required :minlength="status.mustChangePassword?8:1" :disabled="busy" /></label>
+        <label v-if="status.mustChangePassword" class="field"><span>确认密码</span><input v-model="confirmation" aria-label="确认密码" type="password" autocomplete="new-password" required minlength="8" :disabled="busy" /><small>新密码至少 8 个字符，不可继续使用临时密码。</small></label>
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <button class="primary-button" :disabled="busy" type="submit"><LogIn :size="17" />{{ busy?'请稍候…':status.mustChangePassword?'保存新密码并进入':'登录' }}</button>
       <button v-if="status.mustChangePassword" class="secondary-action" type="button" :disabled="busy" @click="logout">退出登录</button>

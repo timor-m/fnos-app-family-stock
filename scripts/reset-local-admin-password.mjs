@@ -7,7 +7,7 @@ import {join} from 'node:path';
 const args=process.argv.slice(2),file=args[args.indexOf('--password-file')+1],username=args.includes('--username')?args[args.indexOf('--username')+1]:'admin';
 if(!args.includes('--password-file')||!file||!username)throw Error('用法：--password-file 密码文件 --username 管理员用户名');
 const password=readFileSync(file,'utf8').replace(/\r?\n$/,'');
-if(password.length<8||password.length>128||password==='admin')throw Error('新密码需为 8–128 个字符且不能是临时密码');
+if(password.length<8||password==='admin')throw Error('新密码至少需要 8 个字符且不能是临时密码');
 const root=process.env.STORAGE_DIR||'/data',path=join(root,'auth','accounts.sqlite');
 if(!existsSync(path))throw Error('本地账号尚未初始化或迁移，请先正常启动应用完成迁移，再停止服务重试');
 const auth=new DatabaseSync(path),account=auth.prepare('SELECT user_id AS id FROM local_accounts WHERE username=? AND is_admin=1 AND disabled_at IS NULL').get(username);

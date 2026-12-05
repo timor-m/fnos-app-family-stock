@@ -13,8 +13,10 @@ export function localAuthRequired(){if(process.env.APP_DEPLOYMENT==='docker')ret
 export function requireLocalBrowserRequest(event:H3Event){
   const origin=getHeader(event,'origin');const localOrigin=getRequestURL(event).origin;
   const devOrigin=process.env.NODE_ENV!=='production'?process.env.VITE_DEV_SERVER_URL:null;
+  // fnOS authenticates the user on its socket and can rewrite the upstream host.
+  const viaGateway = Boolean(process.env.FNOS_SOCKET_PATH && !localAuthRequired() && getHeader(event, 'x-trim-userid')?.trim());
   if(!origin||!URL.canParse(origin)||!['http:','https:'].includes(new URL(origin).protocol)||new URL(origin).origin!==origin
-    ||getHeader(event,'x-family-stock-request')!=='1'||!([localOrigin,devOrigin].includes(origin)||isConfiguredAppOrigin(origin))
+    ||getHeader(event,'x-family-stock-request')!=='1'||!(viaGateway||[localOrigin,devOrigin].includes(origin)||isConfiguredAppOrigin(origin))
     ||getHeader(event,'sec-fetch-site')==='cross-site')fail('请从家藏页面提交操作',403);
 }
 function cookieOptions(event:H3Event){
@@ -27,7 +29,7 @@ const hashToken=(token:string)=>createHash('sha256').update(token).digest('hex')
 function derivePassword(password:string,salt:string):Promise<Buffer>{return new Promise((resolve,reject)=>scrypt(password,salt,64,{N:16384,r:8,p:1},(err,key)=>err?reject(err):resolve(key)));}
 function validUsername(value:unknown){if(typeof value!=='string'||!/^[A-Za-z0-9._-]{3,64}$/.test(value.trim()))fail('用户名需为 3–64 位字母、数字、点、下划线或短横线');return value.trim();}
 function validDisplayName(value:unknown){if(typeof value!=='string'||!value.trim()||value.trim().length>40)fail('显示名称需为 1–40 个字符');return value.trim();}
-function validPassword(value:unknown){if(typeof value!=='string'||value.length<8||value.length>128)fail('密码需为 8–128 个字符');return value;}
+function validPassword(value:unknown){if(typeof value!=='string'||value.length<8)fail('密码至少需要 8 个字符');return value;}
 export function findLocalAccount(userId:string){return localAuthDatabase().prepare(accountSelect+' WHERE user_id=?').get(userId) as LocalAccount|undefined;}
 export function localSession(event:H3Event){
   const token=getCookie(event,cookieName);if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
@@ -62,7 +64,7 @@ export async function loginLocalAccount(event:H3Event,body:Record<string,unknown
   if(attempt&&attempt.untilAt>now&&attempt.count>=10)fail('登录尝试过多，请 15 分钟后再试',429);
   db.prepare('DELETE FROM login_attempts WHERE until_at<=?').run(now);db.prepare('INSERT INTO login_attempts VALUES(?,1,?) ON CONFLICT(identity) DO UPDATE SET count=count+1').run(username,now+15*60_000);
   const account=db.prepare(accountSelect+' WHERE username=? AND disabled_at IS NULL').get(username) as LocalAccount|undefined;
-  const actual=await derivePassword(typeof body.password==='string'&&body.password.length<=256?body.password:'',account?.salt||'0'.repeat(32));
+  const actual=await derivePassword(typeof body.password==='string'?body.password:'',account?.salt||'0'.repeat(32));
   const current=account&&findLocalAccount(account.userId);
   if(!account||!current||current.disabledAt||current.passwordHash!==account.passwordHash||!timingSafeEqual(actual,Buffer.from(account.passwordHash,'hex')))fail('用户名或密码错误',401);
   db.prepare('DELETE FROM login_attempts WHERE identity=?').run(username);issueSession(event,account.userId);
@@ -70,7 +72,7 @@ export async function loginLocalAccount(event:H3Event,body:Record<string,unknown
 export function logoutLocalAccount(event:H3Event){const token=getCookie(event,cookieName);if(token)localAuthDatabase().prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(hashToken(token));deleteCookie(event,cookieName,{path:cookieOptions(event).path});}
 export async function changeLocalPassword(event:H3Event,body:Record<string,unknown>){
   const session=localSession(event);if(!session)fail('请先登录',401);const account=findLocalAccount(session.userId)!;
-  const password=typeof body.currentPassword==='string'&&body.currentPassword.length<=256?body.currentPassword:'';
+  const password=typeof body.currentPassword==='string'?body.currentPassword:'';
   if(!timingSafeEqual(await derivePassword(password,account.salt),Buffer.from(account.passwordHash,'hex')))fail('当前密码错误');
   const next=validPassword(body.password);if(next==='admin'||next===password)fail('新密码不能使用临时密码或与当前密码相同');
   const salt=randomBytes(16).toString('hex'),hash=(await derivePassword(next,salt)).toString('hex'),db=localAuthDatabase();

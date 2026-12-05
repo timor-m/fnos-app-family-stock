@@ -33,7 +33,7 @@ location / {
 }
 ```
 
-打开 `http://NAS地址:3333/`，新安装使用 `admin/admin` 登录，首次登录必须设置 8–128 位新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
+打开 `http://NAS地址:3333/`，新安装使用 `admin/admin` 登录，首次登录必须设置 至少 8 个字符的新密码，完成前只能修改密码或退出。普通账号的临时密码也为 `admin`，首次登录及密码重置后同样强制改密。
 
 自动部署脚本需要遵循“登录 → 修改临时密码 → 保存最终凭据”的流程。新安装会自动创建管理员，`POST /api/auth/setup` 返回 HTTP 409。脚本应先调用 `POST /api/auth/login`，提交 `{"username":"admin","password":"admin"}`，再携带登录 Cookie 调用 `POST /api/auth/password`，提交 `{"currentPassword":"admin","password":"生成的最终密码"}`。改密成功会签发新 Cookie，后续请求需要更新 Cookie。已有数据卷继续使用原账号，自动化脚本应识别并保留已初始化状态。
 
