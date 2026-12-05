@@ -32,6 +32,7 @@ import ManagementModal from "../components/ManagementModal.vue";
 import ManualIntakeModal from "../components/ManualIntakeModal.vue";
 import MemberDialog from "../components/MemberDialog.vue";
 import LocalAccountPanel from '../components/LocalAccountPanel.vue';
+import {useMessagePreferences} from "../composables/useMessagePreferences";
 import MessagesPage from "../components/MessagesPage.vue";
 import AddItemModal from "../components/AddItemModal.vue";
 import SubscriptionsPage from "../components/SubscriptionsPage.vue";
@@ -1116,6 +1117,52 @@ async function selectSearchResult(result:GlobalSearchSelection){
  else{await router.push('/wardrobe');await nextTick();await wardrobePage.value?.openSearchItem(result.item);}
 }
 
+const messagePreferences=useMessagePreferences(
+ () => session.value?.uid && selectedFamilyId.value ? JSON.stringify([session.value.authMode,session.value.uid,selectedFamilyId.value]) : "",
+ dashboard
+);
+const deletingIntakeId=ref("");
+async function deleteMessageDraft(item: IntakeDraft) {
+ if(deletingIntakeId.value)return;
+ if(!await askConfirm({title:"删除录入草稿？",message:"将取消这条录入任务并从待处理列表移除，已入库物品不受影响。",confirmText:"删除草稿",danger:true}))return;
+ deletingIntakeId.value=item.id;
+ try {
+  await request(`intakes/${item.id}/cancel`,{method:"POST"});
+  await Promise.all([app.loadIntakes(),loadPendingIntakes(1)]);
+  await loadDashboard(false);
+  showToast("草稿已删除");
+ }catch(err){showToast(err instanceof Error?err.message:"删除失败，请重试","error");}
+ finally{deletingIntakeId.value="";}
+}
+
+async function deletePhysicalProduct(batchId: string, name: string) {
+  if (submitting.value) return;
+  const confirmed = await askConfirm({
+    title: "删除物品？",
+    message: `将隐藏“${name || '未命名物品'}”在所有地点的全部批次，并停止相关库存提醒。同名的其他物品不受影响，原始流水和图片仍保留在备份中。`,
+    confirmText: "删除物品",
+    danger: true
+  });
+  if (!confirmed || submitting.value) return;
+  submitting.value = true;
+  try {
+    await request(`inventory/batches/${batchId}`, {method:"DELETE"});
+    operationOpen.value = false;
+    medicineOpen.value = false;
+    stockReceipt.value = null;
+    inventoryProduct.value = "";
+    inventoryUnit.value = "";
+    historyLoaded.value = false;
+    await loadDashboard();
+    await refreshProcessingState();
+    showToast("物品已删除");
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "删除失败，请重试", "error");
+  } finally {
+    submitting.value = false;
+  }
+}
+
 function openOperation(item: InventoryItem) {
   if (item.categoryKey === "medicine") { openMedicine(item.batchId,item.name); return; }
   operationItem.value = item;
@@ -1388,7 +1435,7 @@ onBeforeUnmount(() => {
     :families="families"
     :current-family="currentFamily"
     :dashboard="dashboard"
-    :has-notifications="Boolean(unreadFeedback.length || dashboard?.subscriptionReminders?.length || (dashboard && (dashboard.summary.pendingCount || dashboard.summary.expiringCount || dashboard.summary.expiredCount || dashboard.summary.lowStockCount || dashboard.medicineReview?.length)))"
+    :has-notifications="Boolean(unreadFeedback.length || messagePreferences.filteredDashboard.value?.subscriptionReminders?.length || (dashboard && (dashboard.summary.pendingCount || messagePreferences.filteredDashboard.value?.summary.expiringCount || messagePreferences.filteredDashboard.value?.summary.expiredCount || messagePreferences.filteredDashboard.value?.summary.lowStockCount || messagePreferences.filteredDashboard.value?.medicineReview?.length)))"
     :server-online="serverOnline"
     :location-filter-disabled="activeView === 'expiry' && assetType === 'subscription'"
     @navigate="setView"
@@ -1463,7 +1510,14 @@ onBeforeUnmount(() => {
         <MessagesPage v-else-if="activeView==='messages'"
           :intake-drafts="pendingIntakes.items"
           :intake-page="pendingIntakes.page" :intake-total="pendingIntakes.total" :intake-page-size="20" :intake-pending="pendingIntakesLoading||loading" :intake-error="pendingIntakesError" @retry-intakes="loadPendingIntakes()" @update:intake-page="next=>loadPendingIntakes(next,next===pendingIntakes.page+1)"
-          :dashboard="dashboard"
+          :dashboard="messagePreferences.filteredDashboard.value"
+          :reminder-muted="messagePreferences.preferences.value.muted"
+          :has-ignored-reminders="Object.keys(messagePreferences.preferences.value.ignored).length>0"
+          :deleting-intake-id="deletingIntakeId"
+          @delete-intake="deleteMessageDraft"
+          @ignore-reminder="messagePreferences.ignore"
+          @toggle-reminder="messagePreferences.toggle"
+          @restore-reminders="messagePreferences.restore"
           :feedback-updates="unreadFeedback"
           @open-feedback="openFeedback"
           @show-subscriptions="setView('subscriptions')"
@@ -1687,7 +1741,7 @@ onBeforeUnmount(() => {
       @submit="addMemberToFamily"
     />
 
-    <MedicineLifecycleModal :open="medicineOpen" :batch-id="medicineBatchId" :name="medicineName" :locations="currentFamily?.locations || []" @close="medicineOpen=false" @changed="loadDashboard()" @edit="editMedicineBatch" @navigate="medicineBatchId=$event" />
+    <MedicineLifecycleModal :open="medicineOpen" :batch-id="medicineBatchId" :name="medicineName" :locations="currentFamily?.locations || []" @close="medicineOpen=false" @changed="loadDashboard()" @edit="editMedicineBatch" @navigate="medicineBatchId=$event" @delete="deletePhysicalProduct(medicineBatchId,medicineName)" />
 
     <InventoryOperationModal
       :open="operationOpen"
@@ -1702,6 +1756,7 @@ onBeforeUnmount(() => {
       @select-operation="selectOperation"
       @edit-info="openEditFromOperation"
       @restock="restockFromOperation"
+      @delete="operationItem && deletePhysicalProduct(operationItem.batchId,operationItem.name)"
       @storage-place-created="handleStoragePlaceCreated"
     />
 

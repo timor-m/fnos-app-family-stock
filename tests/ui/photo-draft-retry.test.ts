@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PhotoIntakeModal from '../../packages/ui/src/components/PhotoIntakeModal.vue';
+import { defineComponent } from 'vue';
+import ConfirmDialog from '../../packages/ui/src/components/ConfirmDialog.vue';
+import { useConfirm } from '../../packages/ui/src/composables/useConfirm';
 import { request } from '../../packages/ui/src/utils/api';
 
 vi.mock('../../packages/ui/src/utils/api', async importOriginal => ({
@@ -58,7 +61,9 @@ it('uploads multipart images through the Docker browser-request check without lo
   const draft = {id:'upload-draft',version:1,status:'needs_review',processingStage:'needs_review',locationId:'home',categoryId:'food',userValues:{},media:[],jobs:[],ocrResults:[],candidates:[]};
   const api = vi.mocked(request);
   api.mockReset();
-  api.mockResolvedValueOnce(draft).mockResolvedValueOnce({...draft,media:[{id:'photo',imageRole:'product',mimeType:'image/png'}]});
+  const candidates=[{id:'old-name',fieldKey:'name',value:'旧药',source:'ocr_rule',confidence:0.9,basedOnVersion:1,evidence:{}},{id:'old-brand',fieldKey:'brand',value:'识别品牌',source:'ocr_rule',confidence:0.9,basedOnVersion:1,evidence:{}}];
+  api.mockResolvedValueOnce({...draft,userValues:{name:'旧药',brand:'用户手改品牌'},candidates,media:[{id:'old-photo',imageRole:'product',mimeType:'image/png'}]})
+    .mockResolvedValueOnce({}).mockResolvedValueOnce({...draft,candidates:[{...candidates[0],id:'new-name',value:'新药'}],media:[{id:'photo',imageRole:'product',mimeType:'image/png'}]});
   class UploadRequest {
     static sent: UploadRequest;
     headers: Record<string,string> = {};
@@ -102,8 +107,31 @@ it('uploads multipart images through the Docker browser-request check without lo
     xhr.onload?.();await flushPromises();
     expect(wrapper.find('.upload-error').exists()).toBe(false);
     expect(wrapper.find('.upload-progress').exists()).toBe(false);
-    expect(wrapper.get('.image-action').text()).toContain('重新上传');
+    expect(wrapper.get('.image-action').text()).toContain('重拍当前物品');
     expect(input.attributes('disabled')).toBeUndefined();
     expect(api).toHaveBeenLastCalledWith('intakes/upload-draft');
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="请输入或确认商品名称"]').element.value).toBe('新药');
+    const brand=wrapper.findAll('label').find(label=>label.text()==='品牌')!;
+    expect(brand.get<HTMLInputElement>('input').element.value).toBe('用户手改品牌');
   } finally { wrapper.unmount();vi.unstubAllGlobals(); }
+});
+
+
+it('cancels the old item and clears recognition when switching items', async () => {
+  const api=vi.mocked(request);api.mockReset();
+  api.mockResolvedValueOnce({id:'old-item',version:1,status:'needs_review',processingStage:'needs_review',locationId:'home',userValues:{name:'旧药',quantity:3,locationId:'home'},media:[{id:'old-photo',imageRole:'product',mimeType:'image/png'}],jobs:[],ocrResults:[],candidates:[]}).mockResolvedValue({});
+  const Host=defineComponent({components:{PhotoIntakeModal,ConfirmDialog},props:{open:Boolean},setup(){return useConfirm();},template:`<PhotoIntakeModal :open="open" :family="null" :categories="[]" selected-location-id="home" intake-id="old-item"/><ConfirmDialog :open="!!confirmState" :title="confirmState?.title||''" :message="confirmState?.message||''" @confirm="resolveConfirm(true)" @cancel="resolveConfirm(false)"/>`});
+  const wrapper=mount(Host,{props:{open:false},global:{stubs:{Teleport:true}}});
+  try {
+    await wrapper.setProps({open:true});await flushPromises();
+    await wrapper.findAll('button').find(b=>b.text()==='换一件物品')!.trigger('click');
+    expect(api.mock.calls.some(call=>call[0]==='intakes/old-item/cancel')).toBe(false);
+    expect(wrapper.findAll('[role=alertdialog]')).toHaveLength(1);
+    await wrapper.get('.confirm-dialog button.confirm').trigger('click');await flushPromises();
+    expect(api).toHaveBeenCalledWith('intakes/old-item/cancel',{method:'POST'});
+    expect(wrapper.text()).not.toContain('旧药');
+    expect(wrapper.find('.image-preview').exists()).toBe(false);
+    expect(wrapper.find('.photo-replace-item').exists()).toBe(false);
+    expect(wrapper.getComponent(PhotoIntakeModal).emitted('updated')).toBeDefined();
+  } finally {wrapper.unmount();}
 });

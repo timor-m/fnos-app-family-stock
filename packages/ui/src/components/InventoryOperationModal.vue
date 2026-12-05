@@ -44,6 +44,7 @@ const emit = defineEmits<{
   (event: "select-operation", type: OperationType): void;
   (event: "edit-info"): void;
   (event: "restock"): void;
+  (event: "delete"): void;
   (event: "storage-place-created"): void;
 }>();
 
@@ -247,6 +248,7 @@ function clearStock() {
         <p v-if="operationType === 'transfer' && !availableTransferLocations.length" class="form-warning">
           <MapPin :size="16" />请先在“我的”中新增另一个房屋地点
         </p>
+        <button type="button" class="secondary-action operation-delete-action" :disabled="submitting" @click="emit('delete')"><Trash2 :size="16" />删除物品</button>
         <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
       </div>
@@ -263,3 +265,16 @@ function clearStock() {
       </form>
   </ModalFrame>
 </template>
+
+
+<style scoped>
+.operation-delete-action {
+  display: flex;
+  margin-left: auto;
+  color: var(--red);
+  border-color: var(--red);
+}
+.operation-delete-action:hover {
+  background: var(--red-soft);
+}
+</style>

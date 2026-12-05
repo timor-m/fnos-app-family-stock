@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type {ReminderType} from '../composables/useMessagePreferences';
 import {draftNeedsAction,inventoryExpiry} from '../utils/inventory-presentation';
 import { formatDate, formatDateTime, formatQuantity } from '../utils/format';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
@@ -8,6 +9,9 @@ import ListPagination from "./ListPagination.vue";
 import type { Dashboard, IntakeDraft, InventoryItem } from "../types/api";
 
 const props = withDefaults(defineProps<{
+  reminderMuted?: ReminderType[];
+  hasIgnoredReminders?: boolean;
+  deletingIntakeId?: string;
   intakeDrafts: IntakeDraft[];
   dashboard?: Dashboard | null;
   feedbackUpdates?: FeedbackTicket[];
@@ -23,6 +27,7 @@ const pendingDrafts = computed(() =>
 );
 
 type MessageFilter='all'|'intakes'|'inventory'|'subscriptions'|'feedback';
+const reminderOptions=[{value:'expiry',label:'临期与过期'},{value:'lowStock',label:'低库存'},{value:'medicine',label:'药品包装核对'},{value:'subscriptions',label:'订阅续费'}] as const;
 const filter=ref<MessageFilter>('all');
 const filterStrip=ref<HTMLElement|null>(null),moreFilters=ref(false),previousFilters=ref(false);
 let filterResize:ResizeObserver|undefined;
@@ -62,6 +67,10 @@ const draftSections=computed(()=>[
 const emit = defineEmits<{
   (event: "update:intake-page", page: number): void;
   (event: "retry-intakes"): void;
+  (event: "delete-intake", item: IntakeDraft): void;
+  (event: "ignore-reminder", type:ReminderType, id?:string): void;
+  (event: "toggle-reminder", type:ReminderType): void;
+  (event: "restore-reminders"): void;
   (event: "show-subscriptions"): void;
   (event: "show-expiry"): void;
   (event: "show-low-stock"): void;
@@ -127,6 +136,12 @@ const description = computed(() => [
       <button v-for="option in filters" :key="option.value" type="button" :aria-label="option.label" :aria-pressed="filter===option.value" @click="filter=option.value">{{option.label}}<small>{{option.count}}</small></button>
     </div>
     </div>
+    <details class="message-display-settings">
+      <summary>提醒显示设置</summary>
+      <p>仅影响当前账号、当前家庭在本浏览器的消息列表和红点。库存数据及外部推送继续按原设置处理。</p>
+      <div class="message-setting-options"><label v-for="option in reminderOptions" :key="option.value"><input type="checkbox" :checked="!reminderMuted?.includes(option.value)" @change="emit('toggle-reminder',option.value)" />{{option.label}}</label></div>
+      <button v-if="hasIgnoredReminders" type="button" class="message-view-all" @click="emit('restore-reminders')">恢复已忽略提醒</button>
+    </details>
     <p class="messages-summary">{{filter==='all'?description:`${selectedFilter.count} ${filter==='intakes'||filter==='feedback'?'条':'项'}${selectedFilter.label}`}}</p>
     <div class="message-content">
       <section v-if="(filter==='all'||filter==='feedback')&&feedbackUpdates?.length" class="message-section">
@@ -142,24 +157,31 @@ const description = computed(() => [
       </section>
       <section v-if="(filter==='all'||filter==='subscriptions')&&dashboard?.subscriptionReminders?.length" class="message-section">
         <h3>订阅续费 <span>{{dashboard.subscriptionReminders.length}}</span></h3>
-        <div class="message-list"><button v-for="item in visibleSubscriptionReminders" :key="item.id" type="button" @click="emit('show-subscriptions')"><div class="message-reminder-icon"><TriangleAlert :size="18"/></div><div class="task-main"><strong>{{item.name}}</strong><span>{{item.currency}} {{(item.amountCents/100).toFixed(2)}} · {{item.nextPaymentDate}} · {{item.daysRemaining<0?'已逾期':item.daysRemaining===0?'今天付费':'即将续费'}}</span></div><ChevronRight class="message-arrow" :size="16"/></button></div>
+        <div class="message-list"><div class="message-action-row" v-for="item in visibleSubscriptionReminders" :key="item.id"><button type="button" @click="emit('show-subscriptions')"><div class="message-reminder-icon"><TriangleAlert :size="18"/></div><div class="task-main"><strong>{{item.name}}</strong><span>{{item.currency}} {{(item.amountCents/100).toFixed(2)}} · {{item.nextPaymentDate}} · {{item.daysRemaining<0?'已逾期':item.daysRemaining===0?'今天付费':'即将续费'}}</span></div><ChevronRight class="message-arrow" :size="16"/></button>
+            <button type="button" class="message-dismiss" @click="emit('ignore-reminder','subscriptions',item.id)">忽略此次提醒</button>
+          </div></div>
         <ListPagination v-if="dashboard.subscriptionReminders.length>10" v-model:page="subscriptionPage" :total="dashboard.subscriptionReminders.length" :page-size="10" label="订阅提醒分页" />
         <button class="message-view-all" type="button" @click="emit('show-subscriptions')">查看全部订阅<ChevronRight :size="13" /></button>
       </section>
       <section v-if="(filter==='all'||filter==='inventory')&&inventoryReminderCount" class="message-section">
         <h3>库存提醒 <span>{{ inventoryReminderCount }}</span></h3>
         <div class="message-list">
-          <button v-if="dashboard && dashboard.summary.expiringCount + dashboard.summary.expiredCount" type="button" @click="emit('show-expiry')">
+          <div class="message-action-row" v-if="dashboard && dashboard.summary.expiringCount + dashboard.summary.expiredCount"><button type="button" @click="emit('show-expiry')">
             <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
             <div class="task-main"><strong>核对临期与过期物品</strong><span>{{ dashboard.summary.expiredCount }} 个已过期 · {{ dashboard.summary.expiringCount }} 个临期，查看并处理</span></div>
             <ChevronRight class="message-arrow" :size="16" />
           </button>
-          <button v-if="dashboard?.summary.lowStockCount" type="button" @click="emit('show-low-stock')">
+            <button type="button" class="message-dismiss" @click="emit('ignore-reminder','expiry')">忽略此次提醒</button>
+          </div>
+          <div class="message-action-row" v-if="dashboard?.summary.lowStockCount"><button type="button" @click="emit('show-low-stock')">
             <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
             <div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 种物品达到提醒阈值，检查是否需要补充</span></div>
             <ChevronRight class="message-arrow" :size="16" />
           </button>
-          <button v-for="item in visibleMedicineReview" :key="item.batchId" type="button" @click="emit('open-medicine', item)">
+            <button type="button" class="message-dismiss" @click="emit('ignore-reminder','lowStock')">忽略此次提醒</button>
+          </div>
+          <div class="message-action-row" v-for="item in visibleMedicineReview" :key="item.batchId">
+            <button type="button" @click="emit('open-medicine', item)">
             <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
             <div class="task-main">
               <strong>{{ item.name }} · {{ item.medicine?.configured ? '核对包装状态或期限' : '确认实际包装' }}</strong>
@@ -167,6 +189,8 @@ const description = computed(() => [
             </div>
             <ChevronRight class="message-arrow" :size="16" />
           </button>
+            <button type="button" class="message-dismiss" @click="emit('ignore-reminder','medicine',item.batchId)">忽略此次提醒</button>
+          </div>
         </div>
         <ListPagination v-if="(dashboard?.medicineReview?.length || 0)>10" v-model:page="medicinePage" :total="dashboard?.medicineReview?.length || 0" :page-size="10" label="药品核对分页" />
       </section>
@@ -175,7 +199,8 @@ const description = computed(() => [
         <section v-if="showIntakes&&section.items.length" class="message-section">
           <h3>{{ section.label }} <span>已加载 {{ section.items.length }} 条</span></h3>
           <div class="message-list">
-            <button v-for="item in section.items" :key="item.id" type="button" @click="emit('open-intake', item.id)">
+            <div class="message-action-row" v-for="item in section.items" :key="item.id">
+              <button type="button" @click="emit('open-intake', item.id)">
               <div class="task-image-count"><Camera :size="18" /><span>{{ item.imageCount }}</span></div>
               <div class="task-main">
                 <strong>{{ intakeName(item) }}</strong>
@@ -187,6 +212,8 @@ const description = computed(() => [
               </div>
               <ChevronRight class="message-arrow" :size="16" />
             </button>
+            <button type="button" class="message-dismiss" :disabled="Boolean(deletingIntakeId)" @click="emit('delete-intake',item)">{{deletingIntakeId===item.id?'正在删除…':'删除草稿'}}</button>
+          </div>
           </div>
         </section>
       </template>
@@ -201,7 +228,7 @@ const description = computed(() => [
       <div v-if="!hasPending" class="empty-state message-empty">
         <CheckCircle2 :size="32" />
         <strong>{{filter==='all'?'暂无待处理事项':`暂无${selectedFilter.label}`}}</strong>
-        <span>{{filter==='all'?'反馈更新、订阅续费、临期、低库存、药品核对及录入任务会显示在这里':'有新的相关事项时，会显示在这里'}}</span>
+        <span>{{hasIgnoredReminders?'已忽略的提醒可在“提醒显示设置”中恢复':filter==='all'?'反馈更新、订阅续费、临期、低库存、药品核对及录入任务会显示在这里':'有新的相关事项时，会显示在这里'}}</span>
       </div>
     </div>
   </section>
@@ -224,4 +251,19 @@ const description = computed(() => [
 .message-intake-error{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0;color:var(--red);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.message-intake-error>span{min-width:0}.message-intake-error button{position:relative;flex-shrink:0;border:1px solid var(--line);border-radius:7px;height:30px;padding:0 10px;background:var(--surface);color:var(--text);font:inherit;cursor:pointer}.message-intake-error button:disabled{opacity:.45;cursor:default}.message-intake-error button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 .message-view-all:focus-visible{outline:2px solid var(--green);outline-offset:3px}.message-loading{font-size:12px;color:var(--muted);padding:8px 0}
 @media(max-width:760px),(pointer:coarse){.message-view-all{position:relative}.message-view-all::before,.message-intake-error button::before{content:'';position:absolute;inset:-5px 0}}
+
+.message-display-settings{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.message-display-settings summary{cursor:pointer;padding:4px 0;line-height:20px}
+.message-display-settings p{font-size:12px;line-height:1.5;margin:2px 0 4px;color:var(--muted)}
+.message-setting-options{display:flex;flex-wrap:wrap;gap:2px 16px}
+.message-setting-options label{position:relative;display:flex;align-items:center;gap:6px;min-height:30px;cursor:pointer}
+.message-action-row{min-width:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
+.message-action-row>button:first-child{display:flex;align-items:center;gap:12px;min-width:0;width:100%;padding:14px;border:0;background:transparent;text-align:left;color:var(--text);font:inherit;cursor:pointer}
+.message-action-row>button:first-child .task-main{flex:1;min-width:0;overflow-wrap:anywhere}
+.message-action-row>button:first-child:hover{background:var(--surface-soft)}
+.message-dismiss{align-self:flex-end;min-height:36px;padding:4px 12px;border:0;background:transparent;font:inherit;font-size:12px;color:var(--muted);cursor:pointer}
+.message-dismiss:hover{color:var(--green)}
+.message-action-row button:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
+.message-dismiss:disabled{opacity:.5;cursor:default}
+@media(max-width:760px),(pointer:coarse){.message-action-row>button:first-child{padding:10px;gap:8px}.message-dismiss{min-height:44px}.message-display-settings summary{position:relative;min-height:30px}.message-display-settings summary::before{content:"";position:absolute;inset:-7px 0}.message-setting-options label{min-height:36px}.message-setting-options label::before{content:"";position:absolute;inset:-4px 0}}
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {useConfirm} from "../composables/useConfirm";
 import MedicineIntakeFields from "./MedicineIntakeFields.vue";
 import {emptyMedicineProfile,type MedicineProfile} from "../../../shared/medicine";
 import { ref as overlayRef, toRef } from "vue";
@@ -111,6 +112,8 @@ const emit = defineEmits<{
   "next-saved": [];
 }>();
 
+const {askConfirm}=useConfirm();
+let detailSequence=0;
 const today = new Date().toISOString().slice(0, 10);
 const loading = ref(false);
 const submitting = ref(false);
@@ -252,6 +255,7 @@ const canRerunOcr = computed(() =>
 );
 
 function reset() {
+  detailSequence++;
   saveError.value = '';
   for (const item of Object.values(uploads.value)) {
     if (item.preview.startsWith("blob:")) URL.revokeObjectURL(item.preview);
@@ -381,6 +385,23 @@ function toggleCandidate(candidate: Candidate) {
 }
 
 function hydrateDetail(data: IntakeDetail) {
+  // Retract removed recognition values only when the user has not edited them.
+  const previousCandidates = detail.value?.id === data.id ? detail.value.candidates : [];
+  const currentIds = new Set(data.candidates.map(candidate => candidate.id));
+  for (const candidate of previousCandidates) {
+    if (currentIds.has(candidate.id)) continue;
+    if (JSON.stringify(currentFieldValue(candidate.fieldKey)) === JSON.stringify(candidate.value)) {
+      if (candidate.fieldKey === "shelfLife") {
+        form.value.shelfLifeValue = ""; form.value.shelfLifeUnit = "month";
+      } else if (candidate.fieldKey in form.value) {
+        (form.value[candidate.fieldKey as keyof typeof form.value] as unknown) = "";
+      }
+    }
+    acceptedCandidateIds.value.delete(candidate.id);
+    seenCandidateIds.value.delete(candidate.id);
+    preApplyValues.value.delete(candidate.id);
+  }
+
   if (hydratedDraftId.value !== data.id) {
     setFromValues(data.userValues || {});
     hydratedDraftId.value = data.id;
@@ -402,21 +423,24 @@ function hydrateDetail(data: IntakeDetail) {
 
 async function loadDetail(showLoader = false) {
   if (!draftId.value) return;
+  const id=draftId.value,current=++detailSequence;
   if (showLoader) loading.value = true;
   try {
     const previousStatus = detail.value?.status;
-    const data = await request<IntakeDetail>(`intakes/${draftId.value}`);
-    detail.value = data;
+    const data = await request<IntakeDetail>(`intakes/${id}`);
+    if(current!==detailSequence || id!==draftId.value || !props.open)return;
     hydrateDetail(data);
+    detail.value = data;
     if (previousStatus && previousStatus !== "completed" && data.status === "completed") {
       emit("completed");
     }
     emit("updated");
     schedulePoll();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "草稿加载失败";
+    if (current === detailSequence && id === draftId.value && props.open)
+      error.value = err instanceof Error ? err.message : "草稿加载失败";
   } finally {
-    loading.value = false;
+    if (current === detailSequence) loading.value = false;
   }
 }
 
@@ -587,7 +611,11 @@ async function selectImage(role: ImageRole, event: Event) {
   error.value = "";
 
   try {
+    detailSequence++;
+    if (pollTimer) window.clearTimeout(pollTimer);
+    if (saveTimer) window.clearTimeout(saveTimer);
     const intakeId = await ensureDraft();
+    if (!await saveDraftValues()) throw new Error(saveError.value || "草稿尚未保存，请重试");
     await uploadWithProgress(intakeId, role, file);
     uploads.value[role].state = "uploaded";
     uploads.value[role].progress = 100;
@@ -714,6 +742,29 @@ async function finishDraft(captureNext: boolean) {
   }
 }
 
+async function replaceItem() {
+  if (hasUploading.value || submitting.value || leavingDraft) return;
+  if (!await askConfirm({title:"换一件物品？",message:"将取消当前草稿及识别任务，清空照片和识别信息，沿用数量及存放位置。",confirmText:"换一件"})) return;
+  submitting.value=true;
+  try {
+    detailSequence++;
+    if (pollTimer) window.clearTimeout(pollTimer);
+    if (saveTimer) window.clearTimeout(saveTimer);
+    if (savePromise) await savePromise;
+    if (draftId.value) await request(`intakes/${draftId.value}/cancel`,{method:"POST"});
+    const {quantity,locationId,storagePlaceId}=form.value;
+    const keptMode=captureMode.value;
+    reset();
+    form.value.quantity=quantity;
+    form.value.locationId=locationId;
+    form.value.storagePlaceId=storagePlaceId;
+    captureMode.value=keptMode;
+    emit("updated");
+  } catch(err) {
+    error.value=err instanceof Error?err.message:"无法更换物品，请重试";
+  } finally {submitting.value=false;}
+}
+
 function close() {
   return finishDraft(false);
 }
@@ -784,7 +835,7 @@ watch(
 watch(
   form,
   () => {
-    if (!props.open || !draftId.value || detail.value?.status === "completed") return;
+    if (!props.open || !draftId.value || hasUploading.value || detail.value?.status === "completed") return;
     if (saveTimer) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => void saveDraftValues(), 800);
   },
@@ -946,6 +997,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </button>
         </div>
 
+        <div v-if="draftId && detail?.status!=='completed'" class="photo-replace-item">
+          <span>重拍用于当前物品，换另一件请先清空本次识别。</span>
+          <button type="button" class="secondary-action" :disabled="hasUploading || submitting" @click="replaceItem">换一件物品</button>
+        </div>
         <section class="photo-steps" :class="{ 'quick-single': captureMode === 'quick' }" aria-label="商品图片">
           <article v-for="role in visibleRoles" :key="role.key" class="photo-step">
             <div class="step-heading">
@@ -965,7 +1020,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               </div>
               <span class="image-action">
                 <ImagePlus :size="16" />
-                <span>{{ detail?.media.some((item) => item.imageRole === role.key) ? "重新上传" : "选择图片" }}</span>
+                <span>{{ detail?.media.some((item) => item.imageRole === role.key) ? "重拍当前物品" : "选择图片" }}</span>
               </span>
               <input
                 :ref="(el) => setFileInput(role.key, el as Element | null)"
@@ -973,7 +1028,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 :aria-label="`选择${role.title}图片`"
-                :disabled="uploads[role.key].state === 'uploading'"
+                :disabled="hasUploading || submitting"
                 @change="selectImage(role.key, $event)"
               />
             </label>
@@ -1146,6 +1201,8 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 </template>
 
 <style scoped>
+.photo-replace-item{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;color:var(--muted);font-size:12px;line-height:1.5}.photo-replace-item button{flex-shrink:0;min-height:36px}
+
 .photo-intake-modal { width: min(920px, 100%); }
 .recognition-section {
   margin-bottom: 14px;

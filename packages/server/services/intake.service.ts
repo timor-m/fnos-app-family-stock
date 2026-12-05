@@ -428,20 +428,39 @@ export async function saveIntakeImage(input: {
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    const currentDraft = requireDraft(input.user, input.intakeId);
+    if (["completed", "cancelled"].includes(currentDraft.status)) {
+      throw createError({statusCode:409,statusMessage:"该草稿不能继续上传图片"});
+    }
+    const obsolete = db.prepare(`
+      SELECT field_key AS key,value_json AS valueJson FROM field_candidates
+      WHERE intake_id=? AND (source='ai' OR source='computed'
+        OR json_extract(evidence_json,'$.imageId')=?)
+    `).all(input.intakeId,previous?.id || "") as Array<{key:string;valueJson:string}>;
+    const values = parseJson<Record<string,unknown>>(currentDraft.userValuesJson,{});
+    for (const candidate of obsolete) {
+      const value = parseJson<unknown>(candidate.valueJson,null);
+      if (JSON.stringify(values[candidate.key]) === JSON.stringify(value)) delete values[candidate.key];
+      if (candidate.key === "shelfLife" && value && typeof value === "object") {
+        const shelf = value as {value:number;unit:string};
+        if (Number(values.shelfLifeValue) === shelf.value && values.shelfLifeUnit === shelf.unit) {
+          delete values.shelfLifeValue; delete values.shelfLifeUnit;
+        }
+      }
+    }
+    db.prepare("UPDATE intake_drafts SET user_values_json=? WHERE id=?").run(JSON.stringify(values),input.intakeId);
     db.prepare(`
-      UPDATE processing_jobs
-      SET status = 'cancelled', stage = 'superseded', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND job_type = 'ai' AND status IN ('queued', 'failed')
+      UPDATE processing_jobs SET status='cancelled',stage='superseded',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND (job_type='ai' OR image_id=?) AND status IN ('queued','processing','failed')
+    `).run(input.intakeId,previous?.id || "");
+    db.prepare(`
+      UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')
     `).run(input.intakeId);
     db.prepare(`
-      UPDATE ai_extraction_runs
-      SET status = 'cancelled', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND status IN ('queued', 'failed')
-    `).run(input.intakeId);
-    db.prepare(`
-      DELETE FROM field_candidates
-      WHERE intake_id = ? AND source = 'ai' AND accepted_at IS NULL
-    `).run(input.intakeId);
+      DELETE FROM field_candidates WHERE intake_id=? AND
+      (source='ai' OR source='computed' OR json_extract(evidence_json,'$.imageId')=?)
+    `).run(input.intakeId,previous?.id || "");
     if (previous) {
       db.prepare("DELETE FROM media_assets WHERE id = ?").run(previous.id);
     }
@@ -675,7 +694,11 @@ export function cancelIntake(user: RequestUser, intakeId: string) {
     db.prepare(`
       UPDATE processing_jobs
       SET status = 'cancelled', stage = 'cancelled', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND status IN ('queued', 'failed')
+      WHERE intake_id = ? AND status IN ('queued', 'processing', 'failed')
+    `).run(intakeId);
+    db.prepare(`
+      UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')
     `).run(intakeId);
     db.prepare(`
       UPDATE intake_drafts

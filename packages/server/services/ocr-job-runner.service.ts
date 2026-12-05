@@ -160,6 +160,13 @@ class OcrJobRunner {
     let pipelineFinished = false;
     db.exec("BEGIN IMMEDIATE");
     try {
+      const current = db.prepare(`
+        SELECT 1 FROM processing_jobs j JOIN media_assets m ON m.id=j.image_id
+        JOIN intake_drafts d ON d.id=j.intake_id
+        WHERE j.id=? AND j.status='processing' AND m.id=? AND d.status NOT IN ('completed','cancelled')
+      `).get(job.id,job.imageId);
+      if (!current) { db.exec("COMMIT"); return; }
+
       db.prepare(`
         INSERT INTO ocr_results (
           id, job_id, image_id, engine, model_version, lines_json, elapsed_ms, raw_json
@@ -261,6 +268,13 @@ class OcrJobRunner {
     let pipelineFinished = false;
     db.exec("BEGIN IMMEDIATE");
     try {
+      const current = db.prepare(`
+        SELECT 1 FROM processing_jobs j JOIN media_assets m ON m.id=j.image_id
+        JOIN intake_drafts d ON d.id=j.intake_id
+        WHERE j.id=? AND j.status='processing' AND m.id=? AND d.status NOT IN ('completed','cancelled')
+      `).get(job.id,job.imageId);
+      if (!current) { db.exec("COMMIT"); return; }
+
       db.prepare(`
         UPDATE processing_jobs
         SET

@@ -696,7 +696,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
       JOIN products p ON p.id = b.product_id
       JOIN family_members fm
         ON fm.family_id = p.family_id AND fm.user_id = ?
-      WHERE b.id = ?
+      WHERE b.id = ? AND p.deleted_at IS NULL
     `).get(user.id, batchId) as BatchOperationRow | undefined;
 
     if (!batch) {
@@ -923,7 +923,7 @@ export function undoStockConsumption(batchId: string, transactionId: string, use
       JOIN category_templates c ON c.id=p.category_id
       JOIN family_members fm ON fm.family_id=t.family_id AND fm.user_id=?
       WHERE t.id=? AND t.batch_id=? AND t.operator_user_id=?
-        AND t.transaction_type='consume' AND c.system_key!='medicine'
+        AND p.deleted_at IS NULL AND t.transaction_type='consume' AND c.system_key!='medicine'
     `).get(user.id,transactionId,batchId,user.id) as {
       quantity:number;unit:string;familyId:string;productId:string;currentQuantity:number;
       locationId:string;status:string;transactionOrder:number
@@ -1030,4 +1030,32 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
     unitPrice: row.unitPrice === null ? null : Number(row.unitPrice)
   }));
   return options ? { items, ...pagination } : items;
+}
+
+
+// Retain batches and media for audit and backups while hiding this product everywhere.
+export function deleteInventoryProduct(batchId: string, user: RequestUser) {
+  const db = getDatabase();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const product = db.prepare(`
+      SELECT p.id, p.family_id AS familyId, b.unit, b.location_id AS locationId
+      FROM inventory_batches b JOIN products p ON p.id=b.product_id
+      JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+      WHERE b.id=?
+    `).get(user.id, batchId) as {id:string;familyId:string;unit:string;locationId:string}|undefined;
+    if (!product) throw createError({statusCode:404,statusMessage:"物品不存在"});
+    const changed = db.prepare("UPDATE products SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL").run(product.id).changes;
+    if (changed) {
+      db.prepare(`INSERT INTO inventory_transactions
+        (id,family_id,product_id,batch_id,transaction_type,quantity,unit,from_location_id,reason,operator_user_id)
+        VALUES(?,?,?,?,'adjust',0,?,?,?,?)`)
+        .run(createId("txn"),product.familyId,product.id,batchId,product.unit,product.locationId,"删除误录物品（隐藏全部批次，保留原始记录）",user.id);
+    }
+    db.exec("COMMIT");
+    return {productId:product.id};
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

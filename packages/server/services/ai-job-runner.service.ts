@@ -671,6 +671,11 @@ function completeJob(
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!db.prepare(`
+      SELECT 1 FROM processing_jobs j JOIN intake_drafts d ON d.id=j.intake_id
+      WHERE j.id=? AND j.status='processing' AND d.status NOT IN ('completed','cancelled')
+    `).get(job.id)) { db.exec("COMMIT"); return; }
+
     db.prepare(`
       DELETE FROM field_candidates
       WHERE intake_id = ? AND source = 'ai' AND accepted_at IS NULL AND rejected_at IS NULL
@@ -765,6 +770,11 @@ function failJob(job: AiJob, error: unknown, elapsedMs: number) {
   const db = getDatabase();
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!db.prepare(`
+      SELECT 1 FROM processing_jobs j JOIN intake_drafts d ON d.id=j.intake_id
+      WHERE j.id=? AND j.status='processing' AND d.status NOT IN ('completed','cancelled')
+    `).get(job.id)) { db.exec("COMMIT"); return; }
+
     db.prepare(`
       UPDATE processing_jobs
       SET status = 'failed', stage = 'failed', locked_at = NULL, lease_expires_at = NULL,

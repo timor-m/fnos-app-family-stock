@@ -7,7 +7,7 @@ import {formatDateTime,formatQuantity} from '../utils/format';
 import type {Location} from '../types/api';
 import {emptyMedicineProfile,type MedicineLifecycle,type MedicineProfile} from '../../../shared/medicine';
 const props=defineProps<{open:boolean;batchId:string;name:string;locations:Location[]}>();
-const emit=defineEmits<{close:[];changed:[];edit:[];navigate:[batchId:string]}>();
+const emit=defineEmits<{close:[];changed:[];edit:[];navigate:[batchId:string];delete:[]}>();
 const data=ref<MedicineLifecycle|null>(null);
 const loading=ref(false); const busy=ref(false); const error=ref('');
 const selectedId=ref(''); const mode=ref('use'); const quantity=ref<number|string>(1);
@@ -157,6 +157,7 @@ watch(opening,value=>{if(value&&!openedAt.value)openedAt.value=new Date().toLoca
             <label class="field span-2"><span>家庭备注</span><textarea v-model="profile.notes" maxlength="2000" rows="2" :disabled="busy" /></label>
           </div><button type="submit" class="secondary-action" :disabled="busy">保存药品资料</button></form>
         </details>
+        <button type="button" class="secondary-action" :disabled="busy" @click="leave(()=>emit('delete'))">删除物品</button>
         <details class="medicine-history"><summary>生命周期记录（{{ data.events.length }}）</summary>
           <p v-if="!data.events.length">尚未记录药品操作。</p>
           <article v-for="event in data.events" :key="event.id"><strong>{{ eventLabels[event.type]||event.type }}</strong><span v-if="event.packageLabel"> · {{ event.packageLabel }}</span> · {{ event.operatorName }} · {{ formatDateTime(event.occurredAt) }}<p v-if="event.detail.quantity">{{ event.detail.quantity }}{{ event.detail.unit||data.lot?.baseUnit }}</p><p v-if="event.detail.openedAt">开封日期 {{ event.detail.openedAt }} · {{ event.detail.openedDays ? `${event.detail.openedDays} 天` : '期限待核对' }}</p><p v-if="event.detail.fromLocationName">来自：{{ event.detail.fromLocationName }}</p><p v-if="event.detail.toLocationName">移至：{{ event.detail.toLocationName }} <button type="button" class="secondary-action" :disabled="busy" @click="leave(()=>emit('navigate',String(event.detail.toBatchId)))">查看移动后的包装</button></p><p v-if="event.detail.reason">{{ event.detail.reason }}</p></article>

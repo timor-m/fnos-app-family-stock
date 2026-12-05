@@ -7,7 +7,7 @@ it('pending entry routes existing expiry, low stock, packaging and draft work',a
   const dashboard={summary:{expiringCount:2,expiredCount:1,lowStockCount:3},medicineReview:[medicine]} as Dashboard;
   const wrapper=mount(MessagesPage,{props:{intakeDrafts:[],dashboard},global:{stubs:{Teleport:true}}});
   expect(wrapper.text()).toContain('库存提醒');expect(wrapper.text()).not.toContain('暂无待处理事项');
-  const buttons=wrapper.findAll('.message-list button');
+  const buttons=wrapper.findAll('.message-list > button, .message-action-row > button:first-child');
   await buttons[0].trigger('click');expect(wrapper.emitted('show-expiry')).toBeTruthy();
   await buttons[1].trigger('click');expect(wrapper.emitted('show-low-stock')).toBeTruthy();
   await buttons[2].trigger('click');expect(wrapper.emitted('open-medicine')?.[0]).toEqual([medicine]);wrapper.unmount();
@@ -25,7 +25,7 @@ it('shows only the relevant draft sections and opens the selected draft',async()
   expect(wrapper.findAll('.message-section')).toHaveLength(1);
   expect(wrapper.findAll('.message-section h3').some(h=>h.text().includes('库存提醒'))).toBe(false);
   expect(wrapper.text()).not.toContain('后台处理中');
-  await wrapper.get('.message-list button').trigger('click');
+  await wrapper.get('.message-list > button, .message-action-row > button:first-child').trigger('click');
   expect(wrapper.emitted('open-intake')?.[0]).toEqual(['pending']);
   wrapper.unmount();
 });
@@ -37,9 +37,9 @@ it('filters message categories without losing server paging or triggering hidden
  const choose=async(label:string)=>{await wrapper.get(`[aria-label="${label}"]`).trigger('click');};
  expect(wrapper.get('[aria-label="全部"]').text()).toContain('45');
  await choose('库存提醒');expect(wrapper.findAll('.message-section')).toHaveLength(1);expect(wrapper.get('.message-section h3').text()).toContain('库存提醒');expect(wrapper.find('[aria-label="待处理录入任务分页"]').exists()).toBe(false);
- await wrapper.findAll('.message-list button')[0].trigger('click');expect(wrapper.emitted('show-expiry')).toHaveLength(1);
- await choose('订阅续费');expect(wrapper.findAll('.message-list button')).toHaveLength(1);expect(wrapper.get('.message-list').text()).toContain('测试会员');await wrapper.get('.message-list button').trigger('click');expect(wrapper.emitted('show-subscriptions')).toHaveLength(1);
- await choose('反馈更新');expect(wrapper.get('.message-list').text()).toContain('反馈回复');await wrapper.get('.message-list button').trigger('click');expect(wrapper.emitted('open-feedback')).toEqual([['B1']]);
+ await wrapper.findAll('.message-list > button, .message-action-row > button:first-child')[0].trigger('click');expect(wrapper.emitted('show-expiry')).toHaveLength(1);
+ await choose('订阅续费');expect(wrapper.findAll('.message-list > button, .message-action-row > button:first-child')).toHaveLength(1);expect(wrapper.get('.message-list').text()).toContain('测试会员');await wrapper.get('.message-list > button, .message-action-row > button:first-child').trigger('click');expect(wrapper.emitted('show-subscriptions')).toHaveLength(1);
+ await choose('反馈更新');expect(wrapper.get('.message-list').text()).toContain('反馈回复');await wrapper.get('.message-list > button, .message-action-row > button:first-child').trigger('click');expect(wrapper.emitted('open-feedback')).toEqual([['B1']]);
  await choose('录入任务');expect(wrapper.findAll('.message-section')).toHaveLength(2);expect(wrapper.get('.messages-summary').text()).toBe('41 条录入任务');expect(wrapper.props('intakePage')).toBe(2);expect(wrapper.find('[aria-label="待处理录入任务分页"]').exists()).toBe(true);expect(wrapper.emitted('update:intake-page')).toBeUndefined();
  await choose('全部');expect(wrapper.findAll('.message-section')).toHaveLength(5);wrapper.unmount();
 });
