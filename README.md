@@ -12,7 +12,9 @@
 
 ## 界面预览
 
-![家藏桌面库存概览](docs/images/posters/pc/01-overview.png)
+以下预览统一使用应用商店上架海报。
+
+![家藏桌面库存概览海报](docs/images/posters/pc/01-overview.png)
 
 | 按位置找物 | 临期管理 | 订阅与会员 |
 | --- | --- | --- |

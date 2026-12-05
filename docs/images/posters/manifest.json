@@ -1,16 +1,10 @@
 {
   "captureDate": "2026-12-02",
-  "origin": "当前家藏应用使用虚构家庭数据的原生浏览器截图",
   "campaign": "家藏 1.0.2",
-  "packagingPhoto": {
-    "file": "source/oats.jpg",
-    "tool": "内置 image_gen",
-    "prompt": "Use case: product-mockup. A single photorealistic editorial product photograph to use as a sample uploaded photo inside a real Chinese home inventory app. Tall rectangular clean product photo, frontal three-quarter angle of ONE upright ivory kraft-paper resealable oat pouch with a muted sage-green front label on a warm off-white kitchen counter, soft side window light, little visible folded paper texture, a tiny understated line drawing of one oat stalk. The package occupies about 77 percent of the frame height, completely visible with breathing room on all sides. Beautiful but believable Chinese grocery packaging. Print exactly three text groups on the bag, all very legible at thumbnail size: brand “青禾食集”, large product name “原味燕麦片”, and small “净含量 500 g”. No additional words, no dates, no promotional badges. Natural shadow beneath, softly blurred warm cream wall behind, no people, no additional objects, no branding outside the bag, no watermark. Single portrait composition, rich tonal detail.\n"
-  },
+  "origin": "飞牛应用商店上架海报；真实应用界面使用虚构家庭数据。仅保留最终海报。",
   "posters": [
     {
       "file": "pc/01-overview.png",
-      "screen": "source/screens/pc/01-overview.png",
       "title": "家中存货，一眼看清",
       "feature": "库存概览",
       "description": "还有多少库存，哪些该补货，打开概览就能看到。",
@@ -21,7 +15,6 @@
     },
     {
       "file": "pc/02-inventory.png",
-      "screen": "source/screens/pc/02-inventory.png",
       "title": "哪间房，哪个柜？",
       "feature": "按位置找物",
       "description": "从「家中」筛到「食品柜」，找到物品的存放位置。",
@@ -32,7 +25,6 @@
     },
     {
       "file": "pc/03-expiry.png",
-      "screen": "source/screens/pc/03-expiry.png",
       "title": "快到期的，先安排",
       "feature": "临期管理",
       "description": "实物保质期、订阅续费日，按剩余天数一起查看。",
@@ -43,7 +35,6 @@
     },
     {
       "file": "pc/04-intake.png",
-      "screen": "source/screens/pc/04-intake.png",
       "title": "拍下包装，核对入库",
       "feature": "拍照录入",
       "description": "从燕麦片包装提取商品信息，核对品名和规格后入库。",
@@ -54,7 +45,6 @@
     },
     {
       "file": "pc/05-subscriptions.png",
-      "screen": "source/screens/pc/05-subscriptions.png",
       "title": "订阅开销，心中有数",
       "feature": "订阅与会员",
       "description": "月付、年付折算成月均开销，每一笔续费都有日期可查。",
@@ -65,7 +55,6 @@
     },
     {
       "file": "mobile/01-overview.png",
-      "screen": "source/screens/mobile/01-overview.png",
       "title": "家中存货，一眼看清",
       "feature": "库存概览",
       "description": "还有多少库存，哪些该补货，打开概览就能看到。",
@@ -76,7 +65,6 @@
     },
     {
       "file": "mobile/02-inventory.png",
-      "screen": "source/screens/mobile/02-inventory.png",
       "title": "哪间房，哪个柜？",
       "feature": "按位置找物",
       "description": "从「家中」筛到「食品柜」，找到物品的存放位置。",
@@ -87,7 +75,6 @@
     },
     {
       "file": "mobile/03-expiry.png",
-      "screen": "source/screens/mobile/03-expiry.png",
       "title": "快到期的，先安排",
       "feature": "临期管理",
       "description": "实物保质期、订阅续费日，按剩余天数一起查看。",
@@ -98,7 +85,6 @@
     },
     {
       "file": "mobile/04-intake.png",
-      "screen": "source/screens/mobile/04-intake.png",
       "title": "拍下包装，核对入库",
       "feature": "拍照录入",
       "description": "从燕麦片包装提取商品信息，核对品名和规格后入库。",
@@ -109,7 +95,6 @@
     },
     {
       "file": "mobile/05-subscriptions.png",
-      "screen": "source/screens/mobile/05-subscriptions.png",
       "title": "订阅开销，心中有数",
       "feature": "订阅与会员",
       "description": "月付、年付折算成月均开销，每一笔续费都有日期可查。",
@@ -120,7 +105,6 @@
     },
     {
       "file": "tablet/01-overview.png",
-      "screen": "source/screens/tablet/01-overview.png",
       "title": "家中存货，一眼看清",
       "feature": "库存概览",
       "description": "还有多少库存，哪些该补货，打开概览就能看到。",
@@ -131,7 +115,6 @@
     },
     {
       "file": "tablet/02-inventory.png",
-      "screen": "source/screens/tablet/02-inventory.png",
       "title": "哪间房，哪个柜？",
       "feature": "按位置找物",
       "description": "从「家中」筛到「食品柜」，找到物品的存放位置。",
@@ -142,7 +125,6 @@
     },
     {
       "file": "tablet/03-expiry.png",
-      "screen": "source/screens/tablet/03-expiry.png",
       "title": "快到期的，先安排",
       "feature": "临期管理",
       "description": "实物保质期、订阅续费日，按剩余天数一起查看。",
@@ -153,7 +135,6 @@
     },
     {
       "file": "tablet/04-intake.png",
-      "screen": "source/screens/tablet/04-intake.png",
       "title": "拍下包装，核对入库",
       "feature": "拍照录入",
       "description": "从燕麦片包装提取商品信息，核对品名和规格后入库。",
@@ -164,7 +145,6 @@
     },
     {
       "file": "tablet/05-subscriptions.png",
-      "screen": "source/screens/tablet/05-subscriptions.png",
       "title": "订阅开销，心中有数",
       "feature": "订阅与会员",
       "description": "月付、年付折算成月均开销，每一笔续费都有日期可查。",
