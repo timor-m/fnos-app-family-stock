@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { Bot, Camera, Database, RefreshCw, ShieldCheck } from "@lucide/vue";
 import type { AiStatus, OcrInstallSettings, OcrStatus, SystemStatus } from "../types/api";
+import OcrInstallPanel from "./OcrInstallPanel.vue";
 import FormSelect from "./form/FormSelect.vue";
 import { request } from "../utils/api";
 
@@ -18,6 +19,8 @@ const emit = defineEmits<{
   (event: "refresh"): void;
 }>();
 
+const runtimeInstalling=ref(false);
+watch(()=>props.ocrStatus,value=>{runtimeInstalling.value=!!value?.installer?.running;},{immediate:true});
 const mirrorSettings=ref<OcrInstallSettings|null>(null);
 const mirrorLoading=ref(false),mirrorSaving=ref(false),mirrorError=ref(""),mirrorMessage=ref("");
 const mirrorAddress=computed(()=>mirrorSettings.value?.pipMirror==="custom"
@@ -33,7 +36,7 @@ async function loadMirrors(){
 }
 
 async function saveMirror(){
-  if(!mirrorSettings.value||mirrorSaving.value||props.ocrStatus?.installer?.running)return;
+  if(!mirrorSettings.value||mirrorSaving.value||runtimeInstalling.value)return;
   mirrorSaving.value=true;
   mirrorError.value="";
   mirrorMessage.value="";
@@ -142,6 +145,7 @@ const nodeRuntimeSummary = computed(() => {
         </div>
       </article>
     </div>
+    <OcrInstallPanel v-if="canManage&&mirrorSettings?.editable" :status="ocrStatus" :can-manage="canManage" @status="value=>runtimeInstalling=!!value.installer?.running" />
     <section v-if="canManage" class="ocr-mirror-settings">
       <header class="mirror-heading"><span class="runtime-status-icon green"><Camera :size="18" aria-hidden="true"/></span><div><h3>OCR 安装设置</h3><p>选择 Python 依赖镜像源</p></div></header>
       <p v-if="mirrorLoading" role="status">正在读取镜像源</p>
@@ -149,7 +153,7 @@ const nodeRuntimeSummary = computed(() => {
       <p v-if="mirrorSettings && !mirrorSettings.editable">Docker 已内置 OCR 环境，依赖随镜像构建。</p>
       <form v-else-if="mirrorSettings" @submit.prevent="saveMirror">
         <p>保存后，下次安装时使用所选镜像源。安装失败可换源后重试。</p>
-        <fieldset :disabled="mirrorSaving || ocrStatus?.installer?.running">
+        <fieldset :disabled="mirrorSaving || runtimeInstalling">
           <label class="field"><span>镜像源</span><FormSelect v-model="mirrorSettings.pipMirror" :options="mirrorSettings.mirrors.map(item=>({value:item.key,label:item.label}))" aria-label="OCR 镜像源" /></label>
           <label v-if="mirrorSettings.pipMirror === 'custom'" class="field"><span>自定义地址</span><input v-model.trim="mirrorSettings.customPipIndexUrl" type="url" maxlength="2048" required placeholder="https://example.com/simple" /></label>
           <p class="mirror-address">{{ mirrorAddress }}</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Camera, CheckCircle2, ChevronDown, Download, LoaderCircle, RefreshCw, TriangleAlert } from "@lucide/vue";
+import OcrInstallPanel from "./OcrInstallPanel.vue";
 import ListPagination from "./ListPagination.vue";
 import { formatDateTime } from "../utils/format";
 import type { IntakeDraft, OcrStatus, SessionUser } from "../types/api";
@@ -72,45 +73,7 @@ function intakeName(item: IntakeDraft) {
 
 <template>
   <section class="intake-task-view">
-    <div
-      v-if="ocrStatus && !ocrStatus.worker.ready"
-      class="ocr-runtime-banner"
-      :class="{ installing: ocrInstalling }"
-    >
-      <LoaderCircle v-if="ocrInstalling" class="spin" :size="20" />
-      <TriangleAlert v-else :size="20" />
-      <div>
-        <strong>{{ ocrInstalling ? "OCR 运行环境安装中" : "OCR 运行环境尚未就绪" }}</strong>
-        <span v-if="ocrInstalling">
-          正在安装 OCR 环境，图片仍会安全保存，完成后会自动继续处理
-        </span>
-        <span v-else>图片仍会安全保存，请管理员检查 OCR 运行环境</span>
-      </div>
-      <div class="ocr-runtime-actions">
-        <button
-          v-if="session?.isAdmin && !ocrInstalling"
-          type="button"
-          :disabled="installingOcr"
-          @click="emit('install-ocr')"
-        >
-          <LoaderCircle v-if="installingOcr" class="spin" :size="14" />
-          <Download v-else :size="14" />
-          {{ ocrStatus.installer?.state === 'failed' ? "重新安装" : "安装环境" }}
-        </button>
-        <button type="button" :disabled="refreshing" @click="emit('refresh-ocr')">
-          <RefreshCw :size="14" />
-          刷新状态
-        </button>
-      </div>
-      <code v-if="!ocrStatus.worker.errorMessage && !ocrStatus.installer?.logTail.length">等待运行环境检查</code>
-      <details v-else class="ocr-error-detail">
-        <summary>技术详情</summary>
-        <code>{{ ocrStatus.installer?.errorMessage || ocrStatus.worker.errorMessage }}</code>
-        <code v-if="ocrStatus.installer?.logTail.length">
-          {{ ocrStatus.installer.logTail.slice(-8).join("\n") }}
-        </code>
-      </details>
-    </div>
+    <OcrInstallPanel v-if="ocrStatus && !ocrStatus.worker.ready" :status="ocrStatus" :can-manage="session?.isAdmin" />
 
     <div v-else-if="ocrStatus" class="ocr-runtime-banner ready">
       <CheckCircle2 :size="20" />

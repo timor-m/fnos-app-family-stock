@@ -221,6 +221,9 @@ export type OcrStatus = {
     exitCode: number | null;
     errorMessage: string | null;
     logTail: string[];
+    stage?: string;
+    logPath?: string;
+    installSupported?: boolean;
     setupScript: string;
     venvDir: string;
   };

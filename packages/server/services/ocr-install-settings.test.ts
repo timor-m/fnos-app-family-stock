@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {registerHooks} from 'node:module';
-import {existsSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,writeFileSync,readFileSync,statSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -20,7 +20,7 @@ test('OCR mirrors persist, validate input and reach the installation process',as
   const settings=await import('./ocr-install-settings.service.ts');
   const {getDatabase,closeDatabaseForRestore}=await import('../database/client.ts');
   const {ocrProcessManager}=await import('./ocr-process.service.ts');
-  const {ocrRuntimeInstaller}=await import('./ocr-runtime-installer.service.ts');
+  const {ocrRuntimeInstaller,OcrRuntimeInstaller}=await import('./ocr-runtime-installer.service.ts');
   try{
     await t.test('defaults to Tsinghua and retains a saved selection across database reloads',()=>{
       assert.equal(settings.getOcrInstallSettings().pipMirror,'tsinghua');
@@ -51,7 +51,7 @@ test('OCR mirrors persist, validate input and reach the installation process',as
         const saved=settings.saveOcrInstallSettings({pipMirror,customPipIndexUrl:''});
         await ocrRuntimeInstaller.start();
         for(let i=0;i<100&&ocrRuntimeInstaller.getStatus().running;i++)await new Promise(resolve=>setTimeout(resolve,10));
-        assert.equal(ocrRuntimeInstaller.getStatus().state,'succeeded');
+        assert.equal(ocrRuntimeInstaller.getStatus().state,'failed');
         assert.equal(readFileSync(capture,'utf8'),saved.resolvedPipIndexUrl);
       }
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -70,7 +70,7 @@ test('OCR mirrors persist, validate input and reach the installation process',as
       await Promise.all([first,second]);
       for(let i=0;i<100&&ocrRuntimeInstaller.getStatus().running;i++)await new Promise(resolve=>setTimeout(resolve,10));
       assert.equal(readFileSync(join(storage,'install-count'),'utf8'),'x');
-      assert.equal(ocrRuntimeInstaller.getStatus().state,'succeeded');
+      assert.equal(ocrRuntimeInstaller.getStatus().state,'failed');
       t.mock.method(ocrProcessManager,'checkRuntime',async()=>({ready:true}));
       assert.equal((await ocrRuntimeInstaller.start()).running,false);
       t.mock.method(ocrProcessManager,'checkRuntime',async()=>{throw Error('synthetic runtime check failure');});
@@ -78,6 +78,27 @@ test('OCR mirrors persist, validate input and reach the installation process',as
       assert.equal(ocrRuntimeInstaller.getStatus().running,false);
       assert.equal(ocrRuntimeInstaller.getStatus().state,'failed');
       await new Promise(resolve=>setTimeout(resolve,30));
+    });
+    await t.test('persists failure details across installer reloads and verifies success after script completion',async()=>{
+      const setup=process.env.OCR_SETUP_SCRIPT!;
+      t.mock.method(ocrProcessManager,'checkRuntime',async()=>({ready:false}));
+      writeFileSync(setup,'#!/bin/sh\nprintf "== 下载依赖 ==\\nsynthetic dependency error https://user:synthetic-secret@example.invalid/simple\\n" >&2\nexit 7\n');
+      await ocrRuntimeInstaller.start();
+      for(let i=0;i<100&&ocrRuntimeInstaller.getStatus().running;i++)await new Promise(r=>setTimeout(r,10));
+      const restored=new OcrRuntimeInstaller();
+      assert.equal(restored.getStatus().exitCode,7);
+      assert.ok(restored.readLog().includes('synthetic dependency error'));
+      assert.ok(!restored.readLog().includes('synthetic-secret'));
+      assert.equal(statSync(restored.getStatus().logPath!).mode&0o777,0o600);
+      assert.equal(restored.getStatus().stage,'下载依赖');
+      writeFileSync(join(storage,'logs','ocr-install','status.json'),JSON.stringify({...restored.getStatus(),state:'installing'}));
+      assert.match(new OcrRuntimeInstaller().getStatus().errorMessage!,/中断/);
+      let checks=0;t.mock.method(ocrProcessManager,'checkRuntime',async()=>({ready:++checks>1}));
+      writeFileSync(setup,'#!/bin/sh\nprintf "== 验证环境 ==\\n"\n');
+      await ocrRuntimeInstaller.start();
+      for(let i=0;i<100&&ocrRuntimeInstaller.getStatus().running;i++)await new Promise(r=>setTimeout(r,10));
+      assert.equal(ocrRuntimeInstaller.getStatus().state,'succeeded');
+      assert.equal(new OcrRuntimeInstaller().getStatus().state,'succeeded');
     });
     await t.test('Docker exposes the bundled state and rejects source changes',()=>{
       process.env.APP_DEPLOYMENT='docker';
