@@ -32,22 +32,29 @@ try {
  const login=await fetch(`${base}/api/auth/login`,{method:'POST',headers:{origin:new URL(base).origin,'x-family-stock-request':'1','content-type':'application/json'},body:JSON.stringify({username:'admin',password:'admin'})});
  assert.equal(login.status,200);let cookie=login.headers.get('set-cookie').split(';')[0];
  const passwordChange=await fetch(`${base}/api/auth/password`,{method:'POST',headers:{cookie,origin:new URL(base).origin,'x-family-stock-request':'1','content-type':'application/json'},body:JSON.stringify({currentPassword:'admin',password:'synthetic-upgrade-password'})});assert.equal(passwordChange.status,200);cookie=passwordChange.headers.get('set-cookie').split(';')[0];
- const response=await fetch(`${base}/api/about`,{headers:{cookie}});assert.equal(response.status,200);const about=await response.json();assert.equal(about.data.database.schemaVersion,12);
+ const response=await fetch(`${base}/api/about`,{headers:{cookie}});assert.equal(response.status,200);const about=await response.json();assert.equal(about.data.database.schemaVersion,15);
  current=new DatabaseSync(databasePath);
  assert.equal(current.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(current.prepare('PRAGMA foreign_key_check').all().length,0);
  assert.equal(current.prepare('SELECT name FROM families WHERE id=?').get('upgrade-family').name,'保留测试家庭');
  assert.equal(current.prepare('SELECT current_quantity,version FROM inventory_batches WHERE id=?').get('upgrade-batch').current_quantity,7);
  assert.equal(current.prepare('SELECT COUNT(*) AS n FROM inventory_transactions WHERE id=?').get('upgrade-tx').n,1);
- assert.equal(current.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,12);
+ assert.equal(current.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,15);
  assert.ok(current.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_grants'").get());
  assert.ok(current.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='subscriptions'").get());
  assert.equal(current.prepare('SELECT COUNT(*) AS n FROM subscriptions').get().n,0);
+ for(const table of ['wardrobe_profiles','product_assets','inventory_assets','asset_events','asset_maintenance','recycle_events']){
+  assert.ok(current.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table),`Missing migrated table: ${table}`);
+ }
+ const product=current.prepare("SELECT deleted_at,deleted_by,trash_revision FROM products WHERE id='upgrade-product'").get();
+ assert.equal(product.deleted_at,null);assert.equal(product.deleted_by,null);assert.equal(product.trash_revision,0);
+ assert.ok(current.prepare('PRAGMA table_info(inventory_assets)').all().some(column=>column.name==='installation_position'));
+
  const backupPath=join(storage,'backups',`before-update-${metadata.version}.sqlite`);assert.ok(existsSync(backupPath));assert.equal(statSync(backupPath).mode&0o777,0o600);
  backup=new DatabaseSync(backupPath);assert.equal(backup.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(backup.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,5);
  assert.equal(backup.prepare('SELECT current_quantity FROM inventory_batches WHERE id=?').get('upgrade-batch').current_quantity,7);
  assert.equal(backup.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_grants'").get(),undefined);
- console.log('PASS: real production startup migrates frozen v5 to v12, preserves family/location/inventory/history, verifies foreign keys, and creates a 0600 intact pre-migration backup.');
+ console.log('PASS: real production startup migrates frozen v5 to v15, preserves family/location/inventory/history, verifies foreign keys, and creates a 0600 intact pre-migration backup.');
 } catch(error){console.error(error);console.error(output.slice(-3000));process.exitCode=1;}
 finally{old?.close();current?.close();backup?.close();if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}rmSync(storage,{recursive:true,force:true});}
