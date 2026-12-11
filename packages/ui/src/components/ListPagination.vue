@@ -23,17 +23,17 @@ watch([()=>props.page,()=>props.total,()=>props.pending],()=>{if(!props.pending&
 onBeforeUnmount(()=>observer?.disconnect());
 </script>
 <template>
-  <nav v-if="total>0" class="list-pagination" :aria-label="label" :aria-busy="pending">
+  <nav class="list-pagination" :aria-label="label" :aria-busy="pending">
     <div ref="sentinel" class="pagination-infinite" role="status" aria-live="polite">
       <template v-if="pending">正在加载…</template>
       <button v-else-if="error" type="button" @click="retry">加载失败，点击重试</button>
-      <template v-else>{{current>=pages?'已全部加载':'向下滚动加载更多'}} · 共 {{total}} 条</template>
+      <template v-else-if="total>0">{{current>=pages?'已全部加载':'向下滚动加载更多'}} · 共 {{total}} 条</template>
     </div>
   </nav>
 </template>
 <style scoped>
 .list-pagination{min-width:0;padding:12px 0 2px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-.pagination-infinite{text-align:center;padding:8px 0;font-size:11px;color:var(--muted)}
+.pagination-infinite{text-align:center;padding:8px 0;font-size:11px;color:var(--muted);min-height:32px;box-sizing:content-box}
 .pagination-infinite button{border:0;background:transparent;color:var(--green);font:inherit;padding:8px;cursor:pointer}
 .pagination-infinite button:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
 </style>

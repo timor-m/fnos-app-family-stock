@@ -169,7 +169,7 @@ const emit = defineEmits<{
 <style scoped>
 @media(min-width:761px){.inventory-section>.asset-list-toolbar>.inventory-view-switch{grid-column:1/3;grid-row:2;justify-self:start}.inventory-section>.asset-list-toolbar>.storage-place-scroll{grid-column:1/-1;grid-row:3}.inventory-section>.asset-list-toolbar>.asset-type-filter{justify-self:start;width:fit-content;max-width:100%}}
 .inventory-section>.asset-list-toolbar{grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:6px 10px}.inventory-sort{grid-column:3;grid-row:2}
-.asset-pagination{padding:0 18px 16px}.list-loading{padding:30px;text-align:center;color:var(--muted);font-size:12px}
+.asset-pagination{padding:0 18px 16px}.list-loading{padding:30px;text-align:center;color:var(--muted);font-size:12px;min-height:180px;display:grid;place-items:center;margin:0;box-sizing:border-box}
 .depleted-stock-row{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
 .inventory-section>.section-heading{gap:12px}
 .inventory-section>.asset-list-toolbar>.inventory-view-switch{display:flex;flex:0 0 auto;gap:4px;margin:0;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft)}

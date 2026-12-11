@@ -4,7 +4,7 @@ import type {NavigationId} from "../utils/mobile-navigation";
 import {useTheme} from "../composables/useTheme";
 import { computed, ref } from "vue";
 import StoragePlacePhoto from "./StoragePlacePhoto.vue";
-import { Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import { Moon, Sun, Info, Lightbulb, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
@@ -48,6 +48,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event:"update:mobileNavigation",value:NavigationId[]):void;
+  (event: "open-guide"): void;
   (event: "toggle-profile-section", section: ProfileSection): void;
   (event: "toggle-family-tree", familyId: string): void;
   (event: "open-management", mode: ManageMode, target?: { id: string; name: string; parentName?: string; familyId?:string }): void;
@@ -99,6 +100,7 @@ function locationInventoryCount(locationId: string) {
 
     <section class="settings-menu" aria-label="我的配置">
       <p v-if="!isAppAdmin && expandedProfileSection && ['runtime','agent','agentLogs'].includes(expandedProfileSection)" class="form-warning" role="status">仅应用管理员可查看此页面。</p>
+      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('open-guide')"><Lightbulb :size="19"/><div><strong>使用引导</strong><span>重新查看 OCR、AI 与家庭配置引导</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','navigation')"><Pencil :size="19"/><div><strong>导航设置</strong><span>自定义触屏底部入口与顺序</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="expandedProfileSection==='navigation'" class="data-section settings-menu-item"><div class="profile-panel"><NavigationSettings :model-value="mobileNavigation" @update:model-value="emit('update:mobileNavigation',$event)"/></div></article>
       <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>

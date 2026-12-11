@@ -105,13 +105,20 @@
           <span class="mobile-nav-icon"><component :is="navIcons[item.id]" :size="20"/></span><span>{{item.id==='subscriptions'?'订阅':item.id==='messages'?'消息':item.label}}</span>
         </button>
       </template>
+      <div v-if="navTipVisible" class="nav-customize-tip" role="status" :style="{ left: tipPosition.left, '--arrow-left': tipPosition.arrowLeft }">
+        <p>「衣橱」入口可换成你常用的功能，底部导航可在「导航设置」中自定义。</p>
+        <div>
+          <button type="button" @click="openNavSettings">去设置</button>
+          <button type="button" @click="dismissNavTip">知道了</button>
+        </div>
+      </div>
     </nav>
   </div>
 </template>
 
 <script setup lang="ts">
 import {navigationItems,defaultNavigation,type NavigationId} from "../utils/mobile-navigation";
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   Shirt,
   Bell,
@@ -143,6 +150,8 @@ const props = defineProps<{
   currentFamily: Family | null;
   selectedLocationId: string;
   dashboard: Dashboard | null;
+  guideOpen?:boolean;
+  userId?:string;
   serverOnline: boolean;
   showMobileFamilySwitcher: boolean;
   locationFilterDisabled?:boolean;
@@ -155,6 +164,7 @@ const emit = defineEmits<{
   (event: "open-messages"): void;
   (event: "open-add"): void;
   (event: "open-photo-intake"): void;
+  (event: "open-nav-settings"): void;
   (event: "update:selectedFamilyId", value: string): void;
   (event: "update:selectedLocationId", value: string): void;
   (event: "select-search-result", item: GlobalSearchSelection): void;
@@ -163,6 +173,60 @@ const emit = defineEmits<{
 const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,subscriptions:CreditCard,messages:Bell,locations:UserRound};
 const mobileItems=computed(()=>(props.mobileNavigation||defaultNavigation).map(id=>navigationItems.find(item=>item.id===id)!));
 const addIndex=computed(()=>Math.floor(mobileItems.value.length/2));
+
+/* 首次配置完成后，引导用户自定义底部导航的「衣橱」入口（每账号每设备一次） */
+const navTipVisible = ref(false);
+let navTipTimer: ReturnType<typeof setTimeout> | null = null;
+const navTipKey = computed(() => `family-stock:nav-tip:v1:${props.userId || ""}`);
+const tipLeft = computed(() => {
+  const items = props.mobileNavigation || defaultNavigation;
+  const idx = items.indexOf("wardrobe");
+  if (idx < 0) return 50;
+  const visual = idx + (idx >= addIndex.value ? 1 : 0);
+  return (visual + 0.5) / (items.length + 1) * 100;
+});
+const tipPosition = computed(() => {
+  const vw = window.innerWidth || 375;
+  const width = Math.min(260, vw - 32);
+  const half = width / 2 + 16;
+  const ideal = (tipLeft.value / 100) * vw;
+  const left = Math.max(half, Math.min(ideal, vw - half));
+  return {
+    left: `${left}px`,
+    arrowLeft: `${Math.max(18, Math.min(ideal - left + width / 2, width - 18))}px`
+  };
+});
+function navTipDismissed() {
+  try { return localStorage.getItem(navTipKey.value) === "1"; } catch { return true; }
+}
+function stopNavTipTimer() {
+  if (navTipTimer) { clearTimeout(navTipTimer); navTipTimer = null; }
+}
+function maybeShowNavTip() {
+  if (!props.userId || navTipDismissed()) return;
+  if (!(props.mobileNavigation || defaultNavigation).includes("wardrobe")) return;
+  if (navTipTimer || navTipVisible.value) return;
+  navTipTimer = setTimeout(() => { navTipVisible.value = true; navTipTimer = null; }, 1200);
+}
+function dismissNavTip() {
+  try { localStorage.setItem(navTipKey.value, "1"); } catch { /* 忽略 */ }
+  navTipVisible.value = false;
+  stopNavTipTimer();
+}
+function openNavSettings() {
+  dismissNavTip();
+  emit("open-nav-settings");
+}
+onMounted(() => { if (!props.guideOpen) maybeShowNavTip(); });
+watch(() => props.guideOpen, (open) => {
+  if (open) { navTipVisible.value = false; stopNavTipTimer(); }
+  else maybeShowNavTip();
+});
+/* 会话异步加载完成、拿到真实 uid 后再检查，避免用占位 uid 读写标记 */
+watch(() => props.userId, (uid, previous) => {
+  if (uid && uid !== previous && !props.guideOpen) maybeShowNavTip();
+});
+onBeforeUnmount(stopNavTipTimer);
 const activeSubscriptions=computed(()=>(props.dashboard?.subscriptions||[]).filter(item=>item.status==='active'));
 const expiryCount=computed(()=>(props.dashboard?.expiring?.length??((props.dashboard?.summary.expiringCount||0)+(props.dashboard?.summary.expiredCount||0)))+activeSubscriptions.value.filter(item=>{const days=subscriptionDays(item.nextPaymentDate);return days!==null&&days<=30;}).length);
 const familyOptions = computed(() => props.families.map(family => ({ value: family.id, label: family.name })));
@@ -177,3 +241,12 @@ const locationModel = computed({
 });
 
 </script>
+
+<style scoped>
+.nav-customize-tip { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); width: min(260px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #285c44; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 6; }
+.nav-customize-tip::after { content: ""; position: absolute; top: 100%; left: var(--arrow-left, 50%); transform: translateX(-50%); border: 6px solid transparent; border-top-color: #285c44; }
+.nav-customize-tip p { margin: 0 0 10px; font-size: 12px; line-height: 1.6; }
+.nav-customize-tip > div { display: flex; gap: 8px; justify-content: flex-end; }
+.nav-customize-tip button { padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff; cursor: pointer; }
+.nav-customize-tip button:first-child { background: #fff; color: #285c44; border-color: transparent; }
+</style>

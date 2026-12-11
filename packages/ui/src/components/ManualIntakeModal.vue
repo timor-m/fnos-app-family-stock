@@ -44,17 +44,23 @@ const props = defineProps<{
   locations: Location[];
   submitting: boolean;
   error: string;
+  resetToken?: number;
 }>();
 
 const emit = defineEmits<{
   close: [];
-  submit: [];
+  submit: [continueEntry?: boolean];
   "switch-photo": [];
   "storage-place-created": [];
 }>();
 
 const intakeNameInput = ref<HTMLInputElement | null>(null);
 const extraOpen = ref(false);
+
+watch(() => props.resetToken, async () => {
+  await nextTick();
+  intakeNameInput.value?.focus();
+});
 
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === props.form.categoryId) || null
@@ -172,6 +178,7 @@ function onExtraToggle(event: Event) {
       </div>
       <footer class="modal-footer">
         <button class="cancel-button" type="button" :disabled="submitting" @click="emit('close')">取消</button>
+        <button class="secondary-action" type="button" :disabled="submitting || !form.categoryId || !form.locationId" title="入库后保留品类和位置，继续录下一件" @click="emit('submit', true)">保存并再录一件</button>
         <button class="primary-button" type="submit" :disabled="submitting || !form.categoryId || !form.locationId">
           <LoaderCircle v-if="submitting" class="spin" :size="18" />
           <PackagePlus v-else :size="18" />

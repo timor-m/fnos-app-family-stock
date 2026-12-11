@@ -5,6 +5,8 @@ import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, normalize, resolve } from "node:path";
 import { createError } from "h3";
 import { Jimp, JimpMime } from "jimp";
+import "./heic-dirname-shim";
+import decodeHeic from "heic-decode";
 import { getDatabase } from "../database/client";
 import { requireFamilyAccess } from "../utils/access-control";
 import { createId } from "../utils/identifier";
@@ -17,8 +19,11 @@ const allowedImageRoles = new Set(["product", "label", "date"]);
 const allowedMimeTypes: Record<string, string> = {
   "image/jpeg": ".jpg",
   "image/png": ".png",
-  "image/webp": ".webp"
+  "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heif"
 };
+const heicMimeTypes = new Set(["image/heic", "image/heif"]);
 const maxImageBytes = 12 * 1024 * 1024;
 const maxThumbnailBytes = 512 * 1024;
 const pipelineVersion = "ocr-v1";
@@ -383,13 +388,37 @@ export async function saveIntakeImage(input: {
   if (!allowedImageRoles.has(input.imageRole)) {
     throw createError({ statusCode: 400, statusMessage: "图片类型无效" });
   }
-  const extension = allowedMimeTypes[input.mimeType];
-  if (!extension) {
-    throw createError({ statusCode: 415, statusMessage: "仅支持 JPEG、PNG 和 WebP 图片" });
+  if (!allowedMimeTypes[input.mimeType]) {
+    throw createError({ statusCode: 415, statusMessage: "仅支持 JPEG、PNG、WebP 和 HEIC 图片" });
   }
   if (!input.data.length || input.data.length > maxImageBytes) {
     throw createError({ statusCode: 413, statusMessage: "图片大小必须在 12 MB 以内" });
   }
+
+  // iPhone 拍照输出 HEIC/HEIF，旧 WebView 不会在交付时转码；在这里统一解码重编码为 JPEG，
+  // 后续缩略图、预览与 OCR 流程无需感知差异。
+  let data = input.data;
+  let mimeType = input.mimeType;
+  let thumbnail = input.thumbnail;
+  if (heicMimeTypes.has(mimeType)) {
+    try {
+      const decoded = await decodeHeic(data);
+      const image = new Jimp({
+        width: decoded.width,
+        height: decoded.height,
+        data: Buffer.from(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength)
+      });
+      data = await image.getBuffer(JimpMime.jpeg, { quality: 90 });
+      thumbnail = {
+        mimeType: "image/jpeg",
+        data: await image.clone().cover({ w: 120, h: 120 }).getBuffer(JimpMime.jpeg, { quality: 78 })
+      };
+      mimeType = "image/jpeg";
+    } catch {
+      throw createError({ statusCode: 400, statusMessage: "HEIC 照片解码失败，请改用 JPG 或 PNG 图片" });
+    }
+  }
+  const extension = allowedMimeTypes[mimeType];
 
   const config = getAppConfig();
   const intakeDirectory = join(config.storageDir, "images", input.intakeId);
@@ -399,21 +428,21 @@ export async function saveIntakeImage(input: {
   const relativePath = join(input.intakeId, filename);
   const finalPath = join(config.storageDir, "images", relativePath);
   const temporaryPath = `${finalPath}.uploading`;
-  const thumbnailExtension = input.thumbnail ? allowedMimeTypes[input.thumbnail.mimeType] : null;
+  const thumbnailExtension = thumbnail ? allowedMimeTypes[thumbnail.mimeType] : null;
   const shouldSaveThumbnail = Boolean(
-    input.thumbnail &&
+    thumbnail &&
     thumbnailExtension &&
-    input.thumbnail.data.length > 0 &&
-    input.thumbnail.data.length <= maxThumbnailBytes
+    thumbnail.data.length > 0 &&
+    thumbnail.data.length <= maxThumbnailBytes
   );
   const thumbnailRelativePath = shouldSaveThumbnail ? join(input.intakeId, `${imageId}-thumb${thumbnailExtension}`) : null;
   const thumbnailFinalPath = thumbnailRelativePath ? join(config.storageDir, "images", thumbnailRelativePath) : null;
   const thumbnailTemporaryPath = thumbnailFinalPath ? `${thumbnailFinalPath}.uploading` : null;
-  const sha256 = createHash("sha256").update(input.data).digest("hex");
-  await writeFile(temporaryPath, input.data, { flag: "wx" });
+  const sha256 = createHash("sha256").update(data).digest("hex");
+  await writeFile(temporaryPath, data, { flag: "wx" });
   await rename(temporaryPath, finalPath);
-  if (input.thumbnail && thumbnailFinalPath && thumbnailTemporaryPath) {
-    await writeFile(thumbnailTemporaryPath, input.thumbnail.data, { flag: "wx" });
+  if (thumbnail && thumbnailFinalPath && thumbnailTemporaryPath) {
+    await writeFile(thumbnailTemporaryPath, thumbnail.data, { flag: "wx" });
     await rename(thumbnailTemporaryPath, thumbnailFinalPath);
   }
 
@@ -475,8 +504,8 @@ export async function saveIntakeImage(input: {
       input.imageRole,
       relativePath,
       thumbnailRelativePath,
-      input.mimeType,
-      input.data.length,
+      mimeType,
+      data.length,
       sha256
     );
     db.prepare(`

@@ -20,6 +20,8 @@ const emit = defineEmits<{
 }>();
 
 const open = ref(false);
+const manualText = ref("");
+const manualError = ref("");
 const root = ref<HTMLElement | null>(null);
 const layer = ref<HTMLElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
@@ -91,7 +93,45 @@ function openPanel() {
   if(props.disabled)return;
   const base = selected.value || { year: new Date().getFullYear(), month: new Date().getMonth() };
   view.value = { year: base.year, month: base.month };
+  manualText.value = props.modelValue;
+  manualError.value = "";
   open.value = true;
+}
+
+/* 手动输入：支持 YYYY-MM-DD（月日可一位），校验真实日历日期后直接选定 */
+/* 手动输入归一化：全角转半角、统一分隔符，支持 2034-05-20 / 2034/5/2 / 2034.5.2 / 2034年5月2日 / 2034 5 2 / 20340502 */
+function normalizeDateText(value: string) {
+  return value
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[－—–]/g, "-")
+    .trim();
+}
+
+function parseManualDate(value: string): string | null {
+  const text = normalizeDateText(value);
+  let parts: string[] | null = null;
+  if (/^\d{8}$/.test(text)) {
+    parts = [text.slice(0, 4), text.slice(4, 6), text.slice(6, 8)];
+  } else {
+    const unified = text.replace(/[年月]/g, "-").replace(/日/g, "").replace(/[\/\.\s]+/g, "-");
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(unified);
+    if (match) parts = [match[1], match[2], match[3]];
+  }
+  if (!parts) return null;
+  const [year, month, day] = parts.map(Number);
+  const date = new Date(year, month - 1, day);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function applyManual() {
+  const date = parseManualDate(manualText.value);
+  if (!date) {
+    manualError.value = "请输入有效日期，例如 2034-05-20（也支持 2034/5/20、2034年5月2日）";
+    return;
+  }
+  manualError.value = "";
+  pick(date);
 }
 
 function shift(delta: number) {
@@ -149,6 +189,19 @@ useOverlay(open, panel, () => { open.value = false; });
             <strong>{{ ariaLabel }}</strong>
             <button type="button" class="icon-button" aria-label="关闭日期选择" @click="open = false"><X :size="18" /></button>
           </header>
+          <form class="date-manual" @submit.prevent="applyManual">
+            <input
+              v-model="manualText"
+              type="text"
+              inputmode="numeric"
+              placeholder="直接输入，如 2034-05-20"
+              :aria-label="`${ariaLabel}手动输入`"
+              autocomplete="off"
+              @input="manualError = ''"
+            />
+            <button type="submit" class="secondary-action">确定</button>
+          </form>
+          <p v-if="manualError" class="date-manual-error" role="alert">{{ manualError }}</p>
           <div class="date-month-nav">
             <button type="button" aria-label="上个月" @click="shift(-1)"><ChevronLeft :size="16" /></button>
             <strong>{{ monthTitle }}</strong>
@@ -181,3 +234,10 @@ useOverlay(open, panel, () => { open.value = false; });
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.date-manual { display: flex; gap: 8px; margin: 0 0 10px; }
+.date-manual input { flex: 1; min-width: 0; min-height: 36px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.date-manual input:focus { border-color: var(--green); outline: 0; box-shadow: 0 0 0 3px var(--green-soft); }
+.date-manual-error { margin: -4px 0 8px; color: var(--red); font-size: 12px; }
+</style>

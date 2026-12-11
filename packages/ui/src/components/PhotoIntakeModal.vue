@@ -6,7 +6,7 @@ import MedicineIntakeFields from "./MedicineIntakeFields.vue";
 import {emptyMedicineProfile,type MedicineProfile} from "../../../shared/medicine";
 import { ref as overlayRef, toRef } from "vue";
 import { useOverlay } from "../composables/useOverlay";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   Camera,
   Check,
@@ -197,21 +197,21 @@ const hasUploading = computed(() =>
   Object.values(uploads.value).some((item) => item.state === "uploading")
 );
 const canReview = computed(() =>
-  detail.value && ["needs_review", "failed"].includes(detail.value.status)
+  detail.value && (["needs_review", "failed"].includes(detail.value.status) || detail.value.processingStage === "waiting_runtime")
 );
 const statusInfo = computed(() => {
   const stage = detail.value?.processingStage || "draft";
   const map: Record<string, { label: string; tone: string }> = {
     draft: { label: "等待上传", tone: "neutral" },
-    queued: { label: "已保存，排队中", tone: "notice" },
-    waiting_runtime: { label: "等待 OCR 环境", tone: "warning" },
-    ocr_processing: { label: "OCR 识别中", tone: "notice" },
-    rule_parsing: { label: "规则解析中", tone: "notice" },
-    ai_queued: { label: "等待 AI 整理", tone: "notice" },
-    ai_processing: { label: "AI 正在整理字段", tone: "notice" },
+    queued: { label: "已保存，等待识别", tone: "notice" },
+    waiting_runtime: { label: "未装 OCR · 可手动入库", tone: "warning" },
+    ocr_processing: { label: "正在识别照片文字", tone: "notice" },
+    rule_parsing: { label: "正在整理识别结果", tone: "notice" },
+    ai_queued: { label: "等待 AI 帮忙填表", tone: "notice" },
+    ai_processing: { label: "AI 正在帮忙填表", tone: "notice" },
     retry_wait: { label: "等待自动重试", tone: "warning" },
-    needs_review: { label: "待确认", tone: "success" },
-    failed: { label: "部分识别失败", tone: "danger" },
+    needs_review: { label: "请核对后入库", tone: "success" },
+    failed: { label: "识别失败，可手动填写", tone: "danger" },
     completed: { label: "已完成入库", tone: "success" }
   };
   return map[stage] || map[detail.value?.status || "draft"] || { label: stage, tone: "neutral" };
@@ -233,6 +233,17 @@ function onPurchaseExtraToggle(event: Event) {
 }
 const manualReviewPanel=ref<HTMLElement|null>(null);
 function focusManualReview(){manualReviewPanel.value?.scrollIntoView({block:'start',behavior:'smooth'});manualReviewPanel.value?.focus({preventScroll:true});}
+
+/* 未安装 OCR 时上传完成后自动定位到手动填写区（每草稿一次），少一步寻找 */
+const autoReviewedDrafts = new Set<string>();
+watch(() => detail.value?.processingStage, async (stage) => {
+  if (stage !== 'waiting_runtime' || !canReview.value) return;
+  const id = draftId.value || detail.value?.id || '';
+  if (!id || autoReviewedDrafts.has(id)) return;
+  autoReviewedDrafts.add(id);
+  await nextTick();
+  focusManualReview();
+});
 const canReextractAi = computed(() =>
   Boolean(
     draftId.value &&
@@ -594,8 +605,11 @@ async function selectImage(role: ImageRole, event: Event) {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-    uploads.value[role].error = "仅支持 JPEG、PNG 和 WebP";
+  // iPhone 拍照输出 HEIC，部分 WebView 不转码直接交付；按类型或扩展名识别，服务端统一转 JPEG
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+  const heicByName = /\.(heic|heif)$/i.test(file.name) && (!file.type || file.type === "application/octet-stream");
+  if (!allowedTypes.includes(file.type) && !heicByName) {
+    uploads.value[role].error = "仅支持 JPEG、PNG、WebP 和 HEIC 照片";
     uploads.value[role].state = "failed";
     return;
   }
@@ -1031,7 +1045,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               <input
                 :ref="(el) => setFileInput(role.key, el as Element | null)"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 capture="environment"
                 :aria-label="`选择${role.title}图片`"
                 :disabled="hasUploading || submitting"
@@ -1059,12 +1073,12 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           <FileSearch v-else :size="18" />
           <div>
             <strong>{{ statusInfo.label }}</strong>
-            <span v-if="detail.processingStage === 'waiting_runtime'">图片和任务已保存，安装 OCR 环境后可重试</span>
+            <span v-if="detail.processingStage === 'waiting_runtime'">未安装 OCR 环境，可直接手动填写入库；安装后也能自动识别</span>
             <span v-else-if="detail.processingStage === 'ai_processing' || detail.processingStage === 'ai_queued'">OCR 已完成，AI 将补充不确定字段</span>
             <span v-else-if="detail.status === 'completed'">AI 信息完整，已自动入库成功</span>
             <span v-else>已上传 {{ detail.media.length }} 张，完成 {{ detail.jobs.filter((job) => job.jobType === 'ocr' && job.status === 'completed').length }} 个 OCR 任务</span>
           </div>
-          <button v-if="detail.status==='failed' && canReview" type="button" @click="focusManualReview">直接手动确认入库</button>
+          <button v-if="(detail.status==='failed' || detail.processingStage==='waiting_runtime') && canReview" type="button" @click="focusManualReview">直接手动确认入库</button>
           <details v-if="detail.status === 'failed' || detail.processingStage === 'waiting_runtime' || canRerunOcr || canReextractAi"><summary>识别与重试选项</summary><div class="pipeline-actions">
             <button v-if="canRerunOcr" type="button" :disabled="rerunningOcr" @click="rerunOcr">
               <LoaderCircle v-if="rerunningOcr" class="spin" :size="15" />

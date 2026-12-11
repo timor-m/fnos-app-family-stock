@@ -50,15 +50,15 @@ function intakeStatus(item: IntakeDraft) {
   const stage = item.processingStage || item.status;
   const states: Record<string, { label: string; tone: string }> = {
     draft: { label: "草稿", tone: "neutral" },
-    queued: { label: "排队中", tone: "notice" },
-    waiting_runtime: { label: "等待 OCR 环境", tone: "warning" },
-    ocr_processing: { label: "OCR 识别中", tone: "notice" },
-    rule_parsing: { label: "规则解析中", tone: "notice" },
-    ai_queued: { label: "等待 AI 整理", tone: "notice" },
-    ai_processing: { label: "AI 整理中", tone: "notice" },
+    queued: { label: "等待识别", tone: "notice" },
+    waiting_runtime: { label: "未装 OCR · 可手动入库", tone: "warning" },
+    ocr_processing: { label: "正在识别照片文字", tone: "notice" },
+    rule_parsing: { label: "正在整理识别结果", tone: "notice" },
+    ai_queued: { label: "等待 AI 帮忙填表", tone: "notice" },
+    ai_processing: { label: "AI 正在帮忙填表", tone: "notice" },
     retry_wait: { label: "等待重试", tone: "warning" },
-    needs_review: { label: "待确认", tone: "success" },
-    failed: { label: "识别失败", tone: "danger" },
+    needs_review: { label: "待核对", tone: "success" },
+    failed: { label: "识别失败 · 可手动填写", tone: "danger" },
     completed: { label: "已入库", tone: "success" }
   };
   return states[stage] || { label: stage, tone: "neutral" };

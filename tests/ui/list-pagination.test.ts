@@ -8,8 +8,9 @@ const disconnect=vi.fn();
 beforeEach(()=>{vi.stubGlobal('IntersectionObserver',class{constructor(callback:typeof intersect){intersect=callback;}observe(){}disconnect=disconnect;});});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());vi.unstubAllGlobals();vi.restoreAllMocks();});
 async function setup(props:{page:number;total:number;pageSize?:number;pending?:boolean;label?:string;error?:string}){const w=mount(ListPagination,{props});wrappers.push(w);await nextTick();return w;}
-it('hides empty lists and displays completion without navigation controls',async()=>{
- const empty=await setup({page:1,total:0});expect(empty.find('nav').exists()).toBe(false);
+it('keeps a stable placeholder for empty lists and displays completion without navigation controls',async()=>{
+ const empty=await setup({page:1,total:0});expect(empty.find('nav').exists()).toBe(true);expect(empty.text()).not.toContain('已全部加载');expect(empty.findAll('button')).toHaveLength(0);
+ const loading=await setup({page:1,total:0,pending:true});expect(loading.text()).toContain('正在加载');
  const single=await setup({page:1,total:20});expect(single.text()).toContain('已全部加载 · 共 20 条');expect(single.findAll('button')).toHaveLength(0);
  intersect([{isIntersecting:true}]);expect(single.emitted('update:page')).toBeUndefined();
 });

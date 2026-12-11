@@ -42,6 +42,7 @@ import LocalAccountPanel from '../components/LocalAccountPanel.vue';
 import {useMessagePreferences} from "../composables/useMessagePreferences";
 import MessagesPage from "../components/MessagesPage.vue";
 import AddItemModal from "../components/AddItemModal.vue";
+import SetupGuideModal from "../components/SetupGuideModal.vue";
 import SubscriptionsPage from "../components/SubscriptionsPage.vue";
 import OverviewPage from "../components/OverviewPage.vue";
 import WardrobeOverviewCard from "../components/WardrobeOverviewCard.vue";
@@ -111,6 +112,28 @@ const {
 
 const submitting = ref(false);
 const quickActionBusyId = ref("");
+const setupGuideOpen = ref(false);
+const setupGuideChecked = ref(false);
+
+/* 首次使用引导：管理员仅在未安装 OCR 时自动弹出（AI、家庭步骤随缺失展示）；普通用户仅在未加入家庭时提示联系管理员 */
+async function checkSetupGuide() {
+  if (setupGuideChecked.value) return;
+  setupGuideChecked.value = true;
+  try {
+    const status = await request<{ ocrInstalled: boolean; aiConfigured: boolean; hasFamily: boolean; guideDismissed: boolean; autoShown: number }>("setup/status");
+    if (status.guideDismissed || status.autoShown >= 2) return;
+    const shouldShow = session.value?.isAdmin
+      ? !status.ocrInstalled
+      : !status.hasFamily;
+    if (shouldShow) {
+      setupGuideOpen.value = true;
+      void request("setup/guide-shown", { method: "PUT" }).catch(() => { /* 计数失败不影响展示 */ });
+    }
+  } catch { /* 状态读取失败不打断使用 */ }
+}
+async function handleGuideFamilyCreated() {
+  await loadApp();
+}
 const emptyAssetPage=():AssetPage=>({items:[],total:0,page:1,pageSize:20,physicalCount:0,subscriptionCount:0});
 const assetData=ref<AssetPage>(emptyAssetPage()),assetPageNumber=ref(1),assetPending=ref(false),assetError=ref('');
 let assetSequence=0,assetController:AbortController|null=null;
@@ -624,6 +647,7 @@ async function loadApp() {
     void guarded(loadIntakes);
     serverOnline.value = true;
     void guarded(loadRuntimeStatus);
+    void checkSetupGuide();
   } catch (err) {
     serverOnline.value = false;
     error.value = err instanceof Error ? err.message : "加载失败";
@@ -696,6 +720,10 @@ function openIntake(preset?: Partial<typeof intakeForm.value>) {
   const defaultLocation =
     currentFamily.value?.locations.find((location) => location.isDefault) || currentFamily.value?.locations[0];
   const defaultCategory = categories.value[0];
+  const saved = readFilterPreference(filterPreferenceKey(profileUid.value, 'intake')) as { categoryId?: string; locationId?: string; storagePlaceId?: string };
+  const savedCategory = categories.value.find((category) => category.id === saved.categoryId);
+  const savedLocation = currentFamily.value?.locations.find((location) => location.id === saved.locationId);
+  const savedPlace = savedLocation?.storagePlaces.some((place) => place.id === saved.storagePlaceId) ? saved.storagePlaceId : '';
   applyingIntakeDefaults = true;
   intakeForm.value = {
     asset:preset?.asset || emptyAssetInput(),
@@ -704,9 +732,9 @@ function openIntake(preset?: Partial<typeof intakeForm.value>) {
     productId: preset?.productId || "",
     name: preset?.name || "",
     brand: preset?.brand || "",
-    categoryId: preset?.categoryId || defaultCategory?.id || "",
-    locationId: preset?.locationId || selectedLocationId.value || defaultLocation?.id || "",
-    storagePlaceId: preset?.storagePlaceId ?? selectedStoragePlaceId.value ?? "",
+    categoryId: preset?.categoryId || savedCategory?.id || defaultCategory?.id || "",
+    locationId: preset?.locationId || selectedLocationId.value || savedLocation?.id || defaultLocation?.id || "",
+    storagePlaceId: preset?.storagePlaceId ?? selectedStoragePlaceId.value ?? savedPlace ?? "",
     quantity: preset?.quantity || 1,
     unit: preset?.unit || defaultCategory?.fields.defaultUnit || "件",
     specification: preset?.specification || "",
@@ -825,14 +853,14 @@ async function viewStockReceipt(){
   const receipt=stockReceipt.value;if(!receipt)return;
   closePhotoIntake();await router.push('/inventory');await nextTick();if(activeView.value!=='inventory')return;selectedLocationId.value='';selectedStoragePlaceId.value='';inventoryStock.value='';await selectInventoryProduct(receipt.productId,'');
 }
-function notifyStocked(result?:{batchId:string;productId:string;categoryId:string;name:string}) {
+function notifyStocked(result?:{batchId:string;productId:string;categoryId:string;name:string}, detail?: string) {
   if(result)stockReceipt.value={...result,familyId:selectedFamilyId.value};
   if(result?.categoryId==='category-medicine'){
     showToast(`${result.name} 已入库，可按实物确认包装`, 'success', {
       actionLabel:'确认包装',durationMs:10000,
       onAction:()=>{closePhotoIntake();openMedicine(result.batchId,result.name);}
     });
-  }else showToast(result?`${result.name} 已入库`:"商品已入库");
+  }else showToast(result?`${result.name} 已入库${detail?` · ${detail}`:""}`:"商品已入库");
 }
 async function handlePhotoCompleted(result?:{batchId:string;productId:string;categoryId:string;name:string}) {
   notifyStocked(result);
@@ -853,7 +881,8 @@ async function attemptCloseIntake() {
   intakeOpen.value = false;
 }
 
-async function submitIntake() {
+const intakeResetToken = ref(0);
+async function submitIntake(continueEntry = false) {
   if (submitting.value) return;
   submitting.value = true;
   modalError.value = "";
@@ -866,8 +895,45 @@ async function submitIntake() {
         familyId: selectedFamilyId.value
       })
     });
-    intakeOpen.value = false;
-    notifyStocked({...result,categoryId:intakeForm.value.categoryId,name:intakeForm.value.name});
+    const locationName = currentFamily.value?.locations.find((location) => location.id === intakeForm.value.locationId)?.name || "";
+    writeFilterPreference(filterPreferenceKey(profileUid.value, 'intake'), {
+      categoryId: intakeForm.value.categoryId,
+      locationId: intakeForm.value.locationId,
+      storagePlaceId: intakeForm.value.storagePlaceId
+    });
+    const detail = `${intakeForm.value.quantity}${intakeForm.value.unit}${locationName ? ` · ${locationName}` : ""}`;
+    if (!continueEntry) {
+      intakeOpen.value = false;
+      notifyStocked({...result,categoryId:intakeForm.value.categoryId,name:intakeForm.value.name}, detail);
+    } else if (intakeForm.value.categoryId === "category-medicine") {
+      notifyStocked({...result,categoryId:intakeForm.value.categoryId,name:intakeForm.value.name}, detail);
+    } else {
+      showToast(`${intakeForm.value.name} 已入库 · ${detail}，可继续录入下一件`, "success");
+    }
+    if (continueEntry) {
+      // 连续录入：保留品类与存放位置，其余清空并聚焦名称，减少重复选择
+      const { categoryId, locationId, storagePlaceId, unit } = intakeForm.value;
+      intakeForm.value = {
+        asset: emptyAssetInput(),
+        productId: "",
+        medicine: emptyMedicineProfile(),
+        medicineBatchNumber: "",
+        name: "",
+        brand: "",
+        categoryId,
+        locationId,
+        storagePlaceId,
+        quantity: 1,
+        unit,
+        specification: "",
+        purchasedAt: new Date().toISOString().slice(0, 10),
+        expirationDate: "",
+        unitPrice: "",
+        channel: "",
+        lowStockThreshold: ""
+      };
+      intakeResetToken.value += 1;
+    }
     await loadDashboard();
   } catch (err) {
     modalError.value = err instanceof Error ? err.message : "入库失败";
@@ -1446,6 +1512,10 @@ watch(
 
 onMounted(() => {
   void loadApp();
+  if (new URLSearchParams(window.location.search).get("guide") === "1") {
+    setupGuideOpen.value = true;
+    setupGuideChecked.value = true;
+  }
   void loadFeedbackNotifications().catch(() => { /* Feedback availability does not block inventory. */ });
   intakePollTimer = window.setInterval(() => {
     if (document.hidden) return;
@@ -1469,6 +1539,8 @@ onBeforeUnmount(() => {
   <AppShell
     :wardrobe-can-edit="wardrobePage?.canEdit"
     :mobile-navigation="mobileNavigation"
+    :guide-open="setupGuideOpen"
+    :user-id="session?.uid || ''"
     v-model:selected-family-id="selectedFamilyId"
     v-model:selected-location-id="selectedLocationId"
     :active-view="activeView"
@@ -1482,6 +1554,7 @@ onBeforeUnmount(() => {
     @navigate="setView"
     @select-search-result="selectSearchResult"
     @open-messages="openMessages"
+    @open-nav-settings="router.push('/me/navigation')"
     @open-add="activeView==='wardrobe'?wardrobePage?.createCurrent():addOpen=true"
     @open-intake="openIntake"
     @open-photo-intake="openPhotoIntake()"
@@ -1548,7 +1621,9 @@ onBeforeUnmount(() => {
         </section>
 
         <WardrobeOverviewCard v-if="activeView==='overview'&&session" ref="wardrobeOverview" :key="profileUid" :owner-id="profileUid" @open="setView('wardrobe')"/>
-        <WardrobePage v-if="activeView==='wardrobe'" ref="wardrobePage" :key="profileUid" :owner-id="profileUid" :families="families"/>
+        <KeepAlive><WardrobePage v-if="activeView==='wardrobe'" ref="wardrobePage" :key="profileUid" :owner-id="profileUid" :families="families"/></KeepAlive>
+        <!-- 链条锚点：衣橱已由上方 KeepAlive 渲染，此占位保证后续分支在衣橱视图下不重复渲染 -->
+        <div v-if="activeView==='wardrobe'" hidden></div>
         <MessagesPage v-else-if="activeView==='messages'"
           v-model:settings-open="messageSettingsOpen"
           :intake-drafts="pendingIntakes.items"
@@ -1703,6 +1778,7 @@ onBeforeUnmount(() => {
           <ProfilePage
             :mobile-navigation="mobileNavigation"
             @update:mobile-navigation="updateMobileNavigation"
+            @open-guide="setupGuideOpen = true"
             v-else
             :profile-name="profileName"
             :profile-uid="profileUid"
@@ -1735,6 +1811,7 @@ onBeforeUnmount(() => {
       </div>
 
     <AddItemModal :open="addOpen" :can-manage-subscriptions="Boolean(canManageFamily)" :category-names="categories.map(category=>category.name)" @close="addOpen=false" @select="selectAddType" />
+    <SetupGuideModal v-if="setupGuideOpen" :session="session" :user-id="profileUid" @close="setupGuideOpen=false" @family-created="handleGuideFamilyCreated" />
 
     <PhotoIntakeModal
       :open="photoIntakeOpen"
@@ -1756,6 +1833,7 @@ onBeforeUnmount(() => {
       :locations="currentFamily?.locations || []"
       :submitting="submitting"
       :error="modalError"
+      :reset-token="intakeResetToken"
       @close="attemptCloseIntake"
       @submit="submitIntake"
       @switch-photo="switchToPhotoIntake"

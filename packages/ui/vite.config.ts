@@ -27,6 +27,12 @@ export default defineConfig({
   },
   build: {
     outDir: fileURLToPath(new URL("../../.ui-dist", import.meta.url)),
-    emptyOutDir: true
+    emptyOutDir: true,
+    /*
+     * 飞牛 App 内嵌 WebView 可能停留在 iOS 15 等旧内核。Vite 8 用 lightningcss 压缩 CSS 时，
+     * 若目标是现代浏览器会把媒体查询改写成区间语法（width<=760px，Safari 16.4 才支持），
+     * 旧内核整段丢弃 @media 规则，移动端样式全部失效显示桌面布局；按旧内核降级编译可保留经典语法。
+     */
+    target: ["chrome80", "safari13", "edge80", "firefox78"]
   }
 });
