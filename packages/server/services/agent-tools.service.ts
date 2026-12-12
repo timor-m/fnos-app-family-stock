@@ -199,7 +199,7 @@ export function listAgentOperationsPage(user:RequestUser,options:{page?:unknown;
  return {...pagination,items};
 }
 export function decideAgentOperation(user:RequestUser,id:string,approve:boolean) {
- const db=getDatabase();db.exec('BEGIN IMMEDIATE');
+ const startedAt=Date.now(),db=getDatabase();db.exec('BEGIN IMMEDIATE');
  try {
   const op=getOperation(id),grant=getAgentGrant(op.grantId);if(grant.userId!==user.id) agentError('操作不存在',404);
   requireOperationScope(grant,op.tool);
@@ -221,6 +221,11 @@ export function decideAgentOperation(user:RequestUser,id:string,approve:boolean)
    } else agentError('操作类型无效',409);
   }
   db.prepare('UPDATE agent_operations SET status=?,result_json=?,decided_at=? WHERE id=?').run(status,result?JSON.stringify(result):null,new Date().toISOString(),id);
+  logAgentCall(grant,'decide_operation',status==='completed'?'success':status,Date.now()-startedAt,id);
   db.exec('COMMIT');return operationResult(getOperation(id));
- } catch(error) {db.exec('ROLLBACK');throw error;}
+ } catch(error) {
+  db.exec('ROLLBACK');
+  try {const op=getOperation(id),grant=getAgentGrant(op.grantId);logAgentCall(grant,'decide_operation','failed',Date.now()-startedAt,id);} catch {}
+  throw error;
+ }
 }

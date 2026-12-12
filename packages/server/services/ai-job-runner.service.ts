@@ -747,7 +747,7 @@ function completeJob(
       WHERE intake_id = ? AND status IN ('queued', 'processing') AND id != ?
     `).get(job.intakeId, job.id) as { count: number };
     const hasActiveJobs = Number(active.count) > 0;
-    const autoStockResult = hasActiveJobs ? null : tryAutoCompleteIntake(job.intakeId, userValues, fieldVersions);
+    const autoStockResult = hasActiveJobs || userValues.manualFields ? null : tryAutoCompleteIntake(job.intakeId, userValues, fieldVersions);
     if (!autoStockResult) {
       db.prepare(`
         UPDATE intake_drafts
@@ -880,7 +880,7 @@ class AiJobRunner {
       SELECT
         SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+        SUM(CASE WHEN status = 'failed' AND finished_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS failed
       FROM processing_jobs WHERE job_type = 'ai'
     `).get() as { queued: number | null; processing: number | null; failed: number | null };
     return {

@@ -47,8 +47,8 @@ const emit = defineEmits<{
 @media(max-width:760px){
 .history-section{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
 .history-section>.section-heading{align-items:center;gap:8px;min-height:30px;padding:0 0 8px}
-.history-section>.section-heading p{margin:0;font-size:11px;line-height:1.5}
-.history-section>.section-heading button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:30px;padding:4px 8px;border-radius:7px;font-size:11px}
+.history-section>.section-heading p{margin:0;font-size:var(--type-caption);line-height:1.5}
+.history-section>.section-heading button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:30px;padding:4px 8px;border-radius:7px;font-size:var(--type-caption)}
 .history-section>.section-heading button svg{width:13px;height:13px}
 .history-pagination{padding:0 0 12px}
 }

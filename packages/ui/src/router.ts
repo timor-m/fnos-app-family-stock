@@ -23,6 +23,7 @@ const workspaceRoutes: RouteRecordRaw[] = [
   { path: "/me/locations", redirect: "/me/families" },
   { path: "/me/agent/logs", component: WorkspacePage, meta: { view: "locations", profileSection: "agentLogs", title: "调用记录" } },
   { path: "/me/agent", component: WorkspacePage, meta: { view: "locations", profileSection: "agent", title: "Agent 接入" } },
+  { path: "/me/barcode", component: WorkspacePage, meta: { view: "locations", profileSection: "barcode", title: "商品数据源" } },
   { path: "/me/ai", component: WorkspacePage, meta: { view: "locations", profileSection: "ai", title: "AI 设置" } },
   { path: "/me/push", component: WorkspacePage, meta: { view: "locations", profileSection: "push", title: "外部推送提醒" } },
   { path: "/me/runtime", component: WorkspacePage, meta: { view: "locations", profileSection: "runtime", title: "运行状态" } },

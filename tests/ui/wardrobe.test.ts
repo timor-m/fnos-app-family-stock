@@ -159,3 +159,17 @@ it('moves garments to the recycle bin and offers an undo bound to the deletion r
  const posted=vi.mocked(request).mock.calls.find(([path,init])=>path==='trash/restore'&&init?.method==='POST')!;
  expect(JSON.parse(String(posted[1]?.body))).toEqual({kind:'items',id:'page-1',revision:7});
 });
+
+it('shows a compact tag count and keeps edit and delete in a dismissible menu',async()=>{
+ api(path=>path==='wardrobe/items'?result([{...item(),tags:['通勤','春秋','休闲','户外']}]):undefined);
+ const w=await setup();
+ expect(w.get('.wardrobe-tags').text()).toContain('+2');
+ const panel=w.get('.card-popover');
+ expect(panel.isVisible()).toBe(false);
+ await w.get('.more-trigger').trigger('click');
+ expect(panel.isVisible()).toBe(true);
+ expect(panel.text()).toContain('删除衣物');
+ await panel.get('[aria-label="编辑衣物 衣物 coat"]').trigger('click');
+ expect(panel.isVisible()).toBe(false);
+ expect(w.text()).toContain('编辑衣物');
+});

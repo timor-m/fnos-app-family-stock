@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import CardActions from './CardActions.vue';
 import { CalendarClock, Check, CreditCard, ExternalLink, Pencil, Trash2 } from '@lucide/vue';
 import { apiUrl } from '../utils/api';
 import { cycleLabels, subscriptionDays } from '../utils/subscriptions';
@@ -28,11 +29,13 @@ const logo = computed(() => apiUrl(`subscriptions/${props.item.id}/logo?v=${prop
     <p v-if="item.notes" class="subscription-notes">{{ item.notes }}</p>
     </div>
     <footer v-if="item.platformUrl || item.cancelUrl || canManage" class="subscription-footer">
-      <div class="subscription-links"><a v-if="item.platformUrl" :href="item.platformUrl" target="_blank" rel="noopener noreferrer">使用平台<ExternalLink :size="11" /></a><a v-if="item.cancelUrl" :href="item.cancelUrl" target="_blank" rel="noopener noreferrer">退订网址<ExternalLink :size="11" /></a></div>
+      <div class="subscription-links"><a v-if="item.platformUrl" :href="item.platformUrl" target="_blank" rel="noopener noreferrer">使用平台<ExternalLink :size="11" /></a><a v-if="item.cancelUrl" :href="item.cancelUrl" target="_blank" rel="noopener noreferrer">平台退订<ExternalLink :size="11" /></a></div>
       <div v-if="canManage" class="subscription-actions">
         <button v-if="item.status === 'active'" class="secondary-action" type="button" :disabled="busy" :aria-label="`确认续费 ${item.name}`" @click="emit('renew', item)"><Check :size="13" />已续费</button>
-        <button class="icon-button" type="button" :disabled="busy" :aria-label="`编辑订阅 ${item.name}`" @click="emit('edit', item)"><Pencil :size="14" /></button>
-        <button class="icon-button" type="button" :disabled="busy" :aria-label="`删除订阅 ${item.name}`" @click="emit('delete', item)"><Trash2 :size="14" /></button>
+        <CardActions :label="`更多订阅操作 ${item.name}`" :busy="busy">
+            <button type="button" :disabled="busy" :aria-label="`编辑订阅 ${item.name}`" @click="emit('edit',item)"><Pencil :size="14" />编辑</button>
+            <button class="remove-record" type="button" :disabled="busy" :aria-label="`删除订阅 ${item.name}`" @click="emit('delete',item)"><Trash2 :size="14" />删除记录</button>
+        </CardActions>
       </div>
     </footer>
   </article>
@@ -46,31 +49,25 @@ const logo = computed(() => apiUrl(`subscriptions/${props.item.id}/logo?v=${prop
 .subscription-name { display:grid; flex:1; min-width:0; gap:4px; }
 .subscription-name strong { color:var(--text); font-size:14px; font-weight:600; overflow-wrap:anywhere; line-height:1.4; }
 .subscription-name > span { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
-.subscription-kind { flex-shrink:0; border-radius:5px; background:var(--green-soft); color:var(--green); padding:3px 6px; font-size:10px; line-height:1.3; }
+.subscription-kind { flex-shrink:0; border-radius:5px; background:var(--green-soft); color:var(--green); padding:3px 6px; font-size:var(--type-caption); line-height:1.3; }
 .subscription-date { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; margin-top:12px; font-size:12px; color:var(--text); }
 .subscription-date > span { display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .subscription-date svg { color:var(--muted); }
-.subscription-state { font-size:10px; color:var(--muted); white-space:nowrap; }
+.subscription-state { font-size:var(--type-caption); color:var(--muted); white-space:nowrap; }
 .subscription-state.overdue { color:var(--red); }
 .subscription-state.soon { color:#956827; }
-.subscription-notes { margin:8px 0 0; color:var(--muted); font-size:11px; line-height:1.6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap; }
-.subscription-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:10px; padding-top:9px; border-top:1px solid var(--line); }
+.subscription-notes { margin:8px 0 0; color:var(--muted); font-size:var(--type-caption); line-height:1.6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap; }
+.subscription-footer { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px; margin-top:10px; padding-top:9px; border-top:1px solid var(--line); }
 .subscription-links,.subscription-actions { display:flex; align-items:center; gap:8px; }
 .subscription-links { flex-wrap:wrap; }
-.subscription-links a { display:inline-flex; align-items:center; gap:3px; color:var(--green); font-size:11px; }
-.subscription-actions { margin-left:auto; gap:8px; }
-.subscription-actions button { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:4px; height:30px; min-height:30px; min-width:30px; border-radius:7px; padding:0 8px; font-size:11px; }
-.subscription-actions .icon-button { width:30px; padding:0; }
-@media(max-width:760px),(pointer:coarse) {
-  .subscription-card { padding:12px; }
-  .subscription-actions button { height:32px; min-height:32px; min-width:32px; }
-  .subscription-actions .icon-button { width:32px; }
-  .subscription-actions button::before { position:absolute; content:''; inset:-4px; }
-}
+.subscription-links a { min-height:40px;display:inline-flex; align-items:center; gap:3px; color:var(--green); font-size:var(--type-caption); }
+.subscription-actions { margin-left:auto; gap:5px; }
+.subscription-actions > button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:40px; border-radius:7px; padding:0 8px; font-size:var(--type-caption); }
 @media(min-width:761px) {
   .subscription-card { display:flex; flex-direction:column; }
   .subscription-main,.subscription-footer { flex:0 0 auto; }
   .subscription-body { flex:1 0 auto; min-width:0; padding-bottom:10px; }
   .subscription-footer { margin-top:0; min-height:40px; }
 }
+
 </style>

@@ -108,6 +108,7 @@ async function loadCategories() {
 }
 
 async function loadDashboard(options: { search?: string; showRefreshing?: boolean } = {}) {
+  const initialPreferences = dashboard.value?.homePreferences;
   const sequence = ++dashboardSequence;
   dashboardController?.abort();
   dashboardController = new AbortController();
@@ -131,6 +132,10 @@ async function loadDashboard(options: { search?: string; showRefreshing?: boolea
     if (inventoryStock.value) params.set("stock", inventoryStock.value);
     const nextDashboard = await request<Dashboard>(`dashboard?${params.toString()}`, { signal: dashboardController.signal });
     if (sequence !== dashboardSequence || familyId !== selectedFamilyId.value) return;
+    // A personal layout saved while this refresh was in flight takes precedence.
+    if (dashboard.value?.homePreferences && dashboard.value.homePreferences !== initialPreferences) {
+      nextDashboard.homePreferences = dashboard.value.homePreferences;
+    }
     dashboard.value = nextDashboard;
   } catch (err) {
     if (sequence === dashboardSequence && familyId === selectedFamilyId.value) throw err;

@@ -56,14 +56,14 @@ function move(index:number,delta:number){
 .navigation-order{list-style:none;margin:0;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .navigation-order li{display:flex;align-items:center;gap:10px;min-height:50px;padding:7px 10px}
 .navigation-order li+li{border-top:1px solid var(--line)}
-.navigation-number{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--green-soft);color:var(--green);font-size:11px;font-variant-numeric:tabular-nums}
+.navigation-number{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--green-soft);color:var(--green);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
 .navigation-label{flex:1;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .navigation-actions{display:flex;flex:none;gap:2px}.navigation-actions button{display:grid;place-items:center;width:32px;height:34px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer}
 .navigation-actions button:disabled{opacity:.2;cursor:default}.navigation-actions button:enabled:hover{background:var(--green-soft);color:var(--green)}
 .navigation-fixed{background:var(--surface-soft)}.navigation-fixed .navigation-number{background:var(--surface);color:var(--muted)}
-.navigation-fixed-note{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);white-space:nowrap}
+.navigation-fixed-note{display:flex;align-items:center;gap:5px;font-size:var(--type-caption);color:var(--muted);white-space:nowrap}
 .navigation-available>header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.navigation-available>header>span{font-size:11px;line-height:1.5;color:var(--muted)}
+.navigation-available>header>span{font-size:var(--type-caption);line-height:1.5;color:var(--muted)}
 .navigation-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .navigation-options button{display:flex;align-items:center;gap:7px;min-width:0;min-height:44px;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:14px;line-height:1.4;text-align:left;cursor:pointer}
 .navigation-options button>svg{flex:none;color:var(--green)}.navigation-options button>span{min-width:0;overflow-wrap:anywhere}

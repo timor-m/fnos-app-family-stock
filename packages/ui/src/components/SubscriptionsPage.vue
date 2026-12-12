@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { subscriptionConfirmation } from '../utils/subscriptions';
 import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue';
 import {Plus,ImagePlus,Check,Search} from '@lucide/vue';
 import {readListPage} from '../utils/list-loading';
@@ -66,7 +67,7 @@ async function save(){if(busy.value||logoLoading.value)return;busy.value=true;er
   open.value=false;clearPreview();await load();emit('changed');showToast('订阅已保存');
  }catch(e){if(current===generation)error.value=e instanceof Error?e.message:'保存订阅失败';}finally{busy.value=false;}}
 async function action(item:Item,kind:'renew'|'delete'){if(busy.value)return;
- if(!await askConfirm({title:kind==='renew'?'确认已续费？':'删除订阅？',message:kind==='renew'?`确认 ${item.name} 已完成一期付费？下次日期将按${cycles[item.cycle]}推进一次。`:`将删除“${item.name}”及其 Logo，无法撤销。`,confirmText:kind==='renew'?'确认已续费':'删除',danger:kind==='delete'}))return;
+ if(!await askConfirm(subscriptionConfirmation(item,kind)))return;
  busy.value=true;error.value='';const current=generation;
  try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(current!==generation)return;await load();emit('changed');showToast(kind==='renew'?'下次付费日期已更新':'订阅已删除');}catch(e){if(current===generation)error.value=e instanceof Error?e.message:'操作失败';}finally{busy.value=false;}}
 watch(()=>props.familyId,()=>{
@@ -102,12 +103,19 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
   <p v-if="error&&!open" class="form-error" role="alert">{{error}} <button type="button" class="secondary-action" @click="load()">刷新</button></p>
   <p v-if="!canManage" class="muted">你可以查看订阅；修改信息请联系家庭管理员。</p>
   <p v-if="loading&&!items.length" class="subscription-empty" role="status">正在读取订阅…</p>
-  <div v-else-if="items.length" class="subscription-list"><SubscriptionCard v-for="item in items" :key="item.id" :item="item" :can-manage="canManage" :busy="busy" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div><p v-else class="subscription-empty">暂无订阅记录</p>
+  <div v-else-if="items.length" class="subscription-list"><SubscriptionCard v-for="item in items" :key="item.id" :item="item" :can-manage="canManage" :busy="busy" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div><div v-else-if="!error" class="subscription-empty" role="status">
+   <p>{{filter==='cancelled'?'暂无已取消的订阅':'暂无订阅记录'}}</p>
+   <button v-if="filter==='cancelled'" type="button" class="secondary-action" @click="filter='active'">查看使用中的订阅</button>
+   <button v-else-if="canManage" type="button" class="secondary-action" :disabled="busy" @click="edit(null)">新增订阅</button>
+  </div>
   <ListPagination :error="error" label="订阅分页" :page="page" :total="total" :page-size="pageSize" :pending="loading||busy" @update:page="next=>load(next,next===page+1)" />
   <ModalFrame :open="open" :busy="busy||logoLoading" :title="editing?'编辑订阅':'新增订阅或会员'" description="记下费用和续费日期，提前留意每次扣费" panel-class="stock-form-modal subscription-modal" @close="close">
    <form class="subscription-form stock-modal-form" @submit.prevent="save">
     <div class="subscription-form-content stock-modal-content">
      <p v-if="error" class="form-error" role="alert">{{error}}</p>
+     <label class="field"><span>订阅名称 <em>*</em></span><input v-model.trim="form.name" aria-label="订阅名称" required maxlength="80" placeholder="例如：腾讯视频、百度网盘" :disabled="busy"/></label>
+     <div class="subscription-fields subscription-billing"><label class="field"><span>每期费用 <em>*</em></span><input v-model="form.amount" aria-label="每期费用" required inputmode="decimal" pattern="[0-9]{1,9}(\.[0-9]{1,2})?" placeholder="0.00" :disabled="busy"/></label><div class="field"><span>币种</span><FormSelect :model-value="customCurrency?'other':form.currency" aria-label="订阅币种" :display-label="customCurrency ? '其他' : form.currency" :options="currencies" :disabled="busy" @update:model-value="selectCurrency"/><input v-if="customCurrency" v-model.trim="form.currency" class="subscription-custom-currency" aria-label="自定义币种" required pattern="[A-Za-z]{3}" maxlength="3" placeholder="三位币种代码，例如 AUD" :disabled="busy"/></div></div>
+     <div class="subscription-fields subscription-schedule"><div class="field"><span>付费周期</span><FormSelect v-model="form.cycle" aria-label="付费周期" :disabled="busy" :options="Object.entries(cycles).map(([value,label])=>({value,label}))"/></div><div class="field"><span>下次付费日期 <em>*</em></span><DateField v-model="form.nextPaymentDate" aria-label="下次付费日期" :disabled="busy"/></div></div>
      <section class="subscription-identity" aria-label="订阅 Logo">
       <div class="subscription-logo-field">
        <span class="subscription-logo-preview"><img v-if="preview||(editing?.hasLogo&&!form.removeLogo)" :src="preview||(editing?logoUrl(editing):'')" alt="Logo 预览"/><ImagePlus v-else :size="23"/></span>
@@ -125,9 +133,6 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
       <p class="subscription-logo-hint">PNG / JPEG · 最大 2 MB · 最长边 4096 像素</p>
       <label v-if="editing?.hasLogo&&!file" class="subscription-checkbox"><input v-model="form.removeLogo" type="checkbox" :disabled="busy"/>移除已有 Logo</label>
      </section>
-     <label class="field"><span>订阅名称 <em>*</em></span><input v-model.trim="form.name" aria-label="订阅名称" required maxlength="80" placeholder="例如：腾讯视频、百度网盘" :disabled="busy"/></label>
-     <div class="subscription-fields subscription-billing"><label class="field"><span>每期费用 <em>*</em></span><input v-model="form.amount" aria-label="每期费用" required inputmode="decimal" pattern="[0-9]{1,9}(\.[0-9]{1,2})?" placeholder="0.00" :disabled="busy"/></label><div class="field"><span>币种</span><FormSelect :model-value="customCurrency?'other':form.currency" aria-label="订阅币种" :options="currencies" :disabled="busy" @update:model-value="selectCurrency"/><input v-if="customCurrency" v-model.trim="form.currency" class="subscription-custom-currency" aria-label="自定义币种" required pattern="[A-Za-z]{3}" maxlength="3" placeholder="三位币种代码，例如 AUD" :disabled="busy"/></div></div>
-     <div class="subscription-fields subscription-schedule"><div class="field"><span>付费周期</span><FormSelect v-model="form.cycle" aria-label="付费周期" :disabled="busy" :options="Object.entries(cycles).map(([value,label])=>({value,label}))"/></div><div class="field"><span>下次付费日期 <em>*</em></span><DateField v-model="form.nextPaymentDate" aria-label="下次付费日期" :disabled="busy"/></div></div>
      <details class="subscription-extra" :open="Boolean(editing)">
       <summary tabindex="0">更多信息 <span>网址、备注与状态</span></summary>
       <div class="subscription-extra-fields">
@@ -169,22 +174,22 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 .subscription-logo-preview img{width:36px;height:36px;object-fit:contain}
 .subscription-logo-copy{display:grid;gap:5px;min-width:0;flex:1}
 .subscription-logo-copy strong{font-size:13px;font-weight:600}
-.subscription-logo-copy small{margin-left:4px;color:var(--muted);font-size:11px;font-weight:400}
-.subscription-logo-copy>span{color:var(--muted);font-size:11px;line-height:1.5}
+.subscription-logo-copy small{margin-left:4px;color:var(--muted);font-size:var(--type-caption);font-weight:400}
+.subscription-logo-copy>span{color:var(--muted);font-size:var(--type-caption);line-height:1.5}
 .subscription-upload{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;flex-shrink:0;min-height:34px;border-radius:8px;padding:0 10px;font-size:12px;cursor:pointer;background:var(--surface)}
 .subscription-upload:focus-within{outline:2px solid var(--green);outline-offset:2px}
 .subscription-upload.disabled{opacity:.6;cursor:default}
 .subscription-file-input{position:absolute;width:1px;height:1px;opacity:0;clip-path:inset(50%);overflow:hidden}
-.subscription-logo-hint{margin:9px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
+.subscription-logo-hint{margin:9px 0 0;color:var(--muted);font-size:var(--type-caption);line-height:1.6}
 .subscription-logo-presets{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 .subscription-logo-presets summary,.subscription-extra summary{cursor:pointer;color:var(--text);font-size:12px;font-weight:600;line-height:1.6}
-.subscription-logo-presets summary>span,.subscription-extra summary>span{margin-left:7px;color:var(--muted);font-size:11px;font-weight:400}
+.subscription-logo-presets summary>span,.subscription-extra summary>span{margin-left:7px;color:var(--muted);font-size:var(--type-caption);font-weight:400}
 .subscription-preset-search{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 10px;margin-top:10px;color:var(--muted)}
 .subscription-preset-search:focus-within{border-color:#88aa96;box-shadow:0 0 0 3px rgb(47 107 79 / 8%)}
 .subscription-preset-search input{flex:1;min-width:0;width:100%;height:36px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:13px}
 .subscription-preset-empty{margin:12px 0 2px;color:var(--muted);font-size:12px;line-height:1.6}
 .subscription-preset-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;max-height:222px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px;align-content:start}
-.subscription-preset-grid button{position:relative;display:grid;justify-items:center;gap:6px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 3px;color:var(--text);font-size:10px;line-height:1.3}
+.subscription-preset-grid button{position:relative;display:grid;justify-items:center;gap:6px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 3px;color:var(--text);font-size:var(--type-caption);line-height:1.3}
 .subscription-preset-grid button[aria-pressed=true]{border-color:var(--green);background:var(--green-soft);color:var(--green)}
 .subscription-preset-grid button:hover:not(:disabled){border-color:#88aa96}
 .subscription-preset-grid img{width:28px;height:28px;object-fit:contain;border-radius:6px}.preset-check{position:absolute;right:4px;top:4px;color:var(--green)}
@@ -206,15 +211,15 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 .subscription-logo-preview img{width:32px;height:32px}
 .subscription-logo-copy>span{display:none}
 .subscription-upload{min-height:36px;padding-inline:9px}
-.subscription-logo-hint{font-size:10px}
+.subscription-logo-hint{font-size:var(--type-caption)}
  .subscription-preset-grid{grid-template-columns:repeat(4,minmax(0,1fr));max-height:214px}
 .subscription-preset-search input{height:40px}
-.subscription-preset-grid button{min-height:64px;font-size:10px}
+.subscription-preset-grid button{min-height:64px;font-size:var(--type-caption)}
 .subscription-fields{gap:10px}
 .subscription-form-content :deep(.form-select-trigger),.subscription-form-content :deep(.date-field-trigger){height:40px;font-size:14px}
  .subscription-form-content>.field>span,.subscription-fields>.field>span,.subscription-extra-fields>.field>span{font-size:12px}
  .subscription-logo-presets summary,.subscription-extra summary{padding-block:3px}
-.subscription-logo-presets summary>span,.subscription-extra summary>span{font-size:10px}
+.subscription-logo-presets summary>span,.subscription-extra summary>span{font-size:var(--type-caption)}
 }
 @media(max-width:359px){.subscription-schedule{grid-template-columns:minmax(0,1fr)}}
 </style>

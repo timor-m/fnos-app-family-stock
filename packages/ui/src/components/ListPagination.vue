@@ -32,8 +32,8 @@ onBeforeUnmount(()=>observer?.disconnect());
   </nav>
 </template>
 <style scoped>
-.list-pagination{min-width:0;padding:12px 0 2px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-.pagination-infinite{text-align:center;padding:8px 0;font-size:11px;color:var(--muted);min-height:32px;box-sizing:content-box}
+.list-pagination{min-width:0;padding:12px 0 2px;color:var(--muted);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
+.pagination-infinite{text-align:center;padding:8px 0;font-size:var(--type-caption);color:var(--muted);min-height:32px;box-sizing:content-box}
 .pagination-infinite button{border:0;background:transparent;color:var(--green);font:inherit;padding:8px;cursor:pointer}
 .pagination-infinite button:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
 </style>

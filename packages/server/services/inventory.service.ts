@@ -38,6 +38,7 @@ export type ManualStockInInput = {
 };
 
 export type InventoryBatchUpdateInput = {
+  updateProduct?: boolean;
   categoryId: string;
   storagePlaceId?: string | null;
   name: string;
@@ -291,6 +292,7 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
   }
 
   return {
+    updateProduct:body.updateProduct!==false,
     categoryId,
     storagePlaceId: optionalText(body.storagePlaceId),
     name,
@@ -349,6 +351,7 @@ export function createManualStockIn(
       FROM products
       WHERE id = ? AND family_id = ? AND deleted_at IS NULL
     `).get(input.productId, input.familyId) as { id: string } | undefined;
+    if (!existing && input.barcode) throw createError({statusCode:404,statusMessage:"该商品已不可用"});
     if (existing) {
       existingProductId = existing.id;
     }
@@ -376,31 +379,11 @@ export function createManualStockIn(
   }
   try {
     if (existingProductId) {
-      db.prepare(`
-        UPDATE products
-        SET category_id = ?,
-            name = ?,
-            brand = COALESCE(?, brand),
-            barcode = COALESCE(?, barcode),
-            specification = COALESCE(?, specification),
-            ingredients = COALESCE(?, ingredients),
-            default_unit = ?,
-            low_stock_threshold = COALESCE(?, low_stock_threshold),
-            cover_image_id = COALESCE(?, cover_image_id),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(
-        input.categoryId,
-        input.name,
-        input.brand ?? null,
-        input.barcode ?? null,
-        input.specification ?? null,
-        input.ingredients ?? null,
-        input.unit,
-        input.lowStockThreshold ?? null,
-        input.coverImageId ?? null,
-        productId
-      );
+      const existing=db.prepare("SELECT category_id,name,barcode FROM products WHERE id=? AND family_id=? AND deleted_at IS NULL").get(productId,input.familyId);
+      if (!existing || existing.category_id!==input.categoryId || (input.barcode && (existing.barcode!==input.barcode || existing.name!==input.name))) {
+        throw createError({statusCode:409,statusMessage:"商品信息不一致，请查询条码并选择同款补货"});
+      }
+      if(input.coverImageId) db.prepare("UPDATE products SET cover_image_id=? WHERE id=? AND cover_image_id IS NULL").run(input.coverImageId,productId);
     } else {
       db.prepare(`
         INSERT INTO products (
@@ -554,7 +537,7 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       if(storagePlaceId!==originalPlace.id)throw createError({statusCode:409,statusMessage:'请在设备详情中移动设备，以保留位置变更记录'});
     }
 
-    db.prepare(`
+    if(input.updateProduct!==false) db.prepare(`
       UPDATE products
       SET category_id = ?,
           name = ?,
@@ -1059,6 +1042,17 @@ export function deleteInventoryProduct(batchId: string, user: RequestUser) {
   const db = getDatabase();
   db.exec("BEGIN IMMEDIATE");
   try {
+    const result = archiveProduct(batchId, user);
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function archiveProduct(batchId: string, user:RequestUser) {
+    const db = getDatabase();
     const product = db.prepare(`
       SELECT p.id, p.family_id AS familyId, b.unit, b.location_id AS locationId
       FROM inventory_batches b JOIN products p ON p.id=b.product_id
@@ -1075,10 +1069,41 @@ export function deleteInventoryProduct(batchId: string, user: RequestUser) {
     }
     const row=db.prepare('SELECT trash_revision revision,name FROM products WHERE id=?').get(product.id) as {revision:number;name:string};
     if(changed)recordRecycleEvent(user,'inventory',product.id,'delete',{name:row.name,revision:row.revision});
-    db.exec("COMMIT");
     return {productId:product.id,trash:{kind:'inventory' as const,id:product.id,revision:row.revision}};
-  } catch (error) {
-    db.exec("ROLLBACK");
+}
+
+type BatchSelection = {id:string;quantity:unknown;locationId:unknown;unit:unknown;batchCount:unknown};
+export function changeInventoryList(user: RequestUser, familyId:string, items:BatchSelection[], target?:Record<string,unknown>) {
+  const db=getDatabase();
+  const conflict=()=>createError({statusCode:409,statusMessage:'库存已变化或所选范围不完整，请刷新后重选'});
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const item of items) {
+      if (target) {
+        const batch = db.prepare(`SELECT b.current_quantity quantity,b.location_id locationId,b.unit FROM inventory_batches b
+          JOIN products p ON p.id=b.product_id JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+          WHERE b.id=? AND p.family_id=? AND p.deleted_at IS NULL`).get(user.id,item.id,familyId);
+        if (!batch || batch.quantity!==item.quantity || batch.locationId!==item.locationId || batch.unit!==item.unit) throw conflict();
+        const input=parseStockOperationInput({operationType:'transfer',quantity:batch.quantity,reason:'批量转移',
+          toLocationId:target.toLocationId,toStoragePlaceId:target.toStoragePlaceId});
+        applyStockOperation(item.id,input,user,{manageTransaction:false});
+      } else {
+        // A summary row must cover the entire product, including all locations and units.
+        const group=db.prepare(`SELECT MIN(b.id) batchId, COUNT(*) batches, ROUND(SUM(b.current_quantity),9) quantity,
+          MIN(b.unit) unit,COUNT(DISTINCT b.unit) units,MAX(COALESCE(a.managed,0)) managed
+          FROM inventory_batches b JOIN products p ON p.id=b.product_id
+          JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+          JOIN category_templates c ON c.id=p.category_id LEFT JOIN inventory_assets a ON a.batch_id=b.id
+          WHERE p.id=? AND p.family_id=? AND p.deleted_at IS NULL AND c.system_key!='medicine'
+          AND b.status='active' AND b.current_quantity>0`).get(user.id,item.id,familyId);
+        if (!group?.batchId || group.managed || group.units!==1 || group.unit!==item.unit ||
+            group.batches!==item.batchCount || group.quantity!==item.quantity) throw conflict();
+        archiveProduct(String(group.batchId),user);
+      }
+    }
+    db.exec('COMMIT');
+  } catch(error) {
+    db.exec('ROLLBACK');
     throw error;
   }
 }

@@ -17,11 +17,7 @@ import {
 } from "@lucide/vue";
 import { request } from "../utils/api";
 
-export type SessionInfo = {
-  uid: string;
-  isAdmin: boolean;
-  authMode: string;
-} | null;
+import type { SessionUser } from "../types/api";
 
 type SetupGuideStatus = {
   ocrInstalled: boolean;
@@ -37,7 +33,7 @@ type OcrStatus = {
 type AiProviderOption = { key: string; label: string; defaultBaseUrl: string; defaultModel: string };
 type AiSettingsView = { providers: AiProviderOption[] };
 
-const props = defineProps<{ session: SessionInfo; userId: string }>();
+const props = defineProps<{ session: SessionUser | null; userId: string }>();
 const emit = defineEmits<{ close: []; "family-created": [] }>();
 
 const status = ref<SetupGuideStatus | null>(null);

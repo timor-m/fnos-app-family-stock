@@ -14,7 +14,8 @@ it('shows complete summaries with distinct units and routes selection back to ba
  const batch={batchId:'batch-one',productId:'one',name:'物品',categoryKey:'medicine',categoryName:'药品',quantity:2,unit:'盒',daysRemaining:100,expirationDate:'2099-01-01',locationName:'家中'} as InventoryItem;
  expect(wrapper.findAllComponents(StockCard)).toHaveLength(2);
  await wrapper.setProps({assetType:'physical',selectedProduct:'one',selectedUnit:'盒',selectedProductName:'物品',pageData:{items:[{kind:'physical',key:batch.batchId,item:batch}],page:1,pageSize:20,total:21,physicalCount:21,subscriptionCount:0}});
- expect(wrapper.get('h2').text()).toBe('物品');
+ expect(wrapper.find('h2').exists()).toBe(false);
+ expect(wrapper.get('[aria-label="返回物品汇总"]').text()).toBe('物品');
  expect(wrapper.findAllComponents(StockCard)).toHaveLength(1);
  expect(wrapper.findComponent(StockCard).props('item')).toEqual(batch);
  await wrapper.get('[aria-label="药品详情 物品"]').trigger('click');expect(wrapper.emitted('operate')?.[0]).toEqual([batch]);

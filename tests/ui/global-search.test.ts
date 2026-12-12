@@ -33,3 +33,53 @@ it('shows results below the input without a dialog and dismisses on Escape, outs
  document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await flushPromises();expect(w.find('[role=region]').exists()).toBe(false);
  await search(w,'外套');expect(w.find('[role=region]').exists()).toBe(true);await w.get('[aria-label="清除搜索全部内容"]').trigger('click');expect(w.find('[role=region]').exists()).toBe(false);
 });
+
+it('uses a short mobile hint and cancels a pending query without losing its accessible label',async()=>{
+ const w=await setup();
+ await w.setProps({compact:true});
+ await w.get("input").trigger("focusout");
+ const input=w.get('input');
+ expect(input.attributes('placeholder')).toBe('搜索');
+ expect(input.attributes('aria-label')).toBe('搜索全部内容');
+ await input.setValue('牛奶');
+ expect(input.attributes('placeholder')).toBe('搜索全部内容');
+ await w.get('[aria-label="取消搜索"]').trigger('click');
+ await vi.advanceTimersByTimeAsync(300);
+ expect(request).not.toHaveBeenCalled();
+ expect(input.element.value).toBe('');
+ expect(w.find('[role=region]').exists()).toBe(false);
+});
+
+it('re-queries recent names and forgets them on family change or manual clear',async()=>{
+ vi.mocked(request).mockResolvedValue(result());
+ const w=await setup();
+ await search(w,'牛');
+ await w.get('[aria-label="实物搜索结果"] button').trigger('click');
+ await w.get('input').trigger('focusin');
+ expect(w.get('.recent-terms').text()).toBe('牛');
+ await w.get('.recent-name').trigger('click');
+ await vi.advanceTimersByTimeAsync(260);
+ expect(new URL(String(vi.mocked(request).mock.calls.at(-1)![0]),'http://local').searchParams.get('q')).toBe('牛奶');
+ await w.get('input').setValue('');
+ await w.get('.recent-search header button').trigger('click');
+ expect(w.find('.recent-search').exists()).toBe(false);
+ await search(w,'外套');
+ await w.get('input').trigger('keydown',{key:'Enter'});
+ await w.get('input').setValue('');
+ expect(w.get('.recent-terms').text()).toBe('外套');
+ await w.setProps({familyId:'family-b'});
+ expect(w.find('.recent-search').exists()).toBe(false);
+});
+
+it('offers a prefilled draft only for a valid unmatched name with a family',async()=>{
+ vi.mocked(request).mockResolvedValue({physical:page([]),subscriptions:page([]),wardrobe:page([])});
+ const w=await setup();
+ await search(w,'  苏打饼干  ');
+ await w.get('.search-create').trigger('click');
+ expect(w.emitted('create')?.[0]).toEqual(['苏打饼干']);
+ await search(w,'长'.repeat(81));
+ expect(w.find('.search-create').exists()).toBe(false);
+ await w.setProps({familyId:''});
+ await search(w,'外套');
+ expect(w.find('.search-create').exists()).toBe(false);
+});

@@ -58,6 +58,12 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
       assert.deepEqual(names,[...names].sort());
       assert.ok(result.items.slice(0,20).some(entry=>entry.kind==='subscription'));
       const group=result.items.find(entry=>entry.kind==='physical'&&entry.item.productId===products[0].productId&&entry.item.unit==='件')!;
+      assert.equal(group.item.categoryId,'category-food');
+      assert.equal(group.item.locationId,null);
+      assert.equal(group.item.storagePlaceId,null);
+      const single=result.items.find(entry=>entry.kind==='physical'&&entry.item.productId===products[4].productId)!;
+      assert.equal(single.item.locationId,mixed+'-a');
+      assert.equal(single.item.storagePlaceId,mixed+'-shelf');
       assert.equal(group.item.quantity,6);assert.equal(group.item.batchCount,3);assert.deepEqual(new Set(group.item.locations),new Set(['room a · shelf','room a','room b']));
       const batches=allPages(mixed,{view:'batches',assetType:'physical'});assert.equal(batches.total,48);
       const selected=allPages(mixed,{view:'batches',assetType:'physical',productId:products[0].productId,unit:'件'});
@@ -149,6 +155,12 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
       const result=allPages(id,{stock:'low',assetType:'physical'});assert.equal(result.total,3);
       const depleted=result.items.find(entry=>entry.kind==='depleted')!;assert.equal(depleted.item.productId,exhausted.productId);assert.equal(depleted.item.quantity,0);
       assert.ok(result.items.some(entry=>entry.kind==='physical'&&entry.item.productId===med.productId));
+      subscribe(id,'not a stock item');
+      assert.equal(listAssets(admin,id,{stock:'low'}).subscriptionCount,0);
+      for (const deviceStatus of ['all','in_use','idle']) {
+        const devices=listAssets(admin,id,{stock:'low',deviceStatus});
+        assert.equal(devices.total,0,'ordinary stock must not appear as depleted devices');
+      }
       const atLocation=listAssets(admin,id,{stock:'low',assetType:'physical',locationId:id+'-a'});assert.ok(atLocation.items.every(entry=>entry.kind!=='depleted'));assert.equal(atLocation.total,2);
     });
 
@@ -157,6 +169,56 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
       const last=subscribe(id,'zzz final row');const before=listAssets(admin,id,{page:2});assert.equal(before.total,21);assert.equal(before.items[0].item.id,last.id);
       await subscription.deleteSubscription(admin,last.id,{version:last.version});const after=listAssets(admin,id,{page:2});assert.equal(after.page,1);assert.equal(after.total,20);assert.equal(after.items.length,20);
       assert.throws(()=>listAssets(outsider,id),/家庭不存在/);assert.throws(()=>listAssets(outsider,id,{assetType:'subscription',scope:'expiry',q:'entry'}),/家庭不存在/);
+    });
+    await t.test('bulk inventory operations enforce membership, full products and rollback on a stale row',()=>{
+      const id=family('bulk-stock');
+      const first=stock(id,'咖啡',{quantity:2}),second=stock(id,'牛奶');
+      const a={id:first.batchId,locationId:id+'-a',quantity:2,unit:'件',batchCount:1};
+      const b={...a,id:second.batchId,quantity:1};
+      const target={toLocationId:id+'-b'};
+      assert.throws(()=>inventory.changeInventoryList(outsider,id,[a],target));
+      assert.throws(()=>inventory.changeInventoryList(admin,id,[a,{...b,quantity:9}],target));
+      assert.equal(listAssets(admin,id,{view:'batches',locationId:id+'-a'}).total,2);
+      inventory.changeInventoryList(admin,id,[a,b],target);
+      assert.equal(listAssets(admin,id,{view:'batches',locationId:id+'-b'}).total,2);
+      const group={...a,id:first.productId};
+      assert.throws(()=>inventory.changeInventoryList(admin,id,[group,{...b,id:second.productId,batchCount:2}]));
+      assert.equal(listAssets(admin,id,{}).total,2);
+      inventory.changeInventoryList(admin,id,[group,{...b,id:second.productId}]);
+      assert.equal(listAssets(admin,id,{}).total,0);
+      const third=stock(id,'茶叶');
+      stock(id,'茶叶',{productId:third.productId,locationId:id+'-b'});
+      assert.equal(listAssets(admin,id,{locationId:id+'-a'}).items[0].item.completeProduct,false);
+      assert.throws(()=>inventory.changeInventoryList(admin,id,[{...b,id:third.productId}]));
+    });
+    await t.test('home settings belong to the signed-in member and family',async()=>{
+      const {saveHome}=await import('./home.service.ts');
+      const id=family('home'),other=family('other-home');
+      const member={...outsider,id:'member-home',isGatewayAdmin:false};
+      db.prepare('INSERT INTO users(id,display_name)VALUES(?,?)').run(member.id,'成员');
+      db.prepare("INSERT INTO family_members(family_id,user_id,role)VALUES(?,?,'member')").run(id,member.id);
+      const original=getDashboard(admin,id).homePreferences;
+      const custom={modules:['analysis','recent'],actions:['scan'],limit:3,chart:'cost'};
+      assert.throws(()=>saveHome(outsider,id,custom));
+      for(const modules of [[],['wardrobe'],['invalid'],['metrics','metrics']]){
+        assert.throws(()=>saveHome(member,id,{...custom,modules}));
+      }
+      saveHome(member,id,{...custom,userId:admin.id});
+      assert.deepEqual(getDashboard(member,id).homePreferences,custom);
+      assert.deepEqual(getDashboard(admin,id).homePreferences,original);
+      saveHome(admin,id,custom);
+      assert.deepEqual(getDashboard(admin,other).homePreferences,original);
+      assert.equal(getDashboard(outsider,id).homePreferences,undefined);
+    });
+    await t.test('home stats include every active batch in scope before paging',()=>{
+      const id=family('stats-home');
+      for(let i=0;i<23;i++)stock(id,'库存'+i,{locationId:id+(i<20?'-a':'-b'),expirationDate:date(i-1)});
+      const view=getDashboard(admin,id,undefined,{inventoryLimit:5});
+      assert.ok(view.inventory.length<23);
+      assert.deepEqual(view.homeStats?.category.map(row=>row.count),[23]);
+      assert.deepEqual(view.homeStats?.location.map(row=>row.count),[20,3]);
+      assert.deepEqual(view.homeStats?.expiry.map(row=>row.count),[1,8,14]);
+      assert.deepEqual(getDashboard(admin,id,id+'-b').homeStats?.location,[{label:'room b',count:3}]);
     });
   }finally{closeDatabaseForRestore();rmSync(storage,{recursive:true,force:true});}
 });

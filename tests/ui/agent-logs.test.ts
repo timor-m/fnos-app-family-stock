@@ -38,6 +38,18 @@ it('labels subscription calls and filters their original MCP tool names',async()
  expect(vi.mocked(request).mock.calls[1][0]).toContain('tool=search_subscriptions');expect(w.text()).toContain('没有匹配的调用记录');
 });
 
+it('distinguishes rejected and conflicting operation decisions in the log viewer',async()=>{
+ vi.mocked(request).mockResolvedValueOnce({items:[
+  {...entry,id:'decision-1',tool:'decide_operation',status:'rejected',operationId:'op-1'},
+  {...entry,id:'decision-2',tool:'decide_operation',status:'conflict',operationId:'op-2'}
+ ],total:2,limit:20,offset:0,hasMore:false});const w=await setup();
+ expect(w.text()).toContain('确认执行结果');expect(w.text()).toContain('已拒绝');expect(w.text()).toContain('版本冲突');
+ const picker=w.findAllComponents(FormSelect).find(component=>component.props('ariaLabel')==='调用状态')!;
+ expect(picker.props('options')).toEqual(expect.arrayContaining([{value:'rejected',label:'已拒绝'},{value:'conflict',label:'版本冲突'}]));
+ vi.mocked(request).mockResolvedValueOnce({items:[],total:0,limit:20,offset:0,hasMore:false});picker.vm.$emit('update:modelValue','rejected');await flushPromises();
+ expect(vi.mocked(request).mock.calls[1][0]).toContain('status=rejected');
+});
+
 it('refreshes the loaded range and clamps it when older logs expire',async()=>{
  let shrunk=false;
  vi.mocked(request).mockImplementation(async path=>{

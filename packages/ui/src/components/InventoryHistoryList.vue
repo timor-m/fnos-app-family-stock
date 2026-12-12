@@ -106,12 +106,12 @@ function locationText(item: InventoryHistoryItem) {
 .history-main{display:contents}
 .history-title-row{grid-column:2;grid-row:1;display:block}
 .history-title-row strong{font-size:14px;font-weight:600;line-height:1.4}
-.history-title-row span{font-size:11px;line-height:1.5;margin-top:2px}
-.history-meta,.history-detail{grid-column:1/-1;margin-top:0;gap:4px 8px;font-size:11px;line-height:1.6}
-.history-meta .status-chip{padding:2px 5px;font-size:10px;line-height:1.5}
-.history-reason{margin:0;padding:6px 8px;font-size:11px;line-height:1.6}
+.history-title-row span{font-size:var(--type-caption);line-height:1.5;margin-top:2px}
+.history-meta,.history-detail{grid-column:1/-1;margin-top:0;gap:4px 8px;font-size:var(--type-caption);line-height:1.6}
+.history-meta .status-chip{padding:2px 5px;font-size:var(--type-caption);line-height:1.5}
+.history-reason{margin:0;padding:6px 8px;font-size:var(--type-caption);line-height:1.6}
 .history-right-actions{grid-column:1/-1;grid-row:auto;gap:8px;margin-top:1px;padding-top:8px;border-top:1px solid var(--line)}
-.history-quantity{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:11px;font-weight:500;color:var(--muted)}
-.history-right-actions button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:4px 8px;border-radius:7px;font-size:11px;line-height:1.5;max-width:100%;white-space:normal}
+.history-quantity{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:var(--type-caption);font-weight:500;color:var(--muted)}
+.history-right-actions button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:4px 8px;border-radius:7px;font-size:var(--type-caption);line-height:1.5;max-width:100%;white-space:normal}
 }
 </style>

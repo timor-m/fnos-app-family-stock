@@ -49,6 +49,7 @@ const emit = defineEmits<{
 }>();
 
 const purchaseOpen = ref(false);
+const invalidName = ref(false);
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === props.form.categoryId) || null
 );
@@ -57,6 +58,7 @@ const categoryOptions = computed(() => props.categories.map((category) => ({ val
 watch(
   () => props.open,
   (open) => {
+    invalidName.value = false;
     if (!open) return;
     purchaseOpen.value = Boolean(
       props.form.unitPrice ||
@@ -78,7 +80,7 @@ function onPurchaseToggle(event: Event) {
   <ModalFrame :busy="submitting"
     :open="open && !!item"
     title="编辑库存信息"
-    description="改信息，不改数量"
+    description="位置、日期和购买信息仅修改当前批次"
     title-id="edit-inventory-title"
     panel-class="inventory-edit-modal stock-form-modal"
     @close="emit('close')"
@@ -99,9 +101,14 @@ function onPurchaseToggle(event: Event) {
         </div>
       </div>
 
-      <div class="form-grid">
+      <details class="extra-fields" :key="item.batchId">
+        <summary>编辑商品资料（同款批次共享）</summary>
+        <div class="form-grid">
         <FormField label="商品名称" required span>
-          <input v-model.trim="form.name" required maxlength="80" placeholder="例如：布洛芬缓释胶囊" />
+          <input v-model.trim="form.name" required pattern=".*\S.*" maxlength="80" placeholder="请输入商品名称"
+            :aria-invalid="invalidName" :aria-describedby="invalidName ? 'edit-name-error' : undefined"
+            @invalid.prevent="invalidName=true; ($event.target as HTMLInputElement).focus()" @input="invalidName=false" />
+          <small v-if="invalidName" id="edit-name-error" class="inline-field-error" role="alert">请输入商品名称</small>
         </FormField>
 
         <div class="field span-2">
@@ -116,6 +123,15 @@ function onPurchaseToggle(event: Event) {
           <input v-model.trim="form.specification" maxlength="80" placeholder="例如：20粒装" />
         </FormField>
         <UnitField v-model="form.unit" required span />
+        <FormField label="低库存提醒" span>
+              <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="少于此数量时提醒补货" />
+            </FormField>
+            <FormField label="配料表 / 标签信息" span>
+              <textarea v-model.trim="form.ingredients" maxlength="2000" rows="4" placeholder="可修正识别出的配料表"></textarea>
+            </FormField>
+        </div>
+      </details>
+      <div class="form-grid">
         <WhereField
           v-if="!item.asset?.managed"
           :locations="[{ id: item.locationId, name: item.locationName, storagePlaces: storagePlaces || [] }]"
@@ -149,13 +165,7 @@ function onPurchaseToggle(event: Event) {
               <PriceInput v-model="form.unitPrice" />
             </FormField>
             <ChannelField v-model="form.channel" span />
-            <FormField label="低库存提醒" span>
-              <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="少于此数量时提醒补货" />
-            </FormField>
-            <FormField label="配料表 / 标签信息" span>
-              <textarea v-model.trim="form.ingredients" maxlength="2000" rows="4" placeholder="可修正识别出的配料表"></textarea>
-            </FormField>
-          </div>
+              </div>
         </details>
       </div>
 

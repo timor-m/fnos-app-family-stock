@@ -139,5 +139,21 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
    assert.throws(()=>w.deleteWardrobe(other,'profiles',profile.id,profile.version),/不存在/);w.deleteWardrobe(owner,'profiles',profile.id,profile.version);assert.equal(w.listWardrobeProfiles(owner).length,1);assert.ok((db.prepare('SELECT COUNT(*) n FROM wardrobe_items WHERE profile_id=?').get(profile.id) as any).n>0);
    assert.ok(readdirSync(join(root,'images','wardrobe','items')).length>0);assert.ok(readdirSync(join(root,'images','wardrobe','brands')).length>0);
   });
+  await t.test('batch category changes and archive are restricted to one writable profile and atomic',()=>{
+   const target=w.saveWardrobe(owner,'profiles',{name:'批量测试',gender:'unisex'}) as any;
+   const items=['A','B'].map(name=>w.saveWardrobe(owner,'items',{...data,name,profileId:target.id}) as any);
+   const selected=items.map(({id,version})=>({id,version}));
+   const first=()=>w.getWardrobeRecord(owner,'items',items[0].id) as any;
+   assert.throws(()=>w.changeWardrobeItems(other,target.id,selected,'shirt'));
+   assert.throws(()=>w.changeWardrobeItems(owner,foreign.id,selected,'shirt'));
+   assert.throws(()=>w.changeWardrobeItems(owner,target.id,[selected[0],{...selected[1],version:-1}],'shirt'));
+   assert.equal(first().categoryKey,'knitwear');
+   w.changeWardrobeItems(owner,target.id,selected,'shirt');
+   assert.equal(first().categoryKey,'shirt');
+   assert.throws(()=>w.changeWardrobeItems(owner,target.id,[{...selected[0],version:first().version},selected[1]]));
+   assert.equal(first().name,'A');
+   w.changeWardrobeItems(owner,target.id,selected.map(row=>({...row,version:row.version+1})));
+   assert.throws(first);
+  });
  }finally{closeDatabaseForRestore();rmSync(root,{recursive:true,force:true});}
 });

@@ -131,14 +131,20 @@ function cleanupImage(path:string|null|undefined){if(path)try{unlinkSync(assetPa
 export function deleteWardrobe(user:RequestUser,resource:WardrobeResource,id:string,version:unknown){
  const db=getDatabase();db.exec('BEGIN IMMEDIATE');
  try{
+  const result=archiveWardrobe(user,resource,id,version);
+  db.exec('COMMIT');return result;
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
+
+function archiveWardrobe(user:RequestUser,resource:WardrobeResource,id:string,version:unknown){
+ const db=getDatabase();
   const row=access(user,resource,id,resource==='profiles'?'manage':'write');checkVersion(row,version);
   const archivedName=resource==='items'?row.name:`__deleted__${randomUUID()}`;
   const changed=db.prepare(`UPDATE ${tables[resource]} SET name=?,deleted_name=?,deleted_at=CURRENT_TIMESTAMP,deleted_by=?,trash_revision=trash_revision+1,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND deleted_at IS NULL`).run(archivedName,row.name,user.id,id,version as number);
   if(!changed.changes)fail('记录已更新，请刷新后重试',409);
   const trash={kind:resource,id,revision:Number(row.trash_revision)+1};
   recordRecycleEvent(user,resource,id,'delete',{name:row.name,revision:trash.revision});
-  db.exec('COMMIT');return {deleted:true,trash};
- }catch(error){db.exec('ROLLBACK');throw error;}
+  return {deleted:true,trash};
 }
 export async function saveWardrobeImage(user:RequestUser,resource:'items'|'brands',id:string,data:Buffer,mime:string,version:number){
  const row=access(user,resource,id,'write');checkVersion(row,version);const logo=resource==='brands',limit=(logo?2:8)*1024**2;
@@ -151,3 +157,23 @@ export async function saveWardrobeImage(user:RequestUser,resource:'items'|'brand
 }
 export function deleteWardrobeImage(user:RequestUser,resource:'items'|'brands',id:string,version:number){const row=access(user,resource,id,'write');checkVersion(row,version);if(!getDatabase().prepare(`UPDATE ${tables[resource]} SET image_path=NULL,image_sha256=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?`).run(id,version).changes)fail('记录已更新，请刷新后重试',409);cleanupImage(row.image_path);return getWardrobeRecord(user,resource,id);}
 export async function readWardrobeImage(user:RequestUser,resource:'items'|'brands',id:string){const row=access(user,resource,id);if(!row.image_path)fail('图片不存在',404);const data=await readFile(assetPath(row.image_path)).catch(()=>fail('图片文件不存在',404));access(user,resource,id);return {data,mime:resource==='brands'?'image/png':'image/jpeg'};}
+
+
+export function changeWardrobeItems(user: RequestUser, profileId:string, items: {id:string;version:unknown}[], categoryKey?:string) {
+  if (categoryKey !== undefined && !wardrobeCategory(categoryKey)) fail('请选择有效的衣物分类');
+  const db = getDatabase();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const item of items) {
+      const row = access(user,'items',item.id,'write');
+      if (row.profile_id !== profileId) fail('所选衣物不属于当前档案',409);
+      checkVersion(row,item.version);
+      if (categoryKey === undefined) archiveWardrobe(user,'items',item.id,item.version);
+      else db.prepare('UPDATE wardrobe_items SET category_key=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(categoryKey,item.id);
+    }
+    db.exec('COMMIT');
+  } catch(error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}

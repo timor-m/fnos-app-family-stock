@@ -30,7 +30,12 @@ export function findSubscription(user:RequestUser,id:string,write=false){
  const row=getDatabase().prepare(select+' WHERE id=?').get(id) as Subscription|undefined;if(!row)fail('订阅不存在',404);
  requireFamilyAccess(user,row.familyId);if(write)requireFamilyRole(user,row.familyId,['owner','admin']);return row;
 }
-export function publicSubscription(row:Subscription){const {logoPath,logoSha256,billingAnchorDay,...result}=row;return {...result,hasLogo:Boolean(logoPath),logoVersion:logoSha256?.slice(0,12)||''};}
+export function publicSubscription(row: Subscription) {
+  const {logoPath,logoSha256,billingAnchorDay,...result} = row;
+  const renewalDate = row.status === 'active' ? paymentAfterCycle(row.nextPaymentDate,row.cycle,billingAnchorDay) : null;
+  return {...result,renewalDate:renewalDate && renewalDate <= '9998-12-31' ? renewalDate : null,
+    hasLogo:Boolean(logoPath),logoVersion:logoSha256?.slice(0,12)||''};
+}
 export function listSubscriptions(user:RequestUser,familyId:string){requireFamilyAccess(user,familyId);return (getDatabase().prepare(select+" WHERE family_id=? ORDER BY status,next_payment_date,name,id").all(familyId) as Subscription[]).map(publicSubscription);}
 export function listSubscriptionsPage(user:RequestUser,familyId:string,options:{page?:unknown;pageSize?:unknown;q?:unknown;status?:unknown}={}){
  requireFamilyAccess(user,familyId);const db=getDatabase(),q=typeof options.q==='string'?options.q.trim().toLowerCase().slice(0,200):'';
@@ -55,11 +60,14 @@ export function saveSubscription(user:RequestUser,body:Record<string,unknown>,id
  }else db.prepare(`INSERT INTO subscriptions(id,family_id,name,amount_cents,currency,cycle,next_payment_date,billing_anchor_day,platform_url,cancel_url,notes,status,created_by,updated_by)VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,familyId,values.name,values.amountCents,values.currency,values.cycle,values.nextPaymentDate,anchor,values.platformUrl,values.cancelUrl,values.notes,values.status,user.id,user.id);
  return publicSubscription(findSubscription(user,id));
 }
-export function nextSubscriptionPayment(date:string,cycle:string,anchorDay:number){
+function paymentAfterCycle(date:string,cycle:string,anchorDay:number){
  const parsed=new Date(date+'T00:00:00Z');
  if(cycle==='weekly')parsed.setUTCDate(parsed.getUTCDate()+7);
  else{const months={monthly:1,quarterly:3,yearly:12}[cycle];if(!months)fail('付费周期无效');parsed.setUTCDate(1);parsed.setUTCMonth(parsed.getUTCMonth()+months);const last=new Date(Date.UTC(parsed.getUTCFullYear(),parsed.getUTCMonth()+1,0)).getUTCDate();parsed.setUTCDate(Math.min(anchorDay,last));}
- return subscriptionDate(parsed.toISOString().slice(0,10));
+ return parsed.toISOString().slice(0,10);
+}
+export function nextSubscriptionPayment(date:string,cycle:string,anchorDay:number){
+ return subscriptionDate(paymentAfterCycle(date,cycle,anchorDay));
 }
 export function renewSubscription(user:RequestUser,id:string,body:Record<string,unknown>){
  const row=findSubscription(user,id,true);if(row.status!=='active')fail('已取消的订阅不能确认续费');

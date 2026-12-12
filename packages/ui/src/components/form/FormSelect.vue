@@ -9,6 +9,7 @@ const props = withDefaults(defineProps<{
   modelValue: string;
   options: Option[];
   placeholder?: string;
+  displayLabel?: string;
   disabled?: boolean;
   ariaLabel?: string;
   panelClass?: string;
@@ -104,7 +105,7 @@ useOverlay(open, panel, () => { open.value = false; });
       aria-haspopup="dialog"
       @click="toggle"
     >
-      <span :class="{ placeholder: !current }">{{ current?.label || placeholder }}</span>
+      <span :class="{ placeholder: !current }">{{ displayLabel || current?.label || placeholder }}</span>
       <ChevronDown :size="16" class="form-select-caret" />
     </button>
     <Teleport to="body">

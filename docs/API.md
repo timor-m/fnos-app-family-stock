@@ -2,7 +2,7 @@
 
 [文档索引](README.md)
 
-以下路径以 `/api/` 为起点。Docker 根路径部署直接使用这些地址，飞牛原生包需在前面加 `/app/fnos-app-family-stock`。Docker 的根路径调整包含在待发布的 1.0.5 中，旧前缀地址会跳转到对应新路径。网页调用复用前端请求工具，按当前登录账号和家庭权限校验访问。
+以下路径以 `/api/` 为起点。Docker 根路径部署直接使用这些地址，飞牛原生包需在前面加 `/app/fnos-app-family-stock`。Docker 的旧前缀地址会跳转到对应新路径。网页调用复用前端请求工具，按当前登录账号和家庭权限校验访问。
 
 ## 库存、录入与配置
 
@@ -51,6 +51,17 @@
 - `POST /api/ai/test`
 - `GET /api/ai/status`
 
+`GET /api/ocr/status` 对普通成员仅返回脱敏后的 Worker 与队列状态；安装器、安装日志、文件路径和详细环境错误仅应用管理员可见。
+
+## 首页、批量操作和条码查询
+
+- `GET /api/dashboard?familyId=...` 在有权限时返回 `homePreferences` 和 `homeStats`。分类、地点、保质期按当前范围全部在库批次聚合，分组字段为 `label` 和 `count`。
+- `POST /api/home-preferences` 接收 `{familyId,preferences}`。按登录账号及家庭保存，返回保存后的偏好。偏好包含有序模块 `modules`、1 至 4 个快捷入口 `actions`、每组条数 `limit`（3、5、8）和默认图表 `chart`（`category`、`location`、`expiry`、`cost`）。可选值见 [首页配置](../packages/shared/home.ts)。
+- `POST /api/list-batch` 接收 `{action,scope,items}`，每次 1 至 50 条不同记录。库存操作的 `scope` 为家庭 ID，支持 `transfer`（另传 `toLocationId` 和可选的 `toStoragePlaceId`）和 `archive-products`。衣物操作的 `scope` 为衣橱档案 ID，支持 `classify`（另传 `categoryKey`）和 `archive-clothes`。每条记录需带 ID 和对应版本或库存快照，成功返回 `{count}`。
+- `GET /api/inventory/barcode?familyId=...&barcode=...` 接收 8 至 14 位数字字符串，保留前导零。先查家庭商品，未命中时按账号配置查询外部建议。
+- `GET /api/inventory/barcode-settings` 返回 `{source,hasKey,customAvailable}`。`PUT` 同一路径保存当前账号的配置。来源为 `local`、`apizero` 或已配置服务地址的 `custom`。省略 `apiKey` 保留密钥，传 `removeKey:true` 清除。
+- `POST /api/inventory/barcode-test` 的 `mode` 为 `anonymous`、`saved` 或 `draft`。测试临时密钥时另传 `apiKey`，测试不会保存配置。
+
 ## 订阅与会员
 
 - `GET /api/subscriptions?familyId=...`
@@ -87,6 +98,7 @@
 | Docker 本地账号 | `GET auth/accounts?page=1&pageSize=10`，支持 `q`、`status=all/enabled/disabled`；仍使用 `accounts`、`families` 字段，并增加 `total/page/pageSize`。 |
 | 备份、维护任务 | `GET backups?page=1&pageSize=20&jobsPage=1&jobsPageSize=20`；文件与维护任务各自排序分页，元数据位于 `pagination.backups` 与 `pagination.jobs`。 |
 | Agent 授权、待确认/执行结果 | 分别使用 `GET agent/grants?page=1&pageSize=10` 与 `GET agent/operations?page=1&pageSize=10`，按当前用户授权范围分页；翻页保留未保存的接入设置。初次设置响应中的分页元数据为 `grantPagination`、`operationPagination`。 |
+| Agent 调用记录 | `GET agent/logs?limit=20&offset=0`，支持 `search`、`tool` 和 `status=success/failed/rejected/conflict`。`decide_operation` 记录人工确认结果，`completed` 统一映射为 `success`；重复确认不重复写入。 |
 
 `dashboard` 保留概览与旧接口契约；主库存和临期列表使用 `assets`，翻页不重新加载整个 dashboard。概览中的最近入库、临期关注等简短预览继续提供进入完整列表的入口。
 

@@ -43,14 +43,14 @@ defineExpose({refresh});
 <style scoped>
 .wardrobe-overview{display:flex;align-items:center;min-width:0;margin-bottom:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
 .wardrobe-overview-link{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:13px 16px;border:0;border-radius:inherit;background:transparent;color:inherit;text-align:left;cursor:pointer}
-.wardrobe-overview-icon{flex:none;color:var(--green)}
+.wardrobe-overview-icon{flex:none;color:var(--green);background:var(--green-soft);width:32px;height:32px;padding:6px;border-radius:8px}
 .wardrobe-overview-copy{display:grid;gap:4px;flex:1;min-width:0}
-.wardrobe-overview-title{display:flex;align-items:center;gap:9px}
+.wardrobe-overview-title{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;color:var(--text)}
 .wardrobe-overview-title strong{font-size:14px}
-.wardrobe-overview-title small{font-size:11px;color:var(--muted)}
+.wardrobe-overview-title small{font-size:var(--type-caption);color:var(--muted)}
 .wardrobe-overview-detail{font-size:12px;color:var(--muted);line-height:1.4}
 .wardrobe-overview-link>svg:last-child{flex:none;color:var(--muted)}
 .wardrobe-overview-link:hover{background:var(--surface-soft,#f5f7f3)}
 .wardrobe-overview-retry{margin-right:12px;padding:4px 8px;border:0;background:transparent;color:var(--green);font-size:12px;cursor:pointer}
-@media(max-width:760px){.wardrobe-overview{margin-bottom:10px}.wardrobe-overview-link{padding:10px 12px;gap:10px}.wardrobe-overview-copy{gap:3px}.wardrobe-overview-title strong{font-size:13px}.wardrobe-overview-detail{font-size:11px}}
+@media(max-width:760px){.wardrobe-overview{margin-bottom:10px}.wardrobe-overview-link{padding:10px 12px;gap:10px}.wardrobe-overview-copy{gap:3px}.wardrobe-overview-detail{font-size:var(--type-caption)}}
 </style>

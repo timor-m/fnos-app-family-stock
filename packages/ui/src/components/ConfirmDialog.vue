@@ -96,6 +96,6 @@ footer button {
 }
 .cancel { border: 1px solid var(--line); background: var(--surface); color: var(--text); }
 .confirm { border: 1px solid var(--green-button,var(--green)); background: var(--green-button,var(--green)); color: white; }
-.confirm.danger { border-color: var(--red); background: var(--red); }
+.confirm.danger { border-color: var(--danger-button, var(--red)); background: var(--danger-button, var(--red)); }
 @media(max-width:760px){footer{padding:8px 16px}}
 </style>

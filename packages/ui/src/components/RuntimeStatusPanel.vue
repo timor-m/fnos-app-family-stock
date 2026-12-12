@@ -70,13 +70,13 @@ const aiProviderStatusLabel = computed(() => {
 const aiQueueSummary = computed(() => {
   const queue = props.aiStatus?.queue;
   if (!queue) return "进度：暂无任务";
-  return `进度：${queue.processing} 处理中 / ${queue.queued} 排队 / ${queue.failed} 失败`;
+  return `进度：${queue.processing} 处理中 / ${queue.queued} 待执行（含等待与重试） / ${queue.failed} 近24小时失败`;
 });
 
 const ocrQueueSummary = computed(() => {
   const queue = props.ocrStatus?.queue;
   if (!queue) return "进度：暂无任务";
-  return `进度：${queue.processing} 处理中 / ${queue.queued} 排队 / ${queue.failed} 失败`;
+  return `进度：${queue.processing} 处理中 / ${queue.queued} 待执行（含等待与重试） / ${queue.failed} 近24小时失败`;
 });
 
 const ocrVersionSummary = computed(() => {
@@ -172,24 +172,24 @@ const nodeRuntimeSummary = computed(() => {
 .runtime-status-grid article{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:start;min-width:0;min-height:0;gap:10px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .runtime-status-grid article>div{min-width:0;overflow-wrap:anywhere}
 .runtime-status-grid strong{font-size:13px;line-height:1.5;font-weight:600}
-.runtime-status-grid :is(span,code){font:inherit;font-size:11px;line-height:1.8;margin-top:4px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
+.runtime-status-grid :is(span,code){font:inherit;font-size:var(--type-caption);line-height:1.8;margin-top:4px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 .runtime-status-grid code{padding:0;background:transparent}
-.runtime-error-details{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.7}.runtime-error-details summary{cursor:pointer;color:var(--green)}.runtime-error-details p{margin:6px 0 0;overflow-wrap:anywhere}
+.runtime-error-details{margin-top:7px;color:var(--muted);font-size:var(--type-caption);line-height:1.7}.runtime-error-details summary{cursor:pointer;color:var(--green)}.runtime-error-details p{margin:6px 0 0;overflow-wrap:anywhere}
 .runtime-status-icon{width:34px;height:34px;border-radius:9px}
 .mirror-heading{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.mirror-heading h3{margin:0;font-size:14px;line-height:1.6}.mirror-heading p{margin:3px 0 0;font-size:11px;color:var(--muted)}
+.mirror-heading h3{margin:0;font-size:14px;line-height:1.6}.mirror-heading p{margin:3px 0 0;font-size:var(--type-caption);color:var(--muted)}
 .ocr-mirror-settings{margin:0;min-width:0}
 .ocr-mirror-settings>p,.ocr-mirror-settings form>p{font-size:12px;line-height:1.8;color:var(--muted);margin:0}
 .ocr-mirror-settings form{display:grid;gap:12px;max-width:640px}
 .ocr-mirror-settings fieldset{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:0;padding:0;border:0;min-width:0;align-items:end}
 .ocr-mirror-settings fieldset .field{grid-column:1/-1}
-.mirror-address{overflow-wrap:anywhere;min-width:0;align-self:center;color:var(--muted);font-size:11px;line-height:1.7;margin:0}
+.mirror-address{overflow-wrap:anywhere;min-width:0;align-self:center;color:var(--muted);font-size:var(--type-caption);line-height:1.7;margin:0}
 .ocr-mirror-settings fieldset button{justify-self:end;white-space:nowrap}
 @media(max-width:760px){
  .runtime-panel{gap:12px}.runtime-status-grid{grid-template-columns:minmax(0,1fr);gap:8px}
  .runtime-status-grid article{padding:13px;border-radius:10px;gap:9px;grid-template-columns:30px minmax(0,1fr)}
  .runtime-status-grid strong{font-size:12px}.runtime-status-icon{width:30px;height:30px;border-radius:8px}
- .runtime-status-grid :is(span,code){font-size:11px;line-height:1.7}
+ .runtime-status-grid :is(span,code){font-size:var(--type-caption);line-height:1.7}
  .ocr-mirror-settings fieldset{grid-template-columns:minmax(0,1fr)}
  .ocr-mirror-settings fieldset button{justify-self:start}
 }

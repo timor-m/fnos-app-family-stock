@@ -40,8 +40,12 @@ export function requireFamilyRole(
   return role;
 }
 
+export function isAppAdmin(user: RequestUser) {
+  return user.isGatewayAdmin || (!user.isGatewayAuthenticated && user.id === "local-owner");
+}
+
 export function requireAppAdmin(user: RequestUser) {
-  if (user.isGatewayAdmin || (!user.isGatewayAuthenticated && user.id === "local-owner")) {
+  if (isAppAdmin(user)) {
     return;
   }
 

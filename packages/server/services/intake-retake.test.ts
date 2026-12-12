@@ -26,6 +26,12 @@ test('retaking removes obsolete recognition but preserves edited values and igno
   const upload=()=>saveIntakeImage({user,intakeId:draft.id,imageRole:'product',mimeType:'image/png',data:Buffer.from('test photo')});
   await upload();
   const old=getIntakeDetail(user,draft.id);const imageId=old.media[0].id;
+  const outsider={...user,id:"outside-family"};
+  const {getMediaAsset,completeIntake:confirm}=await import('./intake.service.ts');
+  await assert.rejects(getMediaAsset(outsider,imageId),{statusCode:404});
+  await assert.rejects(getMediaAsset(outsider,imageId,{variant:"thumb"}),{statusCode:404});
+  assert.throws(()=>getIntakeDetail(outsider,draft.id),{statusCode:404});
+  assert.throws(()=>confirm(outsider,draft.id,{}),{statusCode:404});
   const job=db.prepare('SELECT id FROM processing_jobs WHERE intake_id=?').get(draft.id)!;
   db.prepare("UPDATE processing_jobs SET status='processing' WHERE id=?").run(job.id);
   for(const [id,key,value] of [['old-name','name','旧药'],['old-brand','brand','识别品牌']]){
@@ -50,5 +56,15 @@ test('retaking removes obsolete recognition but preserves edited values and igno
   runner.failJob(stale,new Error('旧任务迟到失败'));
   assert.equal(getIntakeDetail(user,draft.id).candidates.length,0);
   assert.equal(getIntakeDetail(user,draft.id).status,'queued');
+  const {completeIntake}=await import('./intake.service.ts');
+  const body={values:{categoryId:'category-food',name:'提前确认',quantity:2,unit:'件'}};
+  const result=completeIntake(user,draft.id,body);
+  assert.ok(result.batchId);
+  assert.throws(()=>completeIntake(user,draft.id,body));
+  const completed=getIntakeDetail(user,draft.id);
+  assert.equal(completed.status,'completed');
+  assert.equal(completed.jobs.some(j=>['processing','queued'].includes(j.status)),false);
+  runner.failJob(stale,new Error('入库后失败'));
+  assert.equal(getIntakeDetail(user,draft.id).status,'completed');
  }finally{closeDatabaseForRestore();rmSync(dir,{recursive:true,force:true});}
 });

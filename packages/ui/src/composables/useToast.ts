@@ -18,9 +18,31 @@ type ToastState = {
 const toast = ref<ToastState | null>(null);
 let toastTimer: number | null = null;
 
+let remaining = 0;
+let deadline = 0;
+const pauses = new Set<'hover'|'focus'>();
+
 export function useToast() {
+  function startTimer() {
+    deadline = Date.now() + remaining;
+    toastTimer = window.setTimeout(clearToast, remaining);
+  }
+  function pauseToast(reason:'hover'|'focus') {
+    if (!toast.value) return;
+    if (toastTimer !== null) {
+      remaining = Math.max(0, deadline - Date.now());
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    pauses.add(reason);
+  }
+  function resumeToast(reason:'hover'|'focus') {
+    if (pauses.delete(reason) && !pauses.size && toast.value) startTimer();
+  }
+
   function clearToast() {
-    if (toastTimer) {
+    pauses.clear();
+    if (toastTimer !== null) {
       window.clearTimeout(toastTimer);
       toastTimer = null;
     }
@@ -34,12 +56,10 @@ export function useToast() {
       actionLabel: options?.actionLabel,
       onAction: options?.onAction
     };
-    if (toastTimer) window.clearTimeout(toastTimer);
-    const duration = options?.durationMs ?? (options?.actionLabel ? 5000 : 2800);
-    toastTimer = window.setTimeout(() => {
-      toast.value = null;
-      toastTimer = null;
-    }, duration);
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    toastTimer = null;
+    remaining = options?.durationMs ?? (options?.actionLabel ? 10000 : type === 'error' ? 6000 : 2800);
+    if (!pauses.size) startTimer();
   }
 
   async function triggerToastAction() {
@@ -53,6 +73,8 @@ export function useToast() {
   return {
     toast: readonly(toast),
     showToast,
+    pauseToast,
+    resumeToast,
     clearToast,
     triggerToastAction
   };

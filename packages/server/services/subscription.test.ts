@@ -42,6 +42,8 @@ test('subscription lifecycle, scoped reminders, logos, old schema and cross-depl
    assert.equal(service.nextSubscriptionPayment('2024-02-29','yearly',29),'2025-02-28');assert.equal(service.nextSubscriptionPayment('2027-02-28','yearly',29),'2028-02-29');
    assert.equal(service.nextSubscriptionPayment('2026-11-30','quarterly',30),'2027-02-28');assert.equal(service.nextSubscriptionPayment('2026-12-29','weekly',29),'2027-01-05');
    const row=service.saveSubscription(admin,{...base,name:'月底测试',nextPaymentDate:'2026-01-31'});const renewed=service.renewSubscription(admin,row.id,{version:row.version});assert.equal(renewed.nextPaymentDate,'2026-02-28');
+   assert.equal(row.renewalDate,renewed.nextPaymentDate);
+   assert.equal(renewed.renewalDate,'2026-03-31');
    assert.throws(()=>service.renewSubscription(admin,row.id,{version:row.version}),/已更新/);
    assert.equal(service.renewSubscription(admin,row.id,{version:renewed.version}).nextPaymentDate,'2026-03-31');
    const stopped=service.saveSubscription(admin,{...base,status:'cancelled',version:item.version},item.id);item=stopped;

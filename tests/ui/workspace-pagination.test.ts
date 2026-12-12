@@ -11,6 +11,11 @@ import AppShell from '../../packages/ui/src/layouts/AppShell.vue';
 import OverviewPage from '../../packages/ui/src/components/OverviewPage.vue';
 import InventoryPage from '../../packages/ui/src/components/InventoryPage.vue';
 import {filterPreferenceKey} from '../../packages/ui/src/utils/filter-preferences';
+import InventoryDetailModal from '../../packages/ui/src/components/InventoryDetailModal.vue';
+import ManualIntakeModal from '../../packages/ui/src/components/ManualIntakeModal.vue';
+import InventoryOperationModal from '../../packages/ui/src/components/InventoryOperationModal.vue';
+import StockCard from '../../packages/ui/src/components/StockCard.vue';
+import {subscriptionConfirmation} from '../../packages/ui/src/utils/subscriptions';
 import ExpiryPage from '../../packages/ui/src/components/ExpiryPage.vue';
 import HistoryPage from '../../packages/ui/src/components/HistoryPage.vue';
 import ProfilePage from '../../packages/ui/src/components/ProfilePage.vue';
@@ -58,6 +63,7 @@ async function setup(path:string,realNavigation=false){
   const router=createRouter({history:createMemoryHistory(),routes:[
     ...['overview','inventory','history','expiry','intakes','wardrobe','messages'].map(view=>({path:'/'+view,component:WorkspacePage,meta:{view}})),
     {path:'/me',component:WorkspacePage,meta:{view:'locations'}},
+    {path:'/me/account',component:WorkspacePage,meta:{view:'locations',profileSection:'account'}},
     {path:'/me/navigation',component:WorkspacePage,meta:{view:'locations',profileSection:'navigation'}}
   ]});
   await router.push(path);await router.isReady();
@@ -285,4 +291,177 @@ it('changes only bottom navigation through real settings and preserves My, deskt
  await wrapper.findAll('button').find(button=>button.text()==='恢复默认')!.trigger('click');await flushPromises();
  expect(wrapper.findAll('.mobile-nav > button').map(button=>button.text())).toEqual(['概览','库存','衣橱','我的']);
  await router.push('/me');await flushPromises();expect(myEntries()).toEqual(originalEntries);
+});
+
+it('moves one heading between the mobile bar and desktop content on resize',async()=>{
+  const media = Object.assign(new EventTarget(), {matches:true});
+  vi.spyOn(window,'matchMedia').mockReturnValue(media as unknown as MediaQueryList);
+  mockApi();
+  const {wrapper,router}=await setup('/inventory',true);
+  expect(wrapper.get('.mobile-brand h1').text()).toBe('库存');
+  expect(wrapper.find('.page-heading h1').exists()).toBe(false);
+  expect(wrapper.get('.inventory-tools').text()).toContain('历史物品');
+  const toggle=wrapper.get('.inventory-filter-toggle');
+  expect(toggle.attributes('aria-expanded')).toBe('false');
+  await toggle.trigger('click');
+  expect(wrapper.find('.inventory-device-status').exists()).toBe(true);
+  await toggle.trigger('click');
+  expect(wrapper.find('.inventory-device-status').exists()).toBe(false);
+  for (const [path,title] of [['/expiry','临期'],['/wardrobe','衣橱'],['/me/navigation','导航设置']]) {
+    await router.push(path);
+    await flushPromises();
+    expect(wrapper.get('.mobile-brand h1').text()).toBe(title);
+  }
+  await router.push('/messages');
+  await flushPromises();
+  expect(wrapper.get('.mobile-brand h1').text()).toBe('消息通知');
+  expect(wrapper.find('.page-heading').exists()).toBe(false);
+  expect(wrapper.find('.topbar [aria-label="提醒显示设置"]').exists()).toBe(true);
+  media.matches=false;
+  media.dispatchEvent(new Event('change'));
+  await flushPromises();
+  expect(wrapper.find('.mobile-brand h1').exists()).toBe(false);
+  expect(wrapper.get('.page-heading h1').text()).toBe('消息通知');
+  expect(wrapper.findAll('[aria-label="提醒显示设置"]')).toHaveLength(1);
+});
+
+
+it('opens reminders independently of saved filters and restores them on normal navigation',async()=>{
+  const key=filterPreferenceKey('local-owner','inventory','family-a');
+  localStorage.setItem(key,JSON.stringify({deviceStatus:'in_use',view:'batches'}));
+  localStorage.setItem(filterPreferenceKey('local-owner','expiry','family-a'),JSON.stringify({assetType:'subscription'}));
+  mockApi();
+  const {wrapper,router}=await setup('/overview');
+  wrapper.getComponent(OverviewPage).vm.$emit('show-low-stock');
+  await flushPromises();
+  expect(lastParams('assets').get('stock')).toBe('low');
+  expect(lastParams('assets').has('deviceStatus')).toBe(false);
+  expect(lastParams('assets').get('view')).toBe('summary');
+  expect(JSON.parse(localStorage.getItem(key)!).deviceStatus).toBe('in_use');
+  await router.push('/messages');await flushPromises();
+  wrapper.getComponent(MessagesPage).vm.$emit('show-expiry');
+  await flushPromises();
+  expect(lastParams('assets').get('scope')).toBe('expiry');
+  expect(lastParams('assets').get('assetType')).toBe('all');
+  expect(lastParams('assets').has('stock')).toBe(false);
+  await router.push('/inventory');await flushPromises();
+  expect(lastParams('assets').get('deviceStatus')).toBe('in_use');
+  await router.push('/expiry');await flushPromises();
+  expect(lastParams('assets').get('assetType')).toBe('subscription');
+});
+
+it('redirects direct account links for platform sessions only',async()=>{
+  mockApi();
+  const {router}=await setup('/me/account');
+  await flushPromises();
+  expect(router.currentRoute.value.path).toBe('/me');
+});
+
+it('offers undo for the last unit and submits the matching consumption transaction',async()=>{
+  mockApi(path=>{
+    if(path.endsWith('/operations'))return {transactionIds:['last-unit']};
+    if(path.endsWith('/undo'))return {currentQuantity:1};
+  });
+  const {wrapper}=await setup('/expiry');
+  wrapper.getComponent(ExpiryPage).vm.$emit('quick-consume',{...batch('milk'),quantity:1},'all');
+  await flushPromises();
+  const undo=wrapper.get('.toast-action-btn');
+  expect(undo.text()).toBe('撤销');
+  await undo.trigger('click');
+  await flushPromises();
+  expect(request).toHaveBeenCalledWith('inventory/batches/milk/undo',{method:'POST',body:JSON.stringify({transactionId:'last-unit'})});
+});
+
+it('keeps separate drafts when reselecting or switching inventory actions',async()=>{
+  mockApi();
+  const {wrapper}=await setup('/expiry');
+  const item={...batch('牛奶'),quantity:3};
+  wrapper.getComponent(ExpiryPage).vm.$emit('operate',item);
+  await flushPromises();
+  wrapper.getComponent(InventoryDetailModal).vm.$emit('operate',item);
+  await flushPromises();
+  const modal=wrapper.getComponent(InventoryOperationModal);
+  Object.assign(modal.props('form'),{quantity:3,reason:'周末使用'});
+  for(const type of ['consume','discard','consume']){
+    modal.vm.$emit('select-operation',type);
+    await flushPromises();
+    expect(modal.props('form')).toMatchObject(type==='consume'?{quantity:3,reason:'周末使用'}:{quantity:1,reason:''});
+  }
+});
+
+it('distinguishes expired batches from warranty dates on group cards',async()=>{
+  const item={...group('牛奶'),earliestExpiry:'2000-01-01'};
+  const card=mount(StockCard,{props:{item}});
+  expect(card.text()).toContain('已过期');
+  await card.setProps({item:{...item,batchCount:2}});
+  expect(card.text()).toContain('含过期批次');
+  await card.setProps({item:{...item,deviceCount:1,earliestWarranty:'2000-01-01'}});
+  expect(card.text()).not.toContain('过期');
+  card.unmount();
+});
+
+it('shows the server renewal date and distinguishes record deletion from platform cancellation',()=>{
+  const item={...subscription('云盘','family-a'),nextPaymentDate:'2027-02-28',renewalDate:'2027-03-31'};
+  const {message}=subscriptionConfirmation(item,'renew');
+  expect(message).toContain('CNY 12.90');
+  expect(message).toContain('2027-02-28 更新为 2027-03-31');
+  expect(subscriptionConfirmation(item,'delete').message).toContain('不会取消平台自动续费');
+});
+
+it('reloads the previous inventory range before returning to its scroll position',async()=>{
+  mockApi();
+  const {wrapper,router}=await setup('/inventory');
+  await next(wrapper,'库存分页');
+  vi.stubGlobal('scrollY',850);
+  try {
+    await router.push('/messages');
+    await flushPromises();
+    vi.mocked(window.scrollTo).mockClear();
+    await router.push('/inventory');
+    await flushPromises();
+    expect(wrapper.text()).toContain('family-a inventory page 2');
+    expect(window.scrollTo).toHaveBeenCalledWith({top:850});
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('starts a clean next item after restock and remembers only the opted-in family defaults',async()=>{
+  mockApi(path=>path==='inventory/intakes'?{batchId:'new',productId:'milk'}:undefined);
+  const {wrapper}=await setup('/inventory');
+  const inventory=wrapper.getComponent(InventoryPage);
+  const modal=()=>wrapper.getComponent(ManualIntakeModal);
+  inventory.vm.$emit('restock-stock',{...group('milk'),categoryId:'category-food',unit:'瓶',locationId:'family-a-room',storagePlaceId:'family-a-shelf'});
+  await flushPromises();
+  expect(modal().props('form')).toMatchObject({productId:'milk',unit:'瓶',storagePlaceId:'family-a-shelf'});
+  Object.assign(modal().props('form'),{quantity:5,brand:'品牌',unitPrice:'18',expirationDate:'2099-05-05'});
+  modal().vm.$emit('update:remember',true);
+  modal().vm.$emit('submit',true);
+  await flushPromises();
+  expect(calls('inventory/intakes')).toHaveLength(1);
+  expect(modal().props('open')).toBe(true);
+  expect(modal().props('form')).toMatchObject({name:'',productId:'',categoryId:'category-food',storagePlaceId:'family-a-shelf',quantity:1,unit:'件',unitPrice:'',brand:'',expirationDate:''});
+  modal().vm.$emit('close');
+  await flushPromises();
+  inventory.vm.$emit('open-intake');
+  await flushPromises();
+  expect(modal().props('form').storagePlaceId).toBe('family-a-shelf');
+  wrapper.findComponent(AppShell).vm.$emit('update:selectedFamilyId','family-b');
+  await flushPromises();
+  wrapper.getComponent(InventoryPage).vm.$emit('open-intake');
+  await flushPromises();
+  expect(modal().props('remember')).toBe(false);
+  expect(modal().props('form')).toMatchObject({locationId:'family-b-room',storagePlaceId:''});
+});
+
+it('retains the current draft when save-and-continue fails',async()=>{
+  mockApi(path=>path==='inventory/intakes'?Promise.reject(new Error('保存失败，请重试')):undefined);
+  const {wrapper}=await setup('/inventory');
+  wrapper.getComponent(InventoryPage).vm.$emit('open-intake');
+  await flushPromises();
+  const modal=wrapper.getComponent(ManualIntakeModal);
+  Object.assign(modal.props('form'),{name:'麦片',quantity:3});
+  modal.vm.$emit('submit',true);
+  await flushPromises();
+  expect(modal.props('error')).toContain('保存失败');
+  expect(modal.props('form')).toMatchObject({name:'麦片',quantity:3});
+  expect(modal.props('previousName')).toBe('');
 });

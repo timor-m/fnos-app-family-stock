@@ -13,13 +13,14 @@
   --amber: #e4ba72;
   --amber-soft: #403522;
   --red: #eda09a;
+  --danger-button: #a34343;
   --red-soft: #442c2a;
   --blue: #98c4e3;
   --blue-soft: #263b49;
   --shadow: 0 12px 32px rgb(0 0 0 / 24%);
 }
 .profile-card-actions { display:flex; flex-direction:column; align-items:flex-end; gap:5px; align-self:start; }
-.profile-theme-toggle { transform:translateY(-6px); display:grid; place-items:center; width:32px; height:32px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--text); cursor:pointer; }
+.profile-theme-toggle { transform:translateY(-6px); display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:50%; background:var(--surface); color:var(--text); cursor:pointer; }
 .profile-theme-toggle:hover { background:var(--surface-soft); color:var(--green); }
 .profile-theme-toggle:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
 :root[data-theme="dark"] .topbar { background:var(--surface); border-color:var(--line); }

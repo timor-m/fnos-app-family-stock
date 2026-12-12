@@ -4,7 +4,7 @@ import {mount,type VueWrapper} from '@vue/test-utils';
 import HistoryPage from '../../packages/ui/src/components/HistoryPage.vue';
 import IntakeTasksView from '../../packages/ui/src/components/IntakeTasksView.vue';
 import MessagesPage from '../../packages/ui/src/components/MessagesPage.vue';
-import type {Dashboard,IntakeDraft,InventoryItem} from '../../packages/ui/src/types/api';
+import type {Dashboard,IntakeDraft,InventoryItem,OcrStatus,SessionUser} from '../../packages/ui/src/types/api';
 import type {FeedbackTicket} from '../../packages/ui/src/utils/feedback-service';
 
 const wrappers:VueWrapper[]=[];
@@ -21,7 +21,7 @@ it('shows full history totals and emits requested pages without using loaded row
 });
 
 it('keeps intake status filtering and server pagination as separate events',async()=>{
-  const wrapper=mount(IntakeTasksView,{props:{intakeDrafts:[draft('second-page')],ocrStatus:null,session:null,refreshing:false,installingOcr:false,page:2,total:41,pageSize:20,status:'all'}});wrappers.push(wrapper);
+  const wrapper=mount(IntakeTasksView,{props:{intakeDrafts:[draft('second-page')],ocrStatus:null,session:null,refreshing:false,page:2,total:41,pageSize:20,status:'all'}});wrappers.push(wrapper);
   expect(wrapper.text()).toContain('共 41 条');
   await loadNext(wrapper);
   expect(wrapper.emitted('update:page')).toEqual([[3]]);
@@ -29,7 +29,10 @@ it('keeps intake status filtering and server pagination as separate events',asyn
   expect(wrapper.emitted('update:status')).toEqual([['processing']]);
   await wrapper.setProps({status:'completed',intakeDrafts:[],total:0});
   expect(wrapper.text()).toContain('暂无这类录入任务');
-  expect(wrapper.find('nav[aria-label="录入任务分页"]').exists()).toBe(false);
+  const placeholder=wrapper.get('nav[aria-label="录入任务分页"]');
+  expect(placeholder.text()).toBe('');
+  expect(placeholder.find('button').exists()).toBe(false);
+  expect(placeholder.attributes('aria-busy')).toBe('false');
 });
 
 it('paginates each reminder section independently and keeps pending tasks on their server page',async()=>{
@@ -73,11 +76,28 @@ it('shows failed pending-task loading with a retry action instead of an empty su
 });
 
 it('keeps intake-list errors visible and retries the current filter instead of showing an empty result',async()=>{
-  const wrapper=mount(IntakeTasksView,{props:{intakeDrafts:[],ocrStatus:null,session:null,refreshing:false,installingOcr:false,status:'completed',intakeError:'录入任务加载失败'}});wrappers.push(wrapper);
+  const wrapper=mount(IntakeTasksView,{props:{intakeDrafts:[],ocrStatus:null,session:null,refreshing:false,status:'completed',intakeError:'录入任务加载失败'}});wrappers.push(wrapper);
   expect(wrapper.get('[role="alert"]').text()).toContain('录入任务加载失败');
   expect(wrapper.text()).not.toContain('暂无这类录入任务');
   await wrapper.get('[role="alert"] button').trigger('click');
   expect(wrapper.emitted('retry-intakes')).toEqual([[]]);
   await wrapper.setProps({refreshing:true});
   expect(wrapper.get('[role="alert"] button').attributes('disabled')).toBeDefined();
+});
+
+
+it('keeps drafts accessible without OCR and limits runtime settings to admins',async()=>{
+  const wrapper=mount(IntakeTasksView,{props:{
+    intakeDrafts:[draft('offline')], refreshing:false,
+    ocrStatus:{worker:{ready:false}} as OcrStatus,
+    session:{isAdmin:false,authenticated:true} as SessionUser
+  }});
+  wrappers.push(wrapper);
+  expect(wrapper.text()).toContain('录入offline');
+  expect(wrapper.get('.ocr-hint').text()).toContain('请联系管理员');
+  await wrapper.get('.ocr-hint button').trigger('click');
+  expect(wrapper.emitted('open-manual')).toHaveLength(1);
+  await wrapper.setProps({session:{isAdmin:true} as SessionUser});
+  await wrapper.get('.ocr-hint button:last-of-type').trigger('click');
+  expect(wrapper.emitted('open-runtime')).toHaveLength(1);
 });

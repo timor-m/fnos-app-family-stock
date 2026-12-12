@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import BarcodeSettings from "./BarcodeSettings.vue";
 import NavigationSettings from "./NavigationSettings.vue";
 import type {NavigationId} from "../utils/mobile-navigation";
 import {useTheme} from "../composables/useTheme";
 import { computed, ref } from "vue";
 import StoragePlacePhoto from "./StoragePlacePhoto.vue";
-import { Moon, Sun, Info, Lightbulb, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import { ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
@@ -15,7 +16,7 @@ import PushSettingsPanel from "./PushSettingsPanel.vue";
 import RuntimeStatusPanel from "./RuntimeStatusPanel.vue";
 import type { AiStatus, Dashboard, Family, FamilyMember, Location, OcrStatus, SessionUser, StoragePlace, SystemStatus } from "../types/api";
 
-type ProfileSection = "navigation" | "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account" | "trash";
+type ProfileSection = "barcode" | "navigation" | "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account" | "trash";
 type ManageMode =
   | "create-family"
   | "rename-family"
@@ -282,6 +283,14 @@ function locationInventoryCount(locationId: string) {
         </section>
       </article>
 
+      <article v-if="!expandedProfileSection || expandedProfileSection === 'barcode'" class="data-section settings-menu-item">
+        <button v-if="!expandedProfileSection" type="button" class="profile-entry" @click="emit('toggle-profile-section','barcode')">
+          <ScanBarcode :size="19" />
+          <div><strong>商品数据源</strong><span>条码联网查询与 API Key</span></div>
+          <ChevronRight :size="16" />
+        </button>
+        <div v-else class="profile-panel"><BarcodeSettings /></div>
+      </article>
       <article v-if="canManageFamily && (!expandedProfileSection || expandedProfileSection === 'push')" class="data-section settings-menu-item">
         <button
           class="profile-entry"

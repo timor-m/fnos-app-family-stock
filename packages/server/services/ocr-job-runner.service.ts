@@ -368,7 +368,7 @@ class OcrJobRunner {
       SELECT
         SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+        SUM(CASE WHEN status = 'failed' AND finished_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS failed
       FROM processing_jobs
       WHERE job_type = 'ocr'
     `).get() as { queued: number | null; processing: number | null; failed: number | null };

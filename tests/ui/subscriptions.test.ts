@@ -149,3 +149,24 @@ it('keeps the subscription summary compact with the status filter alongside and 
  expect(header.findAll('p')).toHaveLength(1);
  expect(header.text()).not.toContain('续费提醒沿用');expect(header.text()).not.toContain('记录会员');
 });
+
+it('opens subscription actions without inline expansion and restores focus on Escape',async()=>{
+ const w=mount(SubscriptionCard,{attachTo:document.body,props:{item:item(),canManage:true}});
+ wrappers.push(w);
+ const trigger=w.get('.more-trigger'),panel=w.get('.card-popover');
+ expect(panel.isVisible()).toBe(false);
+ await trigger.trigger('click');
+ expect(trigger.attributes('aria-expanded')).toBe('true');
+ expect(document.activeElement).toBe(panel.get('button').element);
+ await panel.trigger('keydown',{key:'Escape'});
+ expect(panel.isVisible()).toBe(false);
+ expect(document.activeElement).toBe(trigger.element);
+ await trigger.trigger('click');
+ document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+ await flushPromises();
+ expect(panel.isVisible()).toBe(false);
+ await trigger.trigger('click');
+ await panel.get('.remove-record').trigger('click');
+ expect(panel.isVisible()).toBe(false);
+ expect(w.emitted('delete')).toHaveLength(1);
+});

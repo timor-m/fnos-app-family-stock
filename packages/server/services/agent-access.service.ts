@@ -108,7 +108,7 @@ export function agentCallLogs(user:RequestUser, query:Record<string,unknown> = {
  const limit=query.limit===undefined?20:Number(query.limit), offset=query.offset===undefined?0:Number(query.offset);
  if(!Number.isInteger(limit)||limit<1||limit>50||!Number.isInteger(offset)||offset<0||offset>1000000) agentError("分页参数无效");
  const status=String(query.status||''),tool=String(query.tool||''),search=String(query.search||'').trim();
- if(status&&!['success','failed'].includes(status)) agentError("调用状态无效");
+ if(status&&!['success','failed','rejected','conflict'].includes(status)) agentError("调用状态无效");
  if(search.length>80||tool.length>80) agentError("筛选内容过长");
  const where=['g.user_id=?'],params:any[]=[user.id];
  if(status){where.push('l.status=?');params.push(status);}
@@ -122,6 +122,6 @@ export function agentCallLogs(user:RequestUser, query:Record<string,unknown> = {
 }
 export function limitAgentCalls(grant:AgentGrant,tool:string) {
  const since=new Date(Date.now()-60000).toISOString(); const write=tool.startsWith('prepare_');
- const row=getDatabase().prepare(`SELECT COUNT(*) AS total FROM agent_call_logs WHERE grant_id=? AND created_at>? ${write?"AND tool LIKE 'prepare_%'":""}`).get(grant.id,since) as {total:number};
+ const row=getDatabase().prepare(`SELECT COUNT(*) AS total FROM agent_call_logs WHERE grant_id=? AND created_at>? AND tool<>'decide_operation' ${write?"AND tool LIKE 'prepare_%'":""}`).get(grant.id,since) as {total:number};
  if(row.total>=(write?10:60)) agentError("请求过于频繁，请在一分钟后重试",429);
 }

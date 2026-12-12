@@ -113,6 +113,29 @@ it('uploads multipart images through the Docker browser-request check without lo
     expect(wrapper.get<HTMLInputElement>('input[placeholder="请输入或确认商品名称"]').element.value).toBe('新药');
     const brand=wrapper.findAll('label').find(label=>label.text()==='品牌')!;
     expect(brand.get<HTMLInputElement>('input').element.value).toBe('用户手改品牌');
+
+    // A failed second shot must not drop the previously saved image or submit a partial draft.
+    await wrapper.findAll('[aria-label="拍照模式"] button')[1].trigger('click');
+    const label=wrapper.findAll<HTMLInputElement>('.image-picker input')[1];
+    const labelFile=new File(['label'],'ingredients.png',{type:'image/png'});
+    Object.defineProperty(label.element,'files',{value:[labelFile],configurable:true});
+    api.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({
+      ...draft,media:[{id:'photo',imageRole:'product'},{id:'label',imageRole:'label'}]
+    });
+    await label.trigger('change');await flushPromises();
+    const failed=UploadRequest.sent;
+    failed.onerror?.();await flushPromises();
+    expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('.image-picker img').attributes('src')).toBe('blob:upload-photo');
+    await wrapper.get('.upload-retry').trigger('click');await flushPromises();
+    const retry=UploadRequest.sent;
+    expect(retry).not.toBe(failed);
+    expect(retry.body?.get('imageRole')).toBe('label');
+    expect(retry.body?.get('image')).toBe(labelFile);
+    retry.onload?.();await flushPromises();
+    expect(wrapper.findAll('.image-picker img')).toHaveLength(2);
+    expect(wrapper.find('.upload-error').exists()).toBe(false);
+    expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeUndefined();
   } finally { wrapper.unmount();vi.unstubAllGlobals(); }
 });
 
@@ -134,4 +157,45 @@ it('cancels the old item and clears recognition when switching items', async () 
     expect(wrapper.find('.photo-replace-item').exists()).toBe(false);
     expect(wrapper.getComponent(PhotoIntakeModal).emitted('updated')).toBeDefined();
   } finally {wrapper.unmount();}
+});
+
+it.each(['draft','queued','ocr_processing','ai_processing','failed'])('allows immediate manual confirmation during %s',async status=>{
+ const api=vi.mocked(request);api.mockReset();
+ api.mockResolvedValueOnce({id:'early',version:1,status,processingStage:status==='draft'?'waiting_runtime':status,locationId:'home',categoryId:'food',userValues:{},media:[],jobs:[],ocrResults:[],candidates:[]}).mockResolvedValue({});
+ const wrapper=mount(PhotoIntakeModal,{props:{open:false,family:null,categories:[],selectedLocationId:'home',intakeId:'early'},global:{stubs:{Teleport:true}}});
+ try{
+  await wrapper.setProps({open:true});await flushPromises();
+  await wrapper.get('input[placeholder="请输入或确认商品名称"]').setValue('牛奶');
+  await wrapper.get('form').trigger('submit');await flushPromises();
+  expect(api).toHaveBeenCalledWith('intakes/early/complete',expect.objectContaining({body:expect.stringContaining('牛奶')}));
+  expect(wrapper.emitted('completed')).toHaveLength(1);
+ }finally{wrapper.unmount();}
+});
+
+it('carries manual values into photo intake and drops only unchanged lookup values on rescan', async () => {
+  const wrapper = mount(PhotoIntakeModal, {
+    props: {
+      open:false, family:{id:'f',name:'家',role:'owner',memberCount:1,locations:[]},
+      categories:[], selectedLocationId:'home', intakeId:'', preset:{name:'手填商品'}
+    },
+    global:{stubs:{Teleport:true}}
+  });
+  try {
+    await wrapper.setProps({open:true});
+    const name = () => wrapper.get<HTMLInputElement>('input[placeholder="请输入或确认商品名称"]');
+    expect(name().element.value).toBe('手填商品');
+    const lookup = wrapper.getComponent({name:'BarcodeLookup'});
+    lookup.vm.$emit('update:modelValue','00123450');
+    lookup.vm.$emit('select',{name:'牛奶',brand:'原品牌',productId:'milk'});
+    await flushPromises();
+    expect(name().element.value).toBe('牛奶');
+    const brand = wrapper.get<HTMLInputElement>('input[maxlength="50"]');
+    expect(brand.element.value).toBe('原品牌');
+    await brand.setValue('手动修改');
+    wrapper.getComponent({name:"BarcodeLookup"}).vm.$emit('update:modelValue','00123457');
+    await flushPromises();
+    expect(name().element.value).toBe('');
+    expect(wrapper.get<HTMLInputElement>('input[maxlength="50"]').element.value).toBe('手动修改');
+    expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeDefined();
+  } finally { wrapper.unmount(); }
 });

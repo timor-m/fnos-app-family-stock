@@ -1,3 +1,4 @@
+import type {HomePreferences,HomeStats} from '../../../shared/home';
 import type {MaintenanceReminder} from '../../../shared/assets';
 import type {AssetSummary,WarrantyReminder} from "../../../shared/assets";
 import type {WardrobeItem} from '../../../shared/wardrobe';
@@ -124,7 +125,7 @@ export type LowStockItem = {
   threshold: number;
 };
 
-export type InventoryGroup={earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type InventoryGroup={completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type AssetType = 'all' | 'physical' | 'subscription';
 export type Subscription = {
   id: string;
@@ -134,6 +135,7 @@ export type Subscription = {
   currency: string;
   cycle: string;
   nextPaymentDate: string;
+  renewalDate?: string | null;
   platformUrl: string;
   cancelUrl: string;
   notes: string;
@@ -143,6 +145,8 @@ export type Subscription = {
   version: number;
 };
 export type Dashboard = {
+  homePreferences?:HomePreferences;
+  homeStats?:HomeStats;
   warrantyReminders?:WarrantyReminder[];
   maintenanceReminders?:MaintenanceReminder[];
   subscriptions?: Subscription[];

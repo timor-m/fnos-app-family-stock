@@ -1,3 +1,4 @@
+import {homeStats,readHome} from './home.service';
 import {maintenanceReminders} from './maintenance.service';
 import {assetReminders} from "./asset.service";
 import {inventorySelect,hydrateInventory,type InventoryRow} from "./inventory-read.service";
@@ -179,6 +180,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
 
   return {
     summary,
+    homePreferences:readHome(user,familyId),
+    homeStats:homeStats(inventory),
     warrantyReminders:assetReminders(user,familyId,locationId),
     maintenanceReminders:maintenanceReminders(user,familyId,locationId),
     subscriptions:listSubscriptions(user,familyId).filter(item=>item.status==='active'),

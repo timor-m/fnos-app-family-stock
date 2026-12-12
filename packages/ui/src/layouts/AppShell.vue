@@ -53,7 +53,9 @@
 
     <main class="workspace">
       <header class="topbar" :class="{'search-disabled':activeView==='locations'}">
-        <div class="mobile-brand"><img :src="appIcon" alt="" /><strong>家藏</strong></div>
+        <div class="mobile-brand">
+          <slot name="mobile-brand"><img :src="appIcon" alt="" /><strong>家藏</strong></slot>
+        </div>
         <FormSelect
           v-if="showMobileFamilySwitcher"
           v-model="familyModel"
@@ -63,7 +65,7 @@
           aria-label="选择当前家庭"
           placeholder="选择家庭"
         />
-        <GlobalSearch v-if="activeView!=='locations'" :key="activeView" :family-id="selectedFamilyId" :family-name="currentFamily?.name" @select="emit('select-search-result',$event)"/>
+        <GlobalSearch v-model:recent="recent" @create="emit('open-intake',{name:$event})" :compact="mobileHeader" v-if="activeView!=='locations'" :key="activeView" :family-id="selectedFamilyId" :family-name="currentFamily?.name" @select="emit('select-search-result',$event)"/>
 
         <div class="topbar-actions">
           <label v-if="activeView !== 'inventory' && activeView !== 'wardrobe'" class="location-select">
@@ -75,7 +77,8 @@
               aria-label="筛选地点"
             />
           </label>
-          <button class="notification-button" type="button" aria-label="查看消息通知" title="查看消息通知" @click="emit('open-messages')">
+          <slot name="mobile-tools" />
+          <button v-if="!$slots['mobile-tools'] || activeView !== 'messages'" class="notification-button" type="button" aria-label="查看消息通知" title="查看消息通知" @click="emit('open-messages')">
             <Bell :size="16" />
             <span v-if="hasNotifications" class="notification-dot"></span>
           </button>
@@ -83,9 +86,9 @@
             <PackagePlus :size="18" />
             <span>文字录入</span>
           </button>
-          <button v-if="activeView!=='wardrobe'" class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-photo-intake')">
-            <Camera :size="18" />
-            <span>拍照录入</span>
+          <button v-if="activeView!=='wardrobe'" class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-add')">
+            <Plus :size="18" />
+            <span>新增物品</span>
           </button>
         </div>
       </header>
@@ -123,7 +126,6 @@ import {
   Shirt,
   Bell,
   Boxes,
-  Camera,
   Clock3,
   CreditCard,
   Database,
@@ -145,6 +147,7 @@ const props = defineProps<{
   mobileNavigation?:NavigationId[];
   wardrobeCanEdit?:boolean;
   activeView: ViewKey;
+  mobileHeader?: boolean;
   families: Family[];
   selectedFamilyId: string;
   currentFamily: Family | null;
@@ -160,7 +163,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: "navigate", view: ViewKey): void;
-  (event: "open-intake"): void;
+  (event: "open-intake", preset?:{name:string}): void;
   (event: "open-messages"): void;
   (event: "open-add"): void;
   (event: "open-photo-intake"): void;
@@ -230,6 +233,13 @@ onBeforeUnmount(stopNavTipTimer);
 const activeSubscriptions=computed(()=>(props.dashboard?.subscriptions||[]).filter(item=>item.status==='active'));
 const expiryCount=computed(()=>(props.dashboard?.expiring?.length??((props.dashboard?.summary.expiringCount||0)+(props.dashboard?.summary.expiredCount||0)))+activeSubscriptions.value.filter(item=>{const days=subscriptionDays(item.nextPaymentDate);return days!==null&&days<=30;}).length);
 const familyOptions = computed(() => props.families.map(family => ({ value: family.id, label: family.name })));
+// Session only. Re-query names on selection instead of caching permission-sensitive rows.
+const recent = ref<{queries:string[];names:string[]}>({queries:[],names:[]});
+function clearRecent(){recent.value={queries:[],names:[]};}
+watch(()=>props.selectedFamilyId,clearRecent);
+window.addEventListener('family-stock-session-changing',clearRecent);
+onBeforeUnmount(()=>window.removeEventListener('family-stock-session-changing',clearRecent));
+
 const familyModel = computed({
   get: () => props.selectedFamilyId,
   set: (value: string) => emit("update:selectedFamilyId", value)

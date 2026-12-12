@@ -185,5 +185,5 @@ async function createPlace(name: string) {
 .where-selected-place{display:flex;gap:8px;align-items:center;min-width:0}.where-selected-place>.form-select{flex:1;min-width:0}
 .where-place-option{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;min-width:0}.where-place-option.selected{background:var(--green-soft)}.where-place-option>.form-select-option{flex:1;min-width:0;width:auto;padding:7px 4px;background:transparent;border-radius:6px;white-space:normal}.where-place-option .form-select-option>span{white-space:normal;overflow-wrap:anywhere}
 .where-place-photo-placeholder{display:grid;place-items:center;flex-shrink:0;width:38px;height:38px;border-radius:6px;background:var(--surface-soft);color:var(--muted)}
-@media(max-width:760px){.where-choices .where-choice>button{font-size:11px;padding:4px 7px}.where-place-option{padding:5px 6px}.where-place-option>.form-select-option{min-height:36px}}
+@media(max-width:760px){.where-choices .where-choice>button{font-size:var(--type-caption);padding:4px 7px}.where-place-option{padding:5px 6px}.where-place-option>.form-select-option{min-height:36px}}
 </style>

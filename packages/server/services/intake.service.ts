@@ -468,6 +468,7 @@ export async function saveIntakeImage(input: {
     `).all(input.intakeId,previous?.id || "") as Array<{key:string;valueJson:string}>;
     const values = parseJson<Record<string,unknown>>(currentDraft.userValuesJson,{});
     for (const candidate of obsolete) {
+      if (Array.isArray(values.manualFields) && values.manualFields.includes(candidate.key)) continue;
       const value = parseJson<unknown>(candidate.valueJson,null);
       if (JSON.stringify(values[candidate.key]) === JSON.stringify(value)) delete values[candidate.key];
       if (candidate.key === "shelfLife" && value && typeof value === "object") {
@@ -758,10 +759,6 @@ export function completeIntake(
   if (draft.status === "cancelled") {
     throw createError({ statusCode: 409, statusMessage: "该草稿已取消" });
   }
-  if (!["needs_review", "failed"].includes(draft.status)) {
-    throw createError({ statusCode: 409, statusMessage: "识别任务尚未完成，暂不能确认入库" });
-  }
-
   const existingValues = parseJson<Record<string, unknown>>(draft.userValuesJson, {});
   const submittedValues =
     body.values && typeof body.values === "object" && !Array.isArray(body.values) ? body.values : {};
@@ -792,6 +789,16 @@ export function completeIntake(
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    const active = db.prepare(`
+      UPDATE intake_drafts SET review_required=0
+      WHERE id=? AND version=? AND status NOT IN ('completed','cancelled')
+    `).run(intakeId,draft.version);
+    if (!active.changes) throw createError({statusCode:409,statusMessage:"草稿已更新，请重新核对"});
+    db.prepare(`UPDATE processing_jobs SET status='cancelled',stage='superseded',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')`).run(intakeId);
+    db.prepare(`UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=?
+      AND status IN ('queued','processing')`).run(intakeId);
     stockResult = createManualStockIn(input, user, { manageTransaction: false });
     if (acceptedIds.length) {
       const accept = db.prepare(`
@@ -821,7 +828,7 @@ export function completeIntake(
         version = version + 1,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(input.locationId, input.categoryId, JSON.stringify(values), intakeId);
+    `).run(input.locationId, input.categoryId, JSON.stringify({...values,stockResult}), intakeId);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
