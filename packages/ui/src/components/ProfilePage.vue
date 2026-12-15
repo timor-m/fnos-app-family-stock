@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import LocationTree from './LocationTree.vue';
 import BarcodeSettings from "./BarcodeSettings.vue";
 import NavigationSettings from "./NavigationSettings.vue";
 import type {NavigationId} from "../utils/mobile-navigation";
 import {useTheme} from "../composables/useTheme";
 import { computed, ref } from "vue";
-import StoragePlacePhoto from "./StoragePlacePhoto.vue";
 import { ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
@@ -70,6 +70,8 @@ function openFamilyManagement(family:Family,mode:ManageMode,target?:{id:string;n
  emit('open-management',mode,{id:target?.id||'',name:target?.name||'',parentName:target?.parentName,familyId:family.id});
 }
 
+const selectedTreeLocation=ref('');
+
 function memberRoleLabel(role: FamilyMember["role"]) {
   if (role === "owner") return "所有者";
   if (role === "admin") return "管理员";
@@ -101,7 +103,6 @@ function locationInventoryCount(locationId: string) {
 
     <section class="settings-menu" aria-label="我的配置">
       <p v-if="!isAppAdmin && expandedProfileSection && ['runtime','agent','agentLogs'].includes(expandedProfileSection)" class="form-warning" role="status">仅应用管理员可查看此页面。</p>
-      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('open-guide')"><Lightbulb :size="19"/><div><strong>使用引导</strong><span>重新查看 OCR、AI 与家庭配置引导</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','navigation')"><Pencil :size="19"/><div><strong>导航设置</strong><span>自定义触屏底部入口与顺序</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="expandedProfileSection==='navigation'" class="data-section settings-menu-item"><div class="profile-panel"><NavigationSettings :model-value="mobileNavigation" @update:model-value="emit('update:mobileNavigation',$event)"/></div></article>
       <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>
@@ -123,7 +124,7 @@ function locationInventoryCount(locationId: string) {
           <ShieldCheck :size="19" />
           <div>
             <strong>家庭分组</strong>
-            <span>{{ families.length }} 个家庭 · 成员、地点与存放位置</span>
+            <span>{{ families.length }} 个家庭 · 成员、位置树</span>
           </div>
           <ChevronRight :size="16" />
         </button>
@@ -146,7 +147,7 @@ function locationInventoryCount(locationId: string) {
                 <div class="family-avatar"><Home :size="20" /></div>
                 <div class="family-summary-main">
                   <strong>{{ family.name }}</strong>
-                  <span>{{ family.memberCount }} 位成员 · {{ family.locations.length }} 个地点</span>
+                  <span>{{ family.memberCount }} 位成员 · {{ family.locations.length }} 个位置</span>
                 </div>
                 <span class="family-badges"><span class="role-chip">{{ familyRoleLabel(family.role) }}</span><span v-if="family.id === selectedFamilyId" class="default-chip">当前</span></span>
                 <ChevronDown :class="{ expanded: expandedFamilyTreeId === family.id }" :size="16" />
@@ -197,85 +198,24 @@ function locationInventoryCount(locationId: string) {
         <section v-if="familyTab==='locations'" class="family-locations location-panel">
           <header class="section-heading">
             <div>
-              <h3>地点与存放位置</h3>
-              <p>{{family.name}} · {{family.locations.length}} 个地点</p>
+              <h3>位置树</h3>
+              <p>{{family.name}} · {{family.locations.length}} 个位置</p>
             </div>
             <button v-if="canManage(family)" class="secondary-action" type="button" @click="openFamilyManagement(family, 'create-location')">
               <MapPin :size="16" />
-              新增地点
+              新增位置
             </button>
           </header>
 
-          <p v-if="!family.locations.length" class="settings-empty">还没有地点，添加房屋或仓储地点后，再整理柜子、冰箱等存放位置。</p>
-          <div class="location-list">
-            <div v-for="location in family.locations || []" :key="location.id" class="location-card-group">
-              <article>
-                <div class="location-icon"><Home v-if="location.kind === 'home'" :size="20" /><MapPin v-else :size="20" /></div>
-                <div class="location-main">
-                  <div>
-                    <strong>{{ location.name }}</strong>
-                    <span v-if="location.isDefault" class="default-chip">默认</span>
-                  </div>
-                  <span><template v-if="locationInventoryCount(location.id)!==null">{{ locationInventoryCount(location.id) }} 个有效批次 · </template>{{ location.storagePlaces?.length || 0 }} 个细分位置</span>
-                </div>
-                <div v-if="canManage(family)" class="location-actions">
-                  <button
-                    class="secondary-action compact-add-place"
-                    type="button"
-                    @click="openFamilyManagement(family, 'create-storage-place', { id: location.id, name: '', parentName: location.name })"
-                  >
-                    <Plus :size="14" />
-                    新增位置
-                  </button>
-                  <button
-                    class="icon-button subtle"
-                    type="button"
-                    :aria-label="`重命名 ${location.name}`"
-                    :title="`重命名 ${location.name}`"
-                    @click="openFamilyManagement(family, 'rename-location', location)"
-                  >
-                    <Pencil :size="16" />
-                  </button>
-                  <button
-                    class="icon-button subtle danger-button"
-                    type="button"
-                    :aria-label="`删除 ${location.name}`"
-                    :title="`删除 ${location.name}`"
-                    @click="emit('remove-location', location)"
-                  >
-                    <Trash2 :size="16" />
-                  </button>
-                </div>
-              </article>
-
-              <p v-if="!location.storagePlaces?.length" class="settings-empty location-empty">还没有细分位置，可添加柜子、冰箱或储物层架。</p>
-              <div v-else class="storage-places-row">
-                <span v-for="place in location.storagePlaces" :key="place.id" class="storage-place-tag" :class="{readonly:!canManage(family)}">
-                  <StoragePlacePhoto v-if="place.hasPhoto" :place="place" :description="location.name"/><span v-else class="storage-place-photo-placeholder" aria-hidden="true"><Camera :size="17"/></span>
-                  <span>{{ place.name }}</span>
-                  <button
-                    type="button"
-                    v-if="canManage(family)"
-                    :aria-label="`编辑 ${place.name}`"
-                    :title="`编辑 ${place.name}`"
-                    @click="openFamilyManagement(family, 'rename-storage-place', { id: place.id, name: place.name, parentName: location.name })"
-                  >
-                    <Pencil :size="12" />
-                  </button>
-                  <button
-                    type="button"
-                    class="danger"
-                    v-if="canManage(family)"
-                    :aria-label="`删除 ${place.name}`"
-                    :title="`删除 ${place.name}`"
-                    @click="emit('remove-storage-place', place, location)"
-                  >
-                    <Trash2 :size="12" />
-                  </button>
-                </span>
-              </div>
-            </div>
-          </div>
+          <p v-if="!family.locations.length" class="settings-empty">还没有位置，可添加客厅、卧室、柜子等位置。</p>
+          <LocationTree :key="family.id" v-model="selectedTreeLocation" :locations="family.locations" :label="`${family.name}位置树`">
+            <template #meta="{node}"><span v-if="node.isDefault" class="default-chip">默认</span><span v-if="locationInventoryCount(node.id)!==null">{{locationInventoryCount(node.id)}} 批</span></template>
+            <template v-if="canManage(family)" #actions="{node}">
+              <button type="button" class="icon-button subtle" :aria-label="`在 ${node.nodeName||node.name} 下新增位置`" title="新增下级" @click="openFamilyManagement(family,'create-storage-place',{id:node.id,name:'',parentName:node.name})"><Plus :size="15"/></button>
+              <button type="button" class="icon-button subtle" :aria-label="`编辑 ${node.nodeName||node.name}`" title="编辑名称、上级与照片" @click="openFamilyManagement(family,'rename-location',{id:node.id,name:node.nodeName||node.name})"><Pencil :size="15"/></button>
+              <button type="button" class="icon-button subtle danger-button" :aria-label="`删除 ${node.nodeName||node.name}`" title="删除位置" @click="emit('remove-location',node)"><Trash2 :size="15"/></button>
+            </template>
+          </LocationTree>
         </section>
               </div>
             </article>
@@ -375,7 +315,7 @@ function locationInventoryCount(locationId: string) {
       </article>
       <article v-if="!expandedProfileSection || expandedProfileSection === 'about'" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section', 'about')"><Info :size="19" /><div><strong>关于</strong><span>应用版本、运行环境与源代码</span></div><ChevronRight :size="16" /></button>
-        <div v-if="expandedProfileSection === 'about'" class="profile-panel"><AboutPanel /></div>
+        <div v-if="expandedProfileSection === 'about'" class="profile-panel"><AboutPanel @open-guide="emit('open-guide')" /></div>
       </article>
     </section>
 

@@ -1,6 +1,6 @@
-export const schemaVersion = 15;
+export const schemaVersion = 17;
 
-export const schemaSql = `
+export const legacySchemaSql = `
 CREATE TABLE IF NOT EXISTS wardrobe_profiles (
  id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL COLLATE NOCASE,gender TEXT NOT NULL DEFAULT 'unisex',version INTEGER NOT NULL DEFAULT 1,
  deleted_at TEXT,deleted_by TEXT REFERENCES users(id),deleted_name TEXT,trash_revision INTEGER NOT NULL DEFAULT 0,
@@ -420,6 +420,36 @@ CREATE INDEX IF NOT EXISTS ai_extraction_runs_intake_idx
 CREATE INDEX IF NOT EXISTS ai_extraction_runs_stats_idx
   ON ai_extraction_runs(created_at, status);
 `;
+
+export const schemaSql = legacySchemaSql
+  .replace("cycle IN ('weekly','monthly','quarterly','yearly')", "cycle IN ('weekly','monthly','quarterly','yearly','lifetime')")
+  .replace('next_payment_date TEXT NOT NULL', 'next_payment_date TEXT')
+  .replace(' name TEXT NOT NULL, amount_cents', ` category_key TEXT NOT NULL DEFAULT 'other',auto_renew INTEGER NOT NULL DEFAULT 0 CHECK(auto_renew IN(0,1)),
+ reminder_days INTEGER CHECK(reminder_days IS NULL OR reminder_days BETWEEN 0 AND 365),is_trial INTEGER NOT NULL DEFAULT 0 CHECK(is_trial IN(0,1)),trial_ends_on TEXT,
+ name TEXT NOT NULL, amount_cents`)
+  .replace(/CREATE TABLE IF NOT EXISTS storage_places \([\s\S]*?\n\);/, '')
+  .replace('  storage_place_id TEXT REFERENCES storage_places(id),\n', '')
+  .replace('  kind TEXT NOT NULL DEFAULT \'home\',', `  parent_id TEXT REFERENCES locations(id),
+  photo_path TEXT,
+  photo_sha256 TEXT,
+  photo_version INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'home',`)
+  .replace('  UNIQUE (family_id, name)', '  CHECK (parent_id IS NULL OR parent_id != id)')
+  + `
+CREATE UNIQUE INDEX IF NOT EXISTS locations_root_name ON locations(family_id,name) WHERE parent_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS locations_child_name ON locations(parent_id,name) WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS locations_parent ON locations(parent_id);
+CREATE TABLE IF NOT EXISTS subscription_payments (
+ id TEXT PRIMARY KEY,subscription_id TEXT NOT NULL,
+ family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+ subscription_name TEXT NOT NULL,category_key TEXT NOT NULL DEFAULT 'other',amount_cents INTEGER NOT NULL CHECK(amount_cents>=0),currency TEXT NOT NULL,
+ paid_at TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',source TEXT NOT NULL CHECK(source IN ('renewal','manual')),
+ request_id TEXT NOT NULL,created_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(family_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS subscription_payments_family_date ON subscription_payments(family_id,paid_at,id);
+`;
+
 
 export const systemCategories = [
   {

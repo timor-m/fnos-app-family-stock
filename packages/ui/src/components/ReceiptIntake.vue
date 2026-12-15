@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import ModalFrame from "./form/ModalFrame.vue";
+import LocationTreePicker from "./form/LocationTreePicker.vue";
 import { request } from "../utils/api";
 import { useConfirm } from "../composables/useConfirm";
 import type { Family, Category } from "../types/api";
@@ -12,12 +13,6 @@ type Line = { name: string; quantity: number; amount: number | ""; unit: string;
 type Result = { lines: string[]; digest: string; rows: Line[]; warning: string };
 const location = ref(
   props.family.locations.find((l) => l.isDefault)?.id || props.family.locations[0]?.id || "",
-);
-const places = computed(() =>
-  props.family.locations.flatMap((l) => [
-    { id: l.id, name: l.name },
-    ...l.storagePlaces.map((p) => ({ id: l.id + "/" + p.id, name: l.name + " · " + p.name })),
-  ]),
 );
 const busy = ref(false),
   ai = ref(false),
@@ -188,11 +183,7 @@ async function submit() {
             <div class="pair">
               <label class="field">购买日期<input type="date" v-model="purchasedAt" /></label>
               <label class="field">渠道<input v-model.trim="channel" maxlength="80" /></label>
-              <label class="field"
-                >默认位置<select v-model="location">
-                  <option v-for="p in places" :key="p.id" :value="p.id">{{ p.name }}</option>
-                </select></label
-              >
+              <div class="field"><span>默认位置</span><LocationTreePicker v-model="location" :locations="family.locations" aria-label="小票默认位置" :disabled="busy"/></div>
               <button
                 type="button"
                 class="secondary-action"
@@ -249,11 +240,7 @@ async function submit() {
                 <label class="field"
                   >行金额（元）<input type="number" v-model.number="r.amount" step="0.01"
                 /></label>
-                <label class="field"
-                  >位置<select v-model="r.place">
-                    <option v-for="p in places" :key="p.id" :value="p.id">{{ p.name }}</option>
-                  </select></label
-                >
+                <div class="field"><span>位置</span><LocationTreePicker v-model="r.place" :locations="family.locations" :aria-label="`第 ${i+1} 项存放位置`" :disabled="busy"/></div>
                 <label
                   v-if="categories.find((c) => c.id === r.categoryId)?.fields.expirationEnabled"
                   class="field"

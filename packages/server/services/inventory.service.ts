@@ -1,3 +1,4 @@
+import {resolveLocation,locationPathSql} from './location-tree.service';
 import {recordRecycleEvent} from './trash.service';
 import {initializeStockAsset,parseAssetInput} from "./asset.service";
 import type {AssetInput} from "../../shared/assets";
@@ -38,6 +39,7 @@ export type ManualStockInInput = {
 };
 
 export type InventoryBatchUpdateInput = {
+  locationId?: string;
   updateProduct?: boolean;
   categoryId: string;
   storagePlaceId?: string | null;
@@ -294,6 +296,7 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
   return {
     updateProduct:body.updateProduct!==false,
     categoryId,
+    locationId: optionalText(body.locationId) || undefined,
     storagePlaceId: optionalText(body.storagePlaceId),
     name,
     brand: optionalText(body.brand),
@@ -317,6 +320,7 @@ export function createManualStockIn(
   options: { manageTransaction?: boolean } = {}
 ) {
   const db = getDatabase();
+  input={...input,locationId:resolveLocation(input.locationId,input.storagePlaceId),storagePlaceId:null};
   const manageTransaction = options.manageTransaction !== false;
   const location = db.prepare(`
     SELECT 1
@@ -330,18 +334,6 @@ export function createManualStockIn(
       statusCode: 404,
       statusMessage: "家庭、地点或品类不存在"
     });
-  }
-
-  let storagePlaceId: string | null = input.storagePlaceId ?? null;
-  if (storagePlaceId) {
-    const place = db.prepare(`
-      SELECT 1
-      FROM storage_places
-      WHERE id = ? AND location_id = ?
-    `).get(storagePlaceId, input.locationId);
-    if (!place) {
-      storagePlaceId = null;
-    }
   }
 
   let existingProductId: string | null = null;
@@ -408,16 +400,15 @@ export function createManualStockIn(
 
     db.prepare(`
       INSERT INTO inventory_batches (
-        id, product_id, location_id, storage_place_id, current_quantity, unit,
+        id, product_id, location_id, current_quantity, unit,
         purchased_at, production_date, shelf_life_value, shelf_life_unit,
         expiration_date, unit_price, channel
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       batchId,
       productId,
       input.locationId,
-      storagePlaceId,
       input.quantity,
       input.unit,
       input.purchasedAt ?? null,
@@ -520,22 +511,9 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       });
     }
 
-    let storagePlaceId: string | null = input.storagePlaceId ?? null;
-    if (storagePlaceId) {
-      const place = db.prepare(`
-        SELECT 1
-        FROM storage_places
-        WHERE id = ? AND location_id = ?
-      `).get(storagePlaceId, batch.locationId);
-      if (!place) {
-        storagePlaceId = null;
-      }
-    }
-
-    if(deviceDates){
-      const originalPlace=db.prepare('SELECT storage_place_id AS id FROM inventory_batches WHERE id=?').get(batchId) as {id:string|null};
-      if(storagePlaceId!==originalPlace.id)throw createError({statusCode:409,statusMessage:'请在设备详情中移动设备，以保留位置变更记录'});
-    }
+    const locationId=resolveLocation(input.locationId||batch.locationId,input.storagePlaceId);
+    if(!db.prepare('SELECT 1 FROM locations WHERE id=? AND family_id=?').get(locationId,batch.familyId))throw createError({statusCode:404,statusMessage:'位置不存在'});
+    if(deviceDates&&locationId!==batch.locationId)throw createError({statusCode:409,statusMessage:'请在设备详情中移动设备，以保留位置变更记录'});
 
     if(input.updateProduct!==false) db.prepare(`
       UPDATE products
@@ -561,7 +539,7 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
 
     db.prepare(`
       UPDATE inventory_batches
-      SET storage_place_id = ?,
+      SET location_id = ?,
           unit = ?,
           purchased_at = ?,
           production_date = ?,
@@ -573,7 +551,7 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
-      storagePlaceId,
+      locationId,
       input.unit,
       input.purchasedAt ?? null,
       input.productionDate ?? null,
@@ -679,7 +657,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         b.product_id AS productId,
         p.family_id AS familyId,
         b.location_id AS locationId,
-        b.storage_place_id AS storagePlaceId,
+        NULL AS storagePlaceId,
         b.current_quantity AS currentQuantity,
         b.unit,
         b.purchased_at AS purchasedAt,
@@ -779,7 +757,8 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
       `).run(resultingQuantity, depletedStatus, batch.batchId);
 
       if (input.operationType === "transfer") {
-        if (input.toLocationId === batch.locationId) {
+        const toLocationId=resolveLocation(input.toLocationId,input.toStoragePlaceId);
+        if (toLocationId === batch.locationId) {
           throw createError({
             statusCode: 400,
             statusMessage: "目标地点不能与当前地点相同"
@@ -790,7 +769,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           SELECT 1
           FROM locations
           WHERE id = ? AND family_id = ?
-        `).get(input.toLocationId, batch.familyId);
+        `).get(toLocationId, batch.familyId);
         if (!destination) {
           throw createError({
             statusCode: 404,
@@ -798,31 +777,18 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           });
         }
 
-        let toStoragePlaceId: string | null = input.toStoragePlaceId ?? null;
-        if (toStoragePlaceId) {
-          const place = db.prepare(`
-            SELECT 1
-            FROM storage_places
-            WHERE id = ? AND location_id = ?
-          `).get(toStoragePlaceId, input.toLocationId);
-          if (!place) {
-            toStoragePlaceId = null;
-          }
-        }
-
         destinationBatchId = createId("batch");
         db.prepare(`
           INSERT INTO inventory_batches (
-            id, product_id, location_id, storage_place_id, current_quantity, unit,
+            id, product_id, location_id, current_quantity, unit,
             purchased_at, production_date, shelf_life_value, shelf_life_unit,
             expiration_date, unit_price, channel, status
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
         `).run(
           destinationBatchId,
           batch.productId,
-          input.toLocationId,
-          toStoragePlaceId,
+          toLocationId,
           input.quantity,
           batch.unit,
           batch.purchasedAt,
@@ -852,7 +818,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           input.quantity,
           batch.unit,
           batch.locationId,
-          input.toLocationId,
+          toLocationId,
           input.reason,
           user.id
         );
@@ -870,7 +836,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           input.quantity,
           batch.unit,
           batch.locationId,
-          input.toLocationId,
+          toLocationId,
           input.reason,
           user.id
         );
@@ -985,9 +951,9 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
       c.name AS categoryName,
       c.system_key AS categoryKey,
       tx.from_location_id AS fromLocationId,
-      from_location.name AS fromLocationName,
+      ${locationPathSql('from_location')} AS fromLocationName,
       tx.to_location_id AS toLocationId,
-      to_location.name AS toLocationName,
+      ${locationPathSql('to_location')} AS toLocationName,
       b.expiration_date AS expirationDate,
       b.unit_price AS unitPrice,
       b.channel

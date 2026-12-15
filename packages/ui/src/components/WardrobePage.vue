@@ -4,7 +4,7 @@ import {allowedSorts} from '../composables/useSortPreference';
 import CardActions from './CardActions.vue';
 import {useRecycleBin} from '../composables/useRecycleBin';
 import type {TrashReceipt} from '../../../shared/trash';
-import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,toRef,watch} from 'vue';
+import {computed,nextTick,onActivated,onBeforeUnmount,onMounted,ref,shallowRef,toRef,watch} from 'vue';
 import {Shirt,Plus,Pencil,Trash2,Tag,Layers,Camera,Check,SlidersHorizontal,Settings2,X} from '@lucide/vue';
 import {wardrobeCategories,wardrobeCategory,wardrobeSeasons,wardrobeGenders,currentWardrobeSeason,type WardrobeSharing,type WardrobeProfile,type WardrobeEntry,type WardrobeItem,type WardrobeBrand,type WardrobeOutfit,type WardrobeGender,type WardrobeSeason} from '../../../shared/wardrobe';
 import type {PageResult} from '../types/api';
@@ -50,7 +50,7 @@ function revealSelectedCategory(){
  }
  updateCategoryOverflow();
 }
-watch(categoryStrip,el=>{categoryResize?.disconnect();if(el&&typeof ResizeObserver!=='undefined'){categoryResize=new ResizeObserver(revealSelectedCategory);categoryResize.observe(el);}revealSelectedCategory();},{flush:'post'});
+watch(categoryStrip,el=>{categoryResize?.disconnect();if(el&&typeof ResizeObserver!=='undefined'){categoryResize=new ResizeObserver(()=>{if(!pending.value&&!loadingProfiles.value)revealSelectedCategory();});categoryResize.observe(el);}revealSelectedCategory();},{flush:'post'});
 watch(category,revealSelectedCategory,{flush:'post'});
 onMounted(()=>{if(typeof ResizeObserver==='undefined')window.addEventListener('resize',revealSelectedCategory);});
 onBeforeUnmount(()=>{categoryResize?.disconnect();window.removeEventListener('resize',revealSelectedCategory);});
@@ -165,6 +165,7 @@ async function load(target=page.value,append=false,restoreTop?:number){
 function resetList(){if(!wardrobeFiltersReady||restoringWardrobeFilters)return;sequence++;controller?.abort();entries.value=[];page.value=1;total.value=0;error.value='';void load(1);}
 watch([profileId,tab],()=>{if(!wardrobeFiltersReady||restoringWardrobeFilters)return;category.value='';gender.value='all';brandFilter.value=null;resetList();});
 watch(profileId,()=>{if(categoryStrip.value&&window.matchMedia('(max-width: 760px)').matches)categoryStrip.value.scrollLeft=0;updateCategoryOverflow();},{flush:'post'});
+onActivated(()=>{void nextTick(()=>{if(categoryStrip.value)updateCategoryOverflow();});});
 watch([season,category,gender,brandFilter],resetList);
 watch(sort,()=>{window.scrollTo({top:0});resetList();});
 watch(imageFile,file=>{if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value=file?URL.createObjectURL(file):'';});

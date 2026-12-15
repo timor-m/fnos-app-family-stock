@@ -1,3 +1,4 @@
+import {locationPathSql} from './location-tree.service';
 import {getAssetSummary} from "./asset.service";
 import {getAppConfig} from "../utils/runtime-config";
 import {getMedicineSummary} from "./medicine-summary.service";
@@ -51,9 +52,9 @@ export const inventorySelect = `
       b.current_quantity AS quantity,
       b.unit,
       l.id AS locationId,
-      l.name AS locationName,
-      sp.id AS storagePlaceId,
-      sp.name AS storagePlaceName,
+      ${locationPathSql('l')} AS locationName,
+      NULL AS storagePlaceId,
+      NULL AS storagePlaceName,
       b.purchased_at AS purchasedAt,
       b.production_date AS productionDate,
       b.shelf_life_value AS shelfLifeValue,
@@ -74,7 +75,7 @@ export const inventorySelect = `
     JOIN products p ON p.id = b.product_id
     JOIN category_templates c ON c.id = p.category_id
     JOIN locations l ON l.id = b.location_id
-    LEFT JOIN storage_places sp ON sp.id = b.storage_place_id
+
     LEFT JOIN inventory_transactions entry_tx
       ON entry_tx.id = (
         SELECT it.id

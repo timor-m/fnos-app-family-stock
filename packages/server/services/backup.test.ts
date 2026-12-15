@@ -17,6 +17,8 @@ test('complete backup, validation, same-install restore, migration handoff and r
   const {getDatabase,closeDatabaseForRestore}=await import('../database/client.ts');
   const service=await import('./backup.service.ts');
   const wardrobe=await import('./wardrobe.service.ts');
+  const subscriptions=await import('./subscription.service.ts');
+  const billing=await import('./subscription-billing.service.ts');
   const archive=await import('./backup-archive.ts');
   const journal=await import('../database/restore-journal.ts');
   const {encryptAiSecret,decryptAiSecret}=await import('./ai-secret.service.ts');
@@ -55,6 +57,8 @@ test('complete backup, validation, same-install restore, migration handoff and r
     const stock=createManualStockIn(input,oldUser);medicineBatch=stock.batchId;
     const setup=actOnMedicine(oldUser,stock.batchId,{action:'setup',packageCount:2,unitsPerStock:100,baseUnit:'毫升',packageKind:'瓶'});
     actOnMedicine(oldUser,stock.batchId,{action:'open',packageId:setup.packages[0].id,openedAt:'2026-01-01',openedDays:10});
+    const purchase=subscriptions.saveSubscription(oldUser,{familyId:'default-family',name:'终身软件备份',amount:'199.00',currency:'CNY',cycle:'lifetime',status:'active',categoryKey:'software'});
+    subscriptions.recordSubscriptionPayment(oldUser,purchase.id,{amount:'199.00',paidAt:'2026-01-01',requestId:'backup-lifetime-payment'});
     const encrypted=encryptAiSecret('private-test-api-key');putSetting('ai.extraction',{enabled:true,providers:{custom:{apiKeyEncrypted:encrypted}}});
     putSetting('agent.access',{enabled:false});putSetting('push_notification_settings',{enabled:true,webhookUrlEncrypted:encryptAiSecret('https://example.invalid/hook')});
     db.prepare("INSERT INTO agent_grants(id,user_id,family_id,name,scopes_json,token_hash,token_hint,created_at,expires_at) VALUES('old-grant','1000','default-family','旧授权','[]','hash','hint','2026-01-01','2099-01-01')").run();
@@ -78,7 +82,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const job=await completed(initial);assert.equal(job.status,'complete',job.error);backupId=job.result!.backupId as string;
       originalArchive=service.backupDownload(admin,backupId).path;
       const stage=join(storage,'test-inspected');const manifest=await archive.validateArchive(originalArchive,stage);
-      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,15);
+      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,17);
       assert(manifest.files.some(row=>row.path==='secrets/ai-settings.key'));assert(manifest.files.some(row=>row.path==='images/draft/photo.jpg'));
       assert(!manifest.files.some(row=>/ocr-venv|models|logs|^auth\//.test(row.path)));
       assert.equal(readFileSync(join(stage,'images','draft','photo.jpg')).toString(),image.toString());
@@ -104,6 +108,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const status=await completed(service.restoreBackup(admin,{validationId,mode:'same',confirmation:'恢复数据'}));assert.equal(status.status,'complete',status.error);
       db=live();assert.equal((db.prepare('SELECT COUNT(*) AS n FROM products').get() as {n:number}).n,1);
       assert.equal(getFamilyRole(oldUser,'default-family'),'owner');assert.equal(decryptAiSecret(encrypted),'private-test-api-key');
+      assert.equal(subscriptions.findSubscription(oldUser,purchase.id).nextPaymentDate,null);assert.equal(billing.subscriptionStatistics(oldUser,'default-family',{year:2026}).actualTotalCents,19900);
       assert.equal(wardrobe.getWardrobeRecord(oldUser,'items',wardrobeItem.id).name,'私人物品');
       assert.equal(wardrobe.getWardrobeRecord({...oldUser,id:'2000'},'profiles',wardrobeProfile.id).access,'view');
       assert.equal(wardrobe.getWardrobeRecord(admin,'profiles',wardrobeProfile.id).access,'view');
@@ -124,6 +129,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       assert(operator.id.startsWith('historical-'));assert.equal(operator.name,'旧设备用户');assert.notEqual(operator.id,'1000');
       assert.equal((db.prepare("SELECT display_name AS name FROM users WHERE id='1000'").get() as {name:string}).name,'新设备管理员');
       assert.equal(decryptAiSecret(encrypted),'private-test-api-key');assert.equal(getMedicineLifecycle(migratedAdmin,medicineBatch).packages.length,2);
+      const restored=subscriptions.publicSubscription(subscriptions.findSubscription(migratedAdmin,purchase.id));assert.equal(restored.cycle,'lifetime');assert.equal(restored.nextPaymentDate,null);assert.equal(restored.renewalDate,null);const costs=billing.subscriptionStatistics(migratedAdmin,'default-family',{year:2026});assert.equal(costs.actualTotalCents,19900);assert.equal(costs.monthlyBudgetCents,0);assert.equal(costs.forecastTotalCents,0);assert.equal(billing.listSubscriptionPayments(migratedAdmin,'default-family').total,1);
     });
     await t.test('migrated personal wardrobes require explicit assignment and cannot be seized again',()=>{
       assert.throws(()=>wardrobe.getWardrobeRecord(migratedAdmin,'items',wardrobeItem.id),/不存在/);

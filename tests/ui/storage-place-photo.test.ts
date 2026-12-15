@@ -22,10 +22,10 @@ it('rejects unsupported or oversized photos without replacing the existing previ
  const large=new File(['x'],'large.jpg',{type:'image/jpeg'});Object.defineProperty(large,'size',{value:8*1024**2+1});await choose(w,large);expect(w.get('[role=alert]').text()).toContain('8 MB');expect(w.findComponent(ManagementModal).props('photoFile')).toBeNull();
 });
 it('shows location photos to family members and opens an accessible full-size preview',async()=>{
- const place={id:'drawer',name:'厨房抽屉',hasPhoto:true,photoVersion:2},location={id:'home',name:'家中',kind:'home',isDefault:true,storagePlaces:[place,{id:'shelf',name:'无照片柜子'}]},family={id:'family',name:'家庭',role:'member',memberCount:2,locations:[location]};
+ const place={id:'drawer',name:'厨房抽屉',hasPhoto:true,photoVersion:2},location={id:'home',name:'家中',kind:'home',isDefault:true,storagePlaces:[place,{id:'shelf',name:'无照片柜子'}]},family={id:'family',name:'家庭',role:'member',memberCount:2,locations:[{...location,storagePlaces:[]},{...place,nodeName:place.name,name:'家中 / '+place.name,parentId:'home',storagePlaces:[]},{id:'shelf',name:'家中 / 无照片柜子',nodeName:'无照片柜子',parentId:'home',storagePlaces:[]}]};
  const props={profileName:'成员',profileUid:'member',profileRoleLabel:'成员',session:null,currentFamily:family,families:[family],familyMembers:{},canManageFamily:false,expandedProfileSection:'locations',expandedFamilyTreeId:'family',selectedFamilyId:'family',dashboard:null,refreshing:false,ocrStatus:null,aiStatus:null,systemStatus:null};
  const w=mount(ProfilePage,{props:props as any,global:{stubs:{Teleport:true}}});wrappers.push(w);
- expect(w.get('.storage-place-photo img').attributes('src')).toContain('storage-places/drawer/photo?v=2');expect(w.findAll('.storage-place-photo-placeholder')).toHaveLength(1);
+ expect(w.get('.storage-place-photo img').attributes('src')).toContain('storage-places/drawer/photo?v=2');expect(w.text()).toContain('无照片柜子');
  await w.get('[aria-label="查看 厨房抽屉 的照片"]').trigger('click');expect(w.get('[role=dialog]').attributes('aria-labelledby')).toBeTruthy();expect(w.get('.storage-photo-viewer-body img').attributes('alt')).toBe('家中 · 厨房抽屉');
  await w.get('[role=dialog] [aria-label="关闭"]').trigger('click');expect(w.find('[role=dialog]').exists()).toBe(false);
 });

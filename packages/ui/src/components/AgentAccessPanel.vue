@@ -9,6 +9,7 @@ import { useConfirm } from '../composables/useConfirm';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges';
 import PageSkeleton from './PageSkeleton.vue';
 import ModalFrame from './form/ModalFrame.vue';
+import {subscriptionCategoryLabel} from '../../../shared/subscriptions';
 import FormSelect from './form/FormSelect.vue';
 import ListPagination from './ListPagination.vue';
 const props=defineProps<{families:Array<{id:string;name:string}>;selectedFamilyId:string}>();
@@ -74,15 +75,19 @@ async function revoke(grant:Grant){if(!await askConfirm({title:`撤销「${grant
 function readable(op:Operation){const s=op.summary;if(s.resourceType==='subscription')return `${s.displayName||s.after?.name||'订阅'} · ${subscriptionActions[s.action]||'订阅变更'}`;return !s.operationType?`${s.displayName||s.name} · 入库 ${s.quantity} ${s.unit} · ${s.locationName||s.locationId}`:`${s.displayName||'物品'} · ${({consume:'消耗',discard:'丢弃',transfer:'移动'} as Record<string,string>)[s.operationType]} ${s.quantity} ${s.unit||''} · ${s.locationName||''} · ${s.beforeQuantity} → ${s.afterQuantity}${s.toLocationName?' · 移至 '+s.toLocationName:''}${s.reason?' · '+s.reason:''}`;}
 
 const subscriptionActions:Record<string,string>={create:'新增订阅',update:'编辑订阅',renew:'登记续费',cancel:'取消订阅'};
-const subscriptionFields=[['name','订阅名称'],['amountCents','每期费用'],['cycle','付费周期'],['nextPaymentDate','下次付费日期'],['platformUrl','使用平台网址'],['cancelUrl','退订网址'],['notes','备注'],['status','状态']];
+const subscriptionFields=[['categoryKey','分类'],['autoRenew','自动续费'],['isTrial','免费试用'],['trialEndsOn','试用结束日期'],['reminderDays','提前提醒'],['name','订阅名称'],['amountCents','每期费用'],['cycle','付费周期'],['nextPaymentDate','下次付费日期'],['platformUrl','使用平台网址'],['cancelUrl','退订网址'],['notes','备注'],['status','状态']];
 function subscriptionValue(value:Record<string,any>,key:string):string{
+ if(value.cycle==='lifetime'&&['autoRenew','isTrial','trialEndsOn','reminderDays','nextPaymentDate'].includes(key))return '不适用（买断 / 终身）';
+ if(key==='categoryKey')return subscriptionCategoryLabel(value.categoryKey);
+ if(key==='autoRenew'||key==='isTrial')return value[key]?'是':'否';
+ if(key==='reminderDays')return value[key]==null?'跟随全局设置':`提前 ${value[key]} 天`;
  if(key==='amountCents')return Number.isFinite(value.amountCents)?`${value.currency||''} ${(value.amountCents/100).toFixed(2)}`.trim():'未填写';
- if(key==='cycle')return ({weekly:'每周',monthly:'每月',quarterly:'每季度',yearly:'每年'} as Record<string,string>)[value.cycle]||'未填写';
+ if(key==='cycle')return ({weekly:'每周',monthly:'每月',quarterly:'每季度',yearly:'每年',lifetime:'买断 / 终身'} as Record<string,string>)[value.cycle]||'未填写';
  if(key==='status')return ({active:'使用中',cancelled:'已取消'} as Record<string,string>)[value.status]||'未填写';
  return String(value[key]||'未填写');
 }
 function subscriptionRows(op:Operation){return subscriptionFields.map(([key,label])=>({key,label,before:op.summary.before?subscriptionValue(op.summary.before,key):null,after:subscriptionValue(op.summary.after||{},key)}));}
-function subscriptionNotice(op:Operation){return op.summary.action==='renew'?'仅登记续费并推进下次付费日期，不会实际扣款。':op.summary.action==='cancel'?'仅取消家藏中的订阅记录和提醒，不会替你在服务商退订。':'';}
+function subscriptionNotice(op:Operation){return op.summary.action==='renew'?'将按当前价格和确认当天记录一笔已付费用，推进下次付费日期；试用会转为付费状态，不会实际扣款。':op.summary.action==='cancel'?'仅取消家藏中的订阅记录和提醒，不会替你在服务商退订。':'';}
 async function decide(op:Operation,approve:boolean){
  const subscription=op.summary.resourceType==='subscription';
  const summary=subscription?`${readable(op)}；${subscriptionValue(op.summary.after||{},'amountCents')} / ${subscriptionValue(op.summary.after||{},'cycle')}；下次付费：${subscriptionValue(op.summary.after||{},'nextPaymentDate')}。${subscriptionNotice(op)}`:readable(op);

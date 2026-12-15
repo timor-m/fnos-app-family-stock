@@ -132,13 +132,13 @@ npm run download:fnpack
 npm run pack:fpk
 ```
 
-设备侧：
+首次安装可在设备侧使用 `appcenter-cli install-fpk`。本机已安装同名应用时，直接执行该命令会提示应用已存在而不完成覆盖升级；工作区自动部署应使用已配置 sudo 白名单的受控工具：
 
 ```bash
-appcenter-cli install-fpk fnos-app-family-stock.fpk
-appcenter-cli start fnos-app-family-stock
-appcenter-cli stop fnos-app-family-stock
+sudo /usr/local/bin/fnos-app-deploy fnos-app-family-stock /vol1/1000/Workspace/fnos-app-family-stock/dist/<本次版本安装包>.fpk
 ```
+
+该工具执行“卸载旧版（`wizard_data_action=keep` 保留数据）→ 安装指定包 → 启动”。部署后核对 `/var/apps/fnos-app-family-stock/manifest` 中的版本、服务进程和网关 Socket；不要仅凭“Application is installed”认定升级成功。
 
 发布前必须验证：
 

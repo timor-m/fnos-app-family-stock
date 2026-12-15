@@ -19,7 +19,7 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
    const {migrateDatabase}=await import('../database/client.ts');
    db.exec('DROP TABLE wardrobe_profile_shares;DELETE FROM schema_migrations WHERE version>11;INSERT OR IGNORE INTO schema_migrations(version)VALUES(11)');
    migrateDatabase(db);
-   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,15);
+   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,17);
    assert.equal(w.listWardrobeProfiles(owner).length,2);assert.equal(w.listWardrobeProfiles(owner)[0].sharing?.mode,'private');
    assert.throws(()=>w.getWardrobeRecord(other,'profiles',profile.id),/不存在/);
   });
@@ -131,7 +131,7 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
   });
   await t.test('backs up wardrobe photos and logos and detects a corrupted image reference',async()=>{
    const job=backup.exportBackup(owner);let status:any;for(let i=0;i<600;i++){status=backup.backupJob(owner,job.id);if(status.status!=='running')break;await new Promise(r=>setTimeout(r,10));}assert.equal(status.status,'complete',status.error);
-   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,15);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
+   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,17);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
    const file=(db.prepare('SELECT image_path path FROM wardrobe_items WHERE id=?').get(item.id) as any).path;writeFileSync(join(stage,'images',file),'corrupt');const bad=join(root,'bad.tar.gz');await archive.makeArchive(stage,bad,manifest.sourceId);await assert.rejects(archive.validateArchive(bad,join(root,'bad-stage')),/衣橱图片与数据库校验值不一致/);
   });
   await t.test('soft deletes wardrobes while preserving private images and temporarily hiding linked garments',()=>{

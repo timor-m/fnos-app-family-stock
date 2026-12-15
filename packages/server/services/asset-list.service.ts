@@ -1,3 +1,4 @@
+import {locationPathSql,locationIds,resolveLocation,legacyPlaceId} from './location-tree.service';
 import {createError} from 'h3';
 import {getDatabase} from '../database/client';
 import {requireFamilyAccess} from '../utils/access-control';
@@ -6,7 +7,7 @@ import {pageWindow} from '../utils/pagination';
 import {inventorySelect,hydrateInventory,type InventoryRow} from './inventory-read.service';
 import {findSubscription,publicSubscription} from './subscription.service';
 
-type Options={deviceStatus?:string;page?:unknown;pageSize?:unknown;assetType?:string;view?:string;scope?:string;sort?:string;q?:string;locationId?:string;storagePlaceId?:string;stock?:string;productId?:string;unit?:string};
+type Options={includeChildren?:boolean;deviceStatus?:string;page?:unknown;pageSize?:unknown;assetType?:string;view?:string;scope?:string;sort?:string;q?:string;locationId?:string;storagePlaceId?:string;stock?:string;productId?:string;unit?:string};
 type Entry={kind:'physical'|'subscription'|'depleted';id:string;unit:string;name:string;sortDate:string|null};
 
 /** Select and count the combined list in SQL; hydrate only the selected page. */
@@ -18,7 +19,9 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
   if(options.deviceStatus&&!['all','in_use','idle','transferred','retired'].includes(options.deviceStatus))throw createError({statusCode:400,statusMessage:'设备状态筛选无效'});
   const direction=sort.endsWith('-desc')?'DESC':'ASC';
   const order=sort.startsWith('date-')?`sortDate IS NULL,sortDate ${direction},name COLLATE NOCASE`:sort.startsWith('created-')?`sortCreated IS NULL,sortCreated ${direction},name COLLATE NOCASE`:`name COLLATE NOCASE ${direction}${expiry?',sortDate':''}`;
-  const args={familyId,deviceStatus:expiry?'':options.deviceStatus||'',today:new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}),q:(options.q||'').trim().toLowerCase(),locationId:options.locationId||'',storagePlaceId:options.storagePlaceId||'',stock:expiry?'':options.stock||'',productId:options.productId||'',unit:options.unit||'',assetType:['physical','subscription'].includes(options.assetType||'')?options.assetType!:'all'};
+  const selectedLocation=options.locationId&&options.storagePlaceId?resolveLocation(options.locationId,options.storagePlaceId):options.storagePlaceId?legacyPlaceId(options.storagePlaceId):options.locationId||'';
+  const ids=selectedLocation?locationIds(selectedLocation,options.includeChildren!==false):[];
+  const args={locationIds:JSON.stringify(ids),familyId,deviceStatus:expiry?'':options.deviceStatus||'',today:new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}),q:(options.q||'').trim().toLowerCase(),locationId:options.locationId||'',storagePlaceId:options.storagePlaceId||'',stock:expiry?'':options.stock||'',productId:options.productId||'',unit:options.unit||'',assetType:['physical','subscription'].includes(options.assetType||'')?options.assetType!:'all'};
   // The effective medicine expiry matches packageExpiry, including unknown opening dates.
   const effective=`CASE WHEN c.system_key='medicine' AND ml.batch_id IS NOT NULL THEN (
     SELECT MIN(CASE WHEN b.expiration_date IS NULL THEN NULL
@@ -32,15 +35,15 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
     AND b.expiration_date>=a.today AND (mp.seal_state!='opened' OR (mp.opened_at IS NOT NULL AND mp.opened_days IS NOT NULL AND date(mp.opened_at,'+'||mp.opened_days||' days')>=a.today))),0)
     ELSE b.current_quantity END`;
   const displayDate=expiry?'effectiveExpiry':"CASE WHEN deviceManaged=1 THEN warrantyUntil ELSE COALESCE(effectiveExpiry,warrantyUntil) END";
-  const sql=`WITH args AS (SELECT :familyId familyId,:today today,:q q,:locationId locationId,:storagePlaceId storagePlaceId,:stock stock,:productId productId,:unit unit,:assetType assetType,:deviceStatus deviceStatus),
+  const sql=`WITH args AS (SELECT :locationIds locationIds,:familyId familyId,:today today,:q q,:locationId locationId,:storagePlaceId storagePlaceId,:stock stock,:productId productId,:unit unit,:assetType assetType,:deviceStatus deviceStatus),
     batches AS (
       SELECT b.id,b.status AS batchStatus,b.product_id productId,p.name,p.brand,p.specification,p.category_id categoryId,p.default_unit defaultUnit,
-        p.low_stock_threshold threshold,b.unit,julianday(b.created_at) createdAt,b.current_quantity quantity,b.location_id locationId,b.storage_place_id storagePlaceId,
-        l.name locationName,sp.name storagePlaceName,c.name categoryName,c.system_key categoryKey,
+        p.low_stock_threshold threshold,b.unit,julianday(b.created_at) createdAt,b.current_quantity quantity,b.location_id locationId,NULL storagePlaceId,
+        ${locationPathSql('l')} locationName,NULL storagePlaceName,c.name categoryName,c.system_key categoryKey,
         COALESCE(ia.managed,0) deviceManaged,ia.device_status deviceStatus,pa.model deviceModel,ia.warranty_until warrantyUntil,
         json_extract(mpr.data_json,'$.genericName') medicineGenericName,${effective} effectiveExpiry,${available} availableQuantity
       FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id
-      JOIN locations l ON l.id=b.location_id LEFT JOIN storage_places sp ON sp.id=b.storage_place_id
+      JOIN locations l ON l.id=b.location_id
       LEFT JOIN inventory_assets ia ON ia.batch_id=b.id LEFT JOIN product_assets pa ON pa.product_id=p.id
       LEFT JOIN medicine_lots ml ON ml.batch_id=b.id LEFT JOIN medicine_profiles mpr ON mpr.product_id=p.id CROSS JOIN args a
       WHERE p.family_id=a.familyId AND p.deleted_at IS NULL AND (b.status='active' OR (a.deviceStatus!='' AND ia.managed=1))
@@ -53,8 +56,7 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
       GROUP BY p.id HAVING ROUND(COALESCE(SUM(b.availableQuantity),0),9)<=p.low_stock_threshold
     ), filtered AS (
       SELECT b.* FROM batches b CROSS JOIN args a WHERE (a.deviceStatus='' OR (b.deviceManaged=1 AND (a.deviceStatus='all' OR b.deviceStatus=a.deviceStatus)))
-      AND (a.locationId='' OR b.locationId=a.locationId)
-      AND (a.storagePlaceId='' OR b.storagePlaceId=a.storagePlaceId)
+      AND ((a.locationId='' AND a.storagePlaceId='') OR b.locationId IN (SELECT value FROM json_each(a.locationIds)))
       AND (a.q='' OR instr(lower(coalesce(b.name,'')||' '||coalesce(b.medicineGenericName,'')||' '||coalesce(b.brand,'')||' '||coalesce(b.specification,'')||' '||coalesce(b.deviceModel,'')||' '||coalesce(b.categoryName,'')||' '||coalesce(b.locationName,'')||' '||coalesce(b.storagePlaceName,'')),a.q)>0)
       ${expiry?"AND b.effectiveExpiry IS NOT NULL AND b.effectiveExpiry<=date(a.today,'+30 days')":`AND (a.stock!='low' OR b.productId IN(SELECT id FROM low_products)) AND (a.productId='' OR b.productId=a.productId) AND (a.unit='' OR b.unit=a.unit)`}
     ), physical_entries AS (
@@ -67,7 +69,7 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
       SELECT 'subscription' kind,s.id,'' unit,s.name,s.next_payment_date sortDate,julianday(s.created_at) sortCreated FROM subscriptions s CROSS JOIN args a
       WHERE s.family_id=a.familyId AND s.status='active' AND a.deviceStatus='' AND a.stock!='low'
         AND (a.q='' OR instr(lower(s.name||' '||s.notes||' '||s.platform_url),a.q)>0)
-        ${expiry?"AND s.next_payment_date<=date(a.today,'+30 days')":''}
+        ${expiry?"AND s.cycle!='lifetime' AND s.next_payment_date<=date(a.today,'+30 days')":''}
     ), entries AS (SELECT * FROM physical_entries UNION ALL SELECT * FROM subscription_entries), selected AS (
       SELECT e.* FROM entries e CROSS JOIN args a WHERE a.assetType='all' OR (a.assetType='physical' AND e.kind!='subscription') OR (a.assetType='subscription' AND e.kind='subscription')
     )`;

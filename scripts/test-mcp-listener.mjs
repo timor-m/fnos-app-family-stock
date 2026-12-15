@@ -21,6 +21,9 @@ async function socketApi(path,method='GET',body,extraHeaders={}){return new Prom
 try{
  await ready();
  if(!local){
+  const name='测试用户';
+  const session=await socketApi('session','GET',undefined,{'x-trim-username':Buffer.from(name,'utf8').toString('latin1')});
+  assert.equal(session.status,200);assert.equal(session.data.username,name);assert.equal(session.data.uid,'1000');
   for(const path of ['families','ocr/status','agent/settings'])assert.equal((await socketApi(path,'GET',undefined,{'x-trim-userid':''})).status,401);
   assert.equal((await socketApi('families','POST',{name:'不应创建的家庭'},{'x-trim-userid':''})).status,401);
   assert.equal((await socketApi('health','GET',undefined,{'x-trim-userid':''})).status,200);

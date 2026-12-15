@@ -15,7 +15,7 @@ const item=(id='first',name='第一页会员')=>({id,familyId:'family',name,amou
 const subscriptions=(rows=[item()],extra={})=>({items:rows,total:21,page:1,pageSize:20,monthlyTotals:[{currency:'CNY',amountCents:2100}],...extra});
 const account=(id='first',username='alice')=>({userId:id,username,displayName:username,isAdmin:false,disabled:false,mustChangePassword:false,families:[]});
 const accounts=(rows=[account()],extra={})=>({accounts:rows,families:[],total:11,page:1,pageSize:10,...extra});
-const options={global:{stubs:{Teleport:true}}};
+const options={global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}};
 function query(){return new URL('http://localhost/'+vi.mocked(request).mock.calls.at(-1)![0]).searchParams;}
 it('loads subscription pages and keeps total monthly costs independent of the current page',async()=>{
  vi.mocked(request).mockResolvedValueOnce(subscriptions());const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
@@ -29,7 +29,7 @@ it('resets subscription status to page one and ignores an older page response',a
  vi.mocked(request).mockResolvedValueOnce(subscriptions());const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
  let resolve!:(value:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));await loadNext(w);
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','all');await flushPromises();
- expect(query().get('page')).toBe('1');expect(query().get('status')).toBe('all');expect(w.find('input[type=search]').exists()).toBe(false);resolve(subscriptions([item('old','过期响应')],{page:2}));await flushPromises();
+ expect(query().get('page')).toBe('1');expect(query().get('status')).toBe('all');expect(w.find('[aria-label="搜索订阅"]').exists()).toBe(true);resolve(subscriptions([item('old','过期响应')],{page:2}));await flushPromises();
  expect(w.text()).toContain('搜索结果');expect(w.text()).not.toContain('过期响应');
  vi.mocked(request).mockResolvedValueOnce(subscriptions([],{total:0,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','cancelled');await flushPromises();expect(query().get('status')).toBe('cancelled');expect(query().get('page')).toBe('1');
 });

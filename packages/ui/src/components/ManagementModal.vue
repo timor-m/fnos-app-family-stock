@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Camera, Trash2, CheckCircle2, LoaderCircle, TriangleAlert } from "@lucide/vue";
-import ChoiceChips from "./form/ChoiceChips.vue";
+import LocationTreePicker from './form/LocationTreePicker.vue';
+import {locationBranchIds} from '../utils/location-tree';
+import type {Location} from '../types/api';
 import FormField from "./form/FormField.vue";
 import ModalFrame from "./form/ModalFrame.vue";
 
@@ -18,6 +20,9 @@ const props = defineProps<{
   mode: ManageMode;
   name: string;
   kind: string;
+  parentId?: string;
+  parentLocations?: Location[];
+  editingLocationId?: string;
   currentFamilyName?: string;
   parentLocationName?: string;
   submitting: boolean;
@@ -30,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: "update:name", value: string): void;
   (event: "update:kind", value: string): void;
+  (event: "update:parentId", value: string): void;
   (event: "close"): void;
   (event: "submit"): void;
   (event: "update:photoFile",file:File|null):void;
@@ -53,25 +59,26 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const title = computed(() => {
   if (props.mode === "create-family") return "新增家庭";
   if (props.mode === "rename-family") return "重命名家庭";
-  if (props.mode === "rename-location") return "重命名地点";
-  if (props.mode === "create-storage-place") return "新增细分存放位置";
+  if (props.mode === "rename-location") return "编辑位置";
+  if (props.mode === "create-storage-place") return "新增下级位置";
   if (props.mode === "rename-storage-place") return "编辑存放位置";
-  return "新增地点";
+  return "新增位置";
 });
 
+const disabledParentIds=computed(()=>props.editingLocationId?locationBranchIds(props.parentLocations||[],props.editingLocationId):[]);
 const isFamilyMode = computed(() => props.mode.includes("family"));
 const isStoragePlaceMode = computed(() => props.mode.includes("storage-place"));
 
 const helperText = computed(() => {
   if (isFamilyMode.value) return "家庭用于隔离成员和库存数据";
-  if (isStoragePlaceMode.value) return `归属于“${props.parentLocationName || "当前地点"}”，例如厨房冰箱、客厅药箱、储物间二层`;
+  if (isStoragePlaceMode.value) return `归属于“${props.parentLocationName || "当前位置"}”，可以继续添加柜子、抽屉等下级位置`;
   return `归属于${props.currentFamilyName || "当前家庭"}`;
 });
 
 const fieldLabel = computed(() => {
   if (isFamilyMode.value) return "家庭名称";
   if (isStoragePlaceMode.value) return "存放位置名称";
-  return "地点名称";
+  return "位置名称";
 });
 
 const placeholder = computed(() => {
@@ -95,7 +102,7 @@ watch(
   <ModalFrame panel-class="settings-dialog" :busy="submitting" :open="open" :title="title" :description="helperText" title-id="manage-title" compact @close="emit('close')">
     <form class="intake-form" @submit.prevent="emit('submit')">
       <div class="form-grid">
-        <div v-if="mode==='create-location'" class="field span-2 management-family"><span>所属家庭</span><strong class="management-family-name">{{currentFamilyName||'未选择家庭'}}</strong><small>地点及其存放位置对该家庭成员可见</small></div>
+        <div v-if="mode==='create-location'" class="field span-2 management-family"><span>所属家庭</span><strong class="management-family-name">{{currentFamilyName||'未选择家庭'}}</strong><small>位置对该家庭成员可见</small></div>
         <FormField :label="fieldLabel" required span>
           <input
             ref="nameInput"
@@ -107,18 +114,10 @@ watch(
             @input="emit('update:name', ($event.target as HTMLInputElement).value.trim())"
           />
         </FormField>
-        <div v-if="mode === 'create-location'" class="field span-2">
-          <span>地点类型</span>
-          <ChoiceChips
-            :model-value="kind"
-            :options="[{ value: 'home', label: '住宅' }, { value: 'storage', label: '仓储' }, { value: 'other', label: '其他' }]"
-            aria-label="地点类型"
-            @update:model-value="emit('update:kind', $event)"
-          />
-        </div>
+        <div v-if="!isFamilyMode" class="field span-2"><span>上级位置</span><LocationTreePicker :model-value="parentId||''" :locations="parentLocations||[]" empty-label="顶层位置" :disabled-ids="disabledParentIds" aria-label="上级位置" :disabled="submitting" @update:model-value="emit('update:parentId',$event)"/><small v-if="editingLocationId">当前位置及其下级不可选；选择“顶层位置”可移至最外层。</small></div>
       </div>
 
-      <section v-if="isStoragePlaceMode" class="place-photo-field" aria-label="存放位置照片">
+      <section v-if="!isFamilyMode" class="place-photo-field" aria-label="存放位置照片">
         <div class="place-photo-title"><strong>位置照片 <small>可选</small></strong><p>拍下柜子或抽屉，方便家人辨认</p></div>
         <div class="place-photo-editor"><div class="place-photo-preview"><img v-if="displayedPhoto" :src="displayedPhoto" alt="存放位置照片预览"/><Camera v-else :size="24" aria-hidden="true"/></div><div class="place-photo-tools"><label class="secondary-action" :class="{disabled:submitting}"><Camera :size="14" aria-hidden="true"/>{{displayedPhoto?'更换照片':'添加照片'}}<input type="file" accept="image/jpeg,image/png" aria-label="选择存放位置照片" :disabled="submitting" @change="choosePhoto"/></label><button v-if="displayedPhoto" class="place-photo-remove" type="button" :disabled="submitting" @click="removeSelectedPhoto"><Trash2 :size="14" aria-hidden="true"/>移除照片</button><small>JPG / PNG · 最大 8 MB<br/>保存时自动压缩</small></div></div>
         <p v-if="photoError" class="form-error" role="alert">{{photoError}}</p>

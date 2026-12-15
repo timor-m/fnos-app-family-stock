@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocationTreePicker from "./form/LocationTreePicker.vue";
 import {computed,nextTick,ref,watch} from 'vue';
 import {useUnsavedChanges} from '../composables/useUnsavedChanges';
 import ModalFrame from './form/ModalFrame.vue';
@@ -132,9 +133,9 @@ watch(opening,value=>{if(value&&!openedAt.value)openedAt.value=new Date().toLoca
                 <label class="field"><span>开封后期限（天）</span><input v-model="openedDays" type="number" min="1" max="100000" step="1" placeholder="依据说明书确认，可留空" :disabled="busy" /></label>
               </div>
               <label v-if="mode==='use'&&needsConfirmation" class="medicine-check"><input v-model="confirmed" type="checkbox" required :disabled="busy" />已核对包装状态及说明书，确认记录的是实际用量。缺失信息继续标记为待核对。</label>
-              <template v-if="mode==='move'"><label class="field"><span>目标地点</span><select v-model="destination" required :disabled="busy"><option value="" disabled>选择地点</option><option v-for="location in destinations" :key="location.id" :value="location.id">{{ location.name }}</option></select></label><label v-if="destinationPlaces.length" class="field"><span>存放位置</span><select v-model="place" :disabled="busy"><option value="">未细分</option><option v-for="position in destinationPlaces" :key="position.id" :value="position.id">{{ position.name }}</option></select></label></template>
+              <template v-if="mode==='move'"><div class="field"><span>目标位置</span><LocationTreePicker v-model="destination" :locations="locations" :disabled-ids="data?[data.batch.locationId]:[]" aria-label="移动包装的目标位置" :disabled="busy"/></div><label v-if="destinationPlaces.length" class="field"><span>存放位置</span><select v-model="place" :disabled="busy"><option value="">未细分</option><option v-for="position in destinationPlaces" :key="position.id" :value="position.id">{{ position.name }}</option></select></label></template>
               <label class="field"><span>{{ mode==='discard'||(mode==='open'&&selected.sealState==='opened')?'原因（必填）':'备注（选填）' }}</span><textarea v-model.trim="reason" maxlength="200" rows="2" :required="mode==='discard'||(mode==='open'&&selected.sealState==='opened')" :disabled="busy" /></label>
-              <button class="primary-button" type="submit" :disabled="busy || (mode==='use'&&selected.expiryState==='expired')">{{ busy?'正在保存':mode==='use'?'记录使用':mode==='discard'?'确认丢弃':mode==='move'?'移动此包装':'保存包装记录' }}</button>
+              <button class="primary-button" type="submit" :disabled="busy || (mode==='use'&&selected.expiryState==='expired') || (mode==='move'&&!destination)">{{ busy?'正在保存':mode==='use'?'记录使用':mode==='discard'?'确认丢弃':mode==='move'?'移动此包装':'保存包装记录' }}</button>
             </form>
             <details v-if="selected.status==='active'" class="medicine-more"><summary>包装管理与更多操作</summary><div class="medicine-action-buttons">
               <button type="button" class="secondary-action" :disabled="busy" @click="mode='use'">记录使用</button>

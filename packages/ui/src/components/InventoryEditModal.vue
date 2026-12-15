@@ -12,12 +12,13 @@ import ShelfLifeField from "./form/ShelfLifeField.vue";
 import WhereField from "./form/WhereField.vue";
 import UnitField from "./form/UnitField.vue";
 import { formatQuantity } from "../utils/format";
-import type { Category, InventoryItem, StoragePlace } from "../types/api";
+import type { Category, InventoryItem, StoragePlace, Location } from "../types/api";
 
 type InventoryEditForm = {
   name: string;
   brand: string;
   categoryId: string;
+  locationId: string;
   storagePlaceId: string;
   specification: string;
   ingredients: string;
@@ -38,6 +39,7 @@ const props = defineProps<{
   form: InventoryEditForm;
   categories: Category[];
   storagePlaces?: StoragePlace[];
+  locations?: Location[];
   submitting: boolean;
   error: string;
 }>();
@@ -134,10 +136,10 @@ function onPurchaseToggle(event: Event) {
       <div class="form-grid">
         <WhereField
           v-if="!item.asset?.managed"
-          :locations="[{ id: item.locationId, name: item.locationName, storagePlaces: storagePlaces || [] }]"
-          :location-id="item.locationId"
+          :locations="locations || []"
+          v-model:location-id="form.locationId"
           :place-id="form.storagePlaceId"
-          lock-location
+
           @update:place-id="form.storagePlaceId = $event"
           @created="emit('storage-place-created')"
         />

@@ -1,3 +1,4 @@
+import {validateLocationTree} from '../database/location-migration';
 import {validAssetDate} from '../../shared/assets';
 import {createHash,randomBytes} from 'node:crypto';
 import {createReadStream,createWriteStream,existsSync,readFileSync,mkdirSync,writeFileSync,chmodSync,lstatSync,readdirSync,statSync,statfsSync} from 'node:fs';
@@ -7,7 +8,7 @@ import {pipeline} from 'node:stream/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {create,entries} from 'tar';
 import metadata from '../../../package.json' with {type:'json'};
-import {schemaVersion} from '../database/schema';
+import {schemaVersion,legacySchemaSql} from '../database/schema';
 import {migrateDatabase} from '../database/client';
 import {createDecipheriv} from 'node:crypto';
 
@@ -60,6 +61,8 @@ function validateDatabaseSchema(db:DatabaseSync){
   const trusted=new DatabaseSync(':memory:');
   try{
     migrateDatabase(trusted);
+    const legacy=Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_places'").get());
+    if(legacy){trusted.exec(legacySchemaSql.match(/CREATE TABLE IF NOT EXISTS storage_places \([\s\S]*?\n\);/)![0]);trusted.exec('ALTER TABLE inventory_batches ADD COLUMN storage_place_id TEXT REFERENCES storage_places(id)');}
     const expected=new Map((trusted.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as Array<{type:string;name:string;sql:string}>).map(row=>[row.name,row]));
     const normalize=(sql:string)=>(sql||'').replace(/IF NOT EXISTS/gi,'').replace(/\s+/g,' ').trim().toLowerCase();
     for(const row of db.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").all() as Array<{type:string;name:string;sql:string}>){
@@ -83,11 +86,16 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
     validateDatabaseSchema(db);
     if((db.prepare('PRAGMA integrity_check').get() as {integrity_check:string}).integrity_check!=='ok')fail('数据库完整性校验未通过');
     if(db.prepare('PRAGMA foreign_key_check').all().length)fail('数据库关联校验未通过');
+    if((db.prepare('PRAGMA table_info(locations)').all() as Array<{name:string}>).some(c=>c.name==='parent_id'))validateLocationTree(db);
     const version=(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as {version:number}).version;
     if(!Number.isInteger(version)||version<5||version>schemaVersion||expectedVersion!==undefined&&version!==expectedVersion)fail('备份数据库版本不兼容，请使用支持此备份的应用版本');
     const hasSubscriptions=Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").get());
     const counts:Record<string,number>={};
     for(const table of ['users','families','products','inventory_batches','inventory_transactions','media_assets',...(hasSubscriptions?['subscriptions']:[])])counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscription_payments'").get()){
+      counts.subscription_payments=Number(db.prepare('SELECT COUNT(*) AS n FROM subscription_payments').get()!.n);
+      if(db.prepare(`SELECT 1 FROM subscription_payments p LEFT JOIN subscriptions s ON s.id=p.subscription_id WHERE (s.id IS NOT NULL AND p.family_id!=s.family_id) OR p.amount_cents<0 OR p.amount_cents!=CAST(p.amount_cents AS INTEGER) OR length(p.currency)!=3 OR p.paid_at NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' OR date(p.paid_at,'+0 days') IS NULL OR date(p.paid_at,'+0 days')!=p.paid_at LIMIT 1`).get())fail('订阅付费记录校验失败');
+    }
     const media=db.prepare('SELECT storage_path AS original,thumbnail_path AS thumb,sha256,mime_type AS mimeType FROM media_assets').all() as Array<{original:string;thumb:string|null;sha256:string;mimeType:string}>;
     for(const row of media){
       if(!['image/jpeg','image/png','image/webp'].includes(row.mimeType))fail('备份包含不支持的图片类型');
@@ -98,8 +106,9 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
     }
     const logos=hasSubscriptions?db.prepare('SELECT logo_path AS path,logo_sha256 AS sha256 FROM subscriptions WHERE logo_path IS NOT NULL OR logo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
     for(const logo of logos)if(typeof logo.path!=='string'||!/^subscriptions\/[a-f0-9-]{36}\.png$/.test(logo.path)||typeof logo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(logo.sha256)||!existsSync(join(root,'images',logo.path)))fail('订阅 Logo 引用缺失或无效');
-    const hasPlacePhotos=(db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>).some(column=>column.name==='photo_path');
-    const placePhotos=hasPlacePhotos?db.prepare('SELECT photo_path AS path,photo_sha256 AS sha256 FROM storage_places WHERE photo_path IS NOT NULL OR photo_sha256 IS NOT NULL').all() as Array<{path:string;sha256:string}>:[];
+    const photoTable=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_places'").get()?'storage_places':'locations';
+    const hasPlacePhotos=(db.prepare(`PRAGMA table_info(${photoTable})`).all() as Array<{name:string}>).some(column=>column.name==='photo_path');
+    const placePhotos=hasPlacePhotos?db.prepare(`SELECT photo_path AS path,photo_sha256 AS sha256 FROM ${photoTable} WHERE photo_path IS NOT NULL OR photo_sha256 IS NOT NULL`).all() as Array<{path:string;sha256:string}>:[];
     for(const photo of placePhotos)if(typeof photo.path!=='string'||!/^storage-places\/[a-f0-9-]{36}\.jpg$/.test(photo.path)||typeof photo.sha256!=='string'||!/^[a-f0-9]{64}$/.test(photo.sha256)||!existsSync(join(root,'images',photo.path)))fail('存放位置照片引用缺失或无效');
     for(const table of ['wardrobe_profiles','wardrobe_outfits'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))counts[table]=(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {count:number}).count;
     for(const table of ['product_assets','inventory_assets','asset_events']) {

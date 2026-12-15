@@ -12,6 +12,8 @@ npm run pack:fpk:dev
 
 生成 `dist/<appName>-<version>-dev.fpk` 和 SHA-256 校验文件，显式使用 `--nosign`，不需要飞牛开发者私钥或证书。两台电脑均可独立测试。内部 `app.tgz` 继续用于打包和校验，不重复上传为发布附件。
 
+飞牛安装包版本仅接受 `x.y.z[-数字]`。应用版本为 `1.1.0-beta.1` 时，打包流程自动将 manifest 的 `version` 转为 `1.1.0-1`、`sub_version` 转为 `1.1.0.1`；包文件名及应用内显示仍保留 `1.1.0-beta.1`。正式版本 `1.1.0` 无需转换。
+
 ## 正式发布
 
 GitHub Actions 的 Release 工作流使用平台签发证书签名。在本仓库 Settings → Secrets and variables → Actions 配置：

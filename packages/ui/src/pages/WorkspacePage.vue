@@ -48,6 +48,7 @@ import MessagesPage from "../components/MessagesPage.vue";
 import AddItemModal from "../components/AddItemModal.vue";
 import SetupGuideModal from "../components/SetupGuideModal.vue";
 import SubscriptionsPage from "../components/SubscriptionsPage.vue";
+import ExpensesPage from "../components/ExpensesPage.vue";
 import HomeSettings from "../components/HomeSettings.vue";
 import type {HomeAction,HomePreferences} from "../../../shared/home";
 import OverviewPage from "../components/OverviewPage.vue";
@@ -72,7 +73,7 @@ import type { AssetPage, PageResult, IntakeDraft, AssetType, Subscription, Famil
 
 const messageSettingsOpen=ref(false);
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
 type ProfileSection = "barcode" | "navigation" | "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account" | "trash";
 type ManageMode =
   | "create-family"
@@ -173,6 +174,9 @@ const manageFamilyId=ref("");
 const manageParentLocationName = ref("");
 const manageName = ref("");
 const manageKind = ref("home");
+const includeLocationChildren=ref(true);
+const manageParentId=ref('');
+const manageParentLocations=computed(()=>families.value.find(f=>f.id===manageFamilyId.value)?.locations||[]);
 const managePhotoFile=shallowRef<File|null>(null),manageRemovePhoto=ref(false),managePhotoUrl=ref(''),managePhotoVersion=ref(0);
 const stockReceipt=ref<{batchId:string;productId:string;categoryId:string;name:string;familyId:string}|null>(null);
 const assetType=ref<AssetType>('all');
@@ -252,6 +256,7 @@ const editForm = ref({
   name: "",
   brand: "",
   categoryId: "",
+  locationId: "",
   storagePlaceId: "",
   specification: "",
   ingredients: "",
@@ -299,6 +304,7 @@ const viewPathMap: Record<ViewKey, string> = {
   messages:"/messages",
   wardrobe:"/wardrobe",
   subscriptions: "/subscriptions",
+  expenses: "/expenses",
   overview: "/overview",
   inventory: "/inventory",
   history: "/history",
@@ -324,7 +330,7 @@ const profileSectionPathMap: Record<ProfileSection, string> = {
 
 function routeView() {
   const view = route.meta.view;
-  return view === "messages" || view === "wardrobe" || view === "subscriptions" || view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "intakes" || view === "locations"
+  return view === "messages" || view === "wardrobe" || view === "subscriptions" || view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "expenses" || view === "intakes" || view === "locations"
     ? view
     : "overview";
 }
@@ -426,6 +432,7 @@ const viewTitle = computed(() => {
   if(activeView.value==='messages')return '消息通知';
   if(activeView.value==='wardrobe')return '我的衣橱';
   if(activeView.value==='subscriptions')return '订阅与会员';
+  if(activeView.value==='expenses')return '费用统计';
   if (activeView.value === "locations" && expandedProfileSection.value) return {barcode:"商品数据源", trash:"回收站", navigation:"导航设置", account:"账号安全", backup:"备份与恢复", family: "家庭分组", locations: "房屋与存放位置", ai: "AI 设置", push: "推送提醒", runtime: "运行状态", about: "关于", feedback: "反馈与进度", agent: "Agent 接入", agentLogs: "调用记录" }[expandedProfileSection.value];
   if (activeView.value === "inventory") {
     return "全部库存";
@@ -454,6 +461,7 @@ const showPageHeading = computed(() => {
 
 const viewDescription = computed(() => {
   if(activeView.value==='messages')return '录入任务、库存提醒与反馈进展集中查看';
+  if(activeView.value==='expenses')return '物品购买与订阅费用按类型、地点和时间汇总';
   if(activeView.value==='wardrobe')return '衣物、品牌与搭配 · 私有或家庭共享';
   if (!currentFamily.value) {
     return session.value?.isAdmin ? "当前账号尚未创建或加入家庭分组" : "当前账号尚未加入任何家庭分组";
@@ -486,7 +494,7 @@ const positions = new Map<ViewKey, ListPosition>();
 const wardrobePosition = shallowRef<ListPosition>();
 function listFilters(view: ViewKey) {
   if (view === 'history') return JSON.stringify([selectedFamilyId.value, selectedLocationId.value]);
-  return JSON.stringify([assetPreferenceKey(), assetType.value, selectedLocationId.value, selectedStoragePlaceId.value,
+  return JSON.stringify([assetPreferenceKey(), assetType.value, selectedLocationId.value, selectedStoragePlaceId.value, includeLocationChildren.value,
     inventoryView.value, deviceStatus.value, inventoryStock.value, view === 'expiry' ? expirySort.value : inventorySort.value]);
 }
 function rememberList(view: ViewKey) {
@@ -514,14 +522,14 @@ function assetPreferenceKey(){
 }
 function saveAssetFilters(){
  const key=assetPreferenceKey();if(!key||key!==assetFilterContext||restoringAssetFilters||loading.value)return;
- writeFilterPreference(key,{assetType:assetType.value,locationId:selectedLocationId.value,storagePlaceId:selectedStoragePlaceId.value,view:inventoryView.value,deviceStatus:deviceStatus.value,stock:inventoryStock.value});
+ writeFilterPreference(key,{assetType:assetType.value,locationId:selectedLocationId.value,storagePlaceId:selectedStoragePlaceId.value,includeChildren:String(includeLocationChildren.value),view:inventoryView.value,deviceStatus:deviceStatus.value,stock:inventoryStock.value});
 }
 const denseAssets=ref(false);
 const assetTools=computed(()=>({
   preferenceKey:assetPreferenceKey(),scope:selectedFamilyId.value,assets:assetData.value.items,
   locations:currentFamily.value?.locations,pending:assetPending.value,
   mode:assetType.value==='subscription'?'none' as const:activeView.value==='expiry'||inventoryView.value==='batches'?'transfer' as const:'summary' as const,
-  filters:{assetType:assetType.value,locationId:selectedLocationId.value,storagePlaceId:selectedStoragePlaceId.value,
+  filters:{assetType:assetType.value,locationId:selectedLocationId.value,storagePlaceId:selectedStoragePlaceId.value,includeChildren:String(includeLocationChildren.value),
     view:inventoryView.value,deviceStatus:deviceStatus.value,stock:inventoryStock.value,
     sort:activeView.value==='expiry'?expirySort.value:inventorySort.value}
 }));
@@ -541,7 +549,7 @@ async function restoreAssetFilters(preset?:Record<string,string>){
  pendingDestination = undefined;
  const sequence=++filterRestoreSequence, family=currentFamily.value;
  const saved = destination
-   ? {assetType:'all', locationId:destination.locationId, storagePlaceId:'', view:'summary', deviceStatus:'', stock:destination.low?'low':''}
+   ? {assetType:'all', locationId:destination.locationId, storagePlaceId:'', includeChildren:'true', view:'summary', deviceStatus:'', stock:destination.low?'low':''}
    : preset ?? readFilterPreference(key);
  restoringAssetFilters=true;assetFilterContext='';
  if(preset){
@@ -551,7 +559,10 @@ async function restoreAssetFilters(preset?:Record<string,string>){
  }
  assetType.value=['all','physical','subscription'].includes(String(saved.assetType))?saved.assetType as AssetType:'all';
  selectedLocationId.value=family?.locations.some(location=>location.id===saved.locationId)?String(saved.locationId):'';
- selectedStoragePlaceId.value=family?.locations.find(location=>location.id===selectedLocationId.value)?.storagePlaces.some(place=>place.id===saved.storagePlaceId)?String(saved.storagePlaceId):'';
+ const oldPlaceId=family?.legacyStoragePlaceIds?.[String(saved.storagePlaceId)]||saved.storagePlaceId;
+ if(selectedLocationId.value&&oldPlaceId&&family?.locations.some(l=>l.id===oldPlaceId))selectedLocationId.value=String(oldPlaceId);
+ selectedStoragePlaceId.value='';
+ includeLocationChildren.value=String(saved.includeChildren)!=='false';
  inventoryView.value=activeView.value==='inventory'&&saved.view==='batches'?'batches':'summary';
  deviceStatus.value=activeView.value==='inventory'&&['all','in_use','idle','transferred','retired'].includes(String(saved.deviceStatus))?String(saved.deviceStatus):'';
  inventoryStock.value=activeView.value==='inventory'&&assetType.value!=='subscription'&&saved.stock==='low'?'low':'';
@@ -565,16 +576,17 @@ async function resetCurrentFilters(){
  if(activeView.value==='wardrobe'){await wardrobePage.value?.resetFilters();return;}
  if(!canResetCurrentFilters.value||restoringAssetFilters)return;
  restoringAssetFilters=true;filterRestoreSequence++;assetSequence++;assetController?.abort();assetPending.value=false;assetPageNumber.value=1;assetData.value=emptyAssetPage();
- deviceStatus.value='';assetType.value='all';selectedLocationId.value='';selectedStoragePlaceId.value='';inventoryStock.value='';inventoryView.value='summary';inventoryProduct.value='';inventoryUnit.value='';selectedInventoryName.value='';
+ includeLocationChildren.value=true;deviceStatus.value='';assetType.value='all';selectedLocationId.value='';selectedStoragePlaceId.value='';inventoryStock.value='';inventoryView.value='summary';inventoryProduct.value='';inventoryUnit.value='';selectedInventoryName.value='';
  await nextTick();restoringAssetFilters=false;assetFilterContext=assetPreferenceKey();saveAssetFilters();window.scrollTo({top:0});await guarded(()=>loadDashboard(false));
 }
+watch(includeLocationChildren,()=>{if(restoringAssetFilters)return;saveAssetFilters();assetPageNumber.value=1;void guarded(()=>loadAssetList(1));});
 watch([assetType,inventoryView,deviceStatus,selectedLocationId,selectedStoragePlaceId,inventoryStock],saveAssetFilters,{flush:'post'});
 
 async function loadAssetList(page=assetPageNumber.value,append=false, restoreTop?:number) {
   if(!['inventory','expiry'].includes(activeView.value)||!selectedFamilyId.value)return;
   const sequence=++assetSequence,familyId=selectedFamilyId.value,scope=activeView.value;
   assetController?.abort();assetController=new AbortController();assetPending.value=true;assetError.value='';
-  const params=new URLSearchParams({familyId,page:String(page),pageSize:'20',scope,view:inventoryView.value,assetType:assetType.value});
+  const params=new URLSearchParams({includeChildren:String(includeLocationChildren.value),familyId,page:String(page),pageSize:'20',scope,view:inventoryView.value,assetType:assetType.value});
   if(scope==='inventory'&&deviceStatus.value)params.set('deviceStatus',deviceStatus.value);
   params.set('sort',scope==='expiry'?expirySort.value:inventorySort.value);
   if(selectedLocationId.value)params.set('locationId',selectedLocationId.value);
@@ -866,13 +878,15 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
   intakeSequence.value++;
   const defaults = rememberIntake.value && !preset?.productId ? saved : {};
   const locations = currentFamily.value?.locations ?? [];
-  const location = [preset?.locationId, selectedLocationId.value, defaults.locationId]
+  let location = [preset?.locationId, selectedLocationId.value, defaults.locationId]
     .map(id => locations.find(entry => entry.id === id)).find(Boolean)
     ?? locations.find(entry => entry.isDefault) ?? locations[0];
   const placeId = preset?.locationId ? preset.storagePlaceId
     : selectedLocationId.value ? selectedStoragePlaceId.value
     : location?.id === defaults.locationId ? defaults.storagePlaceId : "";
-  const place = location?.storagePlaces?.find(entry => entry.id === placeId);
+  const migratedPlace=currentFamily.value?.legacyStoragePlaceIds?.[String(placeId)]||placeId;
+  const place=locations.find(entry=>entry.id===migratedPlace);
+  if(place&&location){let parent:typeof location|undefined=place;while(parent&&parent.id!==location.id)parent=locations.find(l=>l.id===parent?.parentId);if(parent)location=place;}
   const categoryId = preset?.categoryId || (preset?.name ? undefined : defaults.categoryId);
   const defaultCategory = categories.value.find(category => category.id === categoryId)
     ?? categories.value.find(category => category.key === "other") ?? categories.value[0];
@@ -886,7 +900,7 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
     brand: preset?.brand || "",
     categoryId: defaultCategory?.id || "",
     locationId: location?.id || "",
-    storagePlaceId: place?.id || "",
+    storagePlaceId: "",
     quantity: preset?.quantity || 1,
     unit: preset?.unit || defaultCategory?.fields.defaultUnit || "件",
     specification: preset?.specification || "",
@@ -995,7 +1009,7 @@ async function changeSubscription(item:Subscription,kind:'renew'|'delete'){
  if(subscriptionBusyId.value||!canManageFamily.value)return;
  if(!await askConfirm(subscriptionConfirmation(item,kind)))return;
  const familyId=selectedFamilyId.value;if(item.familyId!==familyId)return;subscriptionBusyId.value=item.id;
- try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(selectedFamilyId.value!==familyId)return;await loadDashboard(false);showToast(kind==='renew'?'下次续费日期已更新':'订阅已删除');}catch(err){if(selectedFamilyId.value===familyId)showToast(err instanceof Error?err.message:'订阅操作失败','error');}finally{subscriptionBusyId.value='';}
+ try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(selectedFamilyId.value!==familyId)return;await loadDashboard(false);showToast(kind==='renew'?'续费与付款已记录':'订阅已删除');}catch(err){if(selectedFamilyId.value===familyId)showToast(err instanceof Error?err.message:'订阅操作失败','error');}finally{subscriptionBusyId.value='';}
 }
 watch(assetType,value=>{if(restoringAssetFilters)return;if(value!=='physical'&&inventoryProduct.value){inventoryProduct.value='';inventoryUnit.value='';inventoryView.value='summary';void guarded(()=>loadDashboard(false));}});
 
@@ -1093,9 +1107,11 @@ function openManagement(mode: ManageMode, target?: { id: string; name: string; p
   manageParentLocationName.value = target?.parentName || "";
   manageName.value = target?.name || "";
   manageKind.value = "home";
+  const managedLocation=families.value.find(f=>f.id===manageFamilyId.value)?.locations.find(l=>l.id===target?.id);
+  manageParentId.value=mode==='create-storage-place'?target?.id||'':mode==='rename-location'?managedLocation?.parentId||'':'';
   managePhotoFile.value=null;manageRemovePhoto.value=false;managePhotoUrl.value='';managePhotoVersion.value=0;
-  if(mode==='rename-storage-place'){
-    const place=families.value.find(family=>family.id===manageFamilyId.value)?.locations.flatMap(location=>location.storagePlaces).find(place=>place.id===target?.id);
+  if(mode==='rename-storage-place'||mode==='rename-location'){
+    const place=families.value.find(family=>family.id===manageFamilyId.value)?.locations.find(place=>place.id===target?.id);
     managePhotoVersion.value=place?.photoVersion||0;
     if(place?.hasPhoto)managePhotoUrl.value=apiUrl(`storage-places/${place.id}/photo?v=${place.photoVersion}`);
   }
@@ -1136,37 +1152,13 @@ async function submitManagement() {
         body: JSON.stringify({ name: manageName.value })
       });
       showToast("家庭名称已更新");
-    } else if (manageMode.value === "create-location") {
-      await request(`families/${manageFamilyId.value}/locations`, {
-        method: "POST",
-        body: JSON.stringify({
-          name: manageName.value,
-          kind: manageKind.value
-        })
-      });
-      showToast("地点已创建");
-    } else if (manageMode.value === "rename-location") {
-      await request(`locations/${manageTargetId.value}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name: manageName.value })
-      });
-      showToast("地点名称已更新");
-    } else if (manageMode.value === "create-storage-place") {
-      const created=await request<{storagePlaceId:string}>(`locations/${manageTargetId.value}/storage-places`, {
-        method: "POST",
-        body: JSON.stringify({ name: manageName.value })
-      });
-      // Keep the new ID if the optional photo fails, so retry never creates a duplicate place.
-      manageTargetId.value=created.storagePlaceId;manageMode.value='rename-storage-place';managePhotoVersion.value=0;
-      await saveManagedPlacePhoto();
-      showToast("存放位置已创建");
+    } else if (manageMode.value === 'create-location'||manageMode.value==='create-storage-place') {
+      const created=await request<{locationId:string}>(`families/${manageFamilyId.value}/locations`,{method:'POST',body:JSON.stringify({name:manageName.value,parentId:manageParentId.value||null})});
+      manageTargetId.value=created.locationId;manageMode.value='rename-location';managePhotoVersion.value=0;
+      await saveManagedPlacePhoto();showToast('位置已创建');
     } else {
-      await request(`storage-places/${manageTargetId.value}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name: manageName.value })
-      });
-      await saveManagedPlacePhoto();
-      showToast("存放位置已更新");
+      await request(`locations/${manageTargetId.value}`,{method:'PATCH',body:JSON.stringify({name:manageName.value,parentId:manageParentId.value||null})});
+      await saveManagedPlacePhoto();showToast('位置已更新');
     }
 
     manageOpen.value = false;managePhotoFile.value=null;
@@ -1174,7 +1166,7 @@ async function submitManagement() {
     await loadDashboard();
   } catch (err) {
     modalError.value = err instanceof Error ? err.message : "保存失败";
-    if(manageMode.value==='rename-storage-place')await loadFamilies().catch(()=>{});
+    if(manageMode.value==='rename-storage-place'||manageMode.value==='rename-location')await loadFamilies().catch(()=>{});
   } finally {
     submitting.value = false;
   }
@@ -1243,7 +1235,7 @@ async function removeMemberFromFamily(member: FamilyMember) {
 async function removeLocation(location: Location) {
   const confirmed = await askConfirm({
     title: `删除“${location.name}”？`,
-    message: "仅当该地点下没有有效库存批次时才能删除，删除后不可恢复。",
+    message: "仅可删除没有下级位置、库存、草稿或历史记录关联的位置，删除后不可恢复。",
     confirmText: "删除",
     danger: true
   });
@@ -1257,7 +1249,7 @@ async function removeLocation(location: Location) {
     }
     await loadFamilies(selectedFamilyId.value);
     await loadDashboard();
-    showToast("地点已删除");
+    showToast("位置已删除");
   } catch (err) {
     showToast(err instanceof Error ? err.message : "删除失败", "error");
   }
@@ -1338,7 +1330,8 @@ async function quickConsume(item: InventoryItem, mode: "one" | "all") {
 }
 
 function selectStoragePlace(storagePlaceId: string) {
-  selectedStoragePlaceId.value = storagePlaceId;
+  selectedLocationId.value = storagePlaceId;
+  selectedStoragePlaceId.value = "";
 }
 
 function selectOperation(type: OperationType) {
@@ -1449,6 +1442,7 @@ function openEditInventory(item: InventoryItem) {
     name: item.name,
     brand: item.brand || "",
     categoryId: item.categoryId,
+    locationId: item.locationId,
     storagePlaceId: item.storagePlaceId || "",
     specification: item.specification || "",
     ingredients: item.ingredients || "",
@@ -1765,15 +1759,15 @@ onBeforeUnmount(() => {
         @touchend="onPullTouchEnd"
         @touchcancel="onPullTouchCancel"
       >
-        <header v-if="showPageHeading" class="page-heading" :class="{ 'subpage-header': activeView==='messages'||(activeView === 'locations' && expandedProfileSection), 'subscriptions-heading': activeView==='subscriptions', 'wardrobe-heading': activeView==='wardrobe', 'messages-heading': activeView==='messages' }">
+        <header v-if="showPageHeading && !(mobileHeader && activeView==='expenses')" class="page-heading" :class="{ 'subpage-header': activeView==='messages'||(activeView === 'locations' && expandedProfileSection), 'subscriptions-heading': activeView==='subscriptions', 'wardrobe-heading': activeView==='wardrobe', 'messages-heading': activeView==='messages' }">
           <button v-if="!mobileHeader && backLabel" class="back-button" type="button" :aria-label="backLabel" @click="goBack"><ChevronLeft :size="22" /></button>
           <div>
             <h1 v-if="!mobileHeader">{{ viewTitle }}</h1>
             <p v-if="activeView === 'locations' && expandedProfileSection === 'feedback'">让每一个问题都有后续</p>
-            <p v-else-if="activeView !== 'subscriptions' && (activeView !== 'locations' || !expandedProfileSection)">{{ viewDescription }}</p>
+            <p v-else-if="activeView !== 'subscriptions' && activeView !== 'expenses' && (activeView !== 'locations' || !expandedProfileSection)">{{ viewDescription }}</p>
           </div>
           <button v-if="activeView==='overview'&&dashboard&&currentFamily" class="notification-button home-settings-button" type="button" aria-haspopup="dialog" aria-label="自定义首页" @click="homeOpen=true"><Settings :size="18" aria-hidden="true"/></button>
-          <div v-if="activeView!=='overview' && !(mobileHeader && activeView==='expiry') && (activeView!=='locations'||expandedProfileSection)" class="page-heading-actions">
+          <div v-if="activeView!=='overview' && activeView!=='expenses' && !(mobileHeader && activeView==='expiry') && (activeView!=='locations'||expandedProfileSection)" class="page-heading-actions">
             <button v-if="['inventory','expiry','wardrobe'].includes(activeView)" class="heading-text-button reset-filter-button" type="button" aria-label="重置筛选" :title="activeView==='wardrobe'?'重置筛选，保留排序与当前档案':'重置筛选，保留排序'" :disabled="loading||!canResetCurrentFilters" @click="resetCurrentFilters"><RotateCcw :size="12"/><span>重置</span></button>
             <button v-if="activeView==='messages'" class="notification-button" type="button" aria-label="提醒显示设置" title="提醒显示设置" aria-haspopup="dialog" :aria-expanded="messageSettingsOpen" @click="messageSettingsOpen=true"><Settings :size="18"/></button>
             <button v-if="activeView==='messages'" class="heading-text-button" type="button" :disabled="refreshing||loading" @click="refreshCurrentView()"><RotateCcw :size="14"/>刷新</button>
@@ -1870,7 +1864,8 @@ onBeforeUnmount(() => {
           <button v-if="session?.authMode==='local'" class="secondary-action" type="button" @click="router.push('/me/account')">账号安全</button>
         </div>
 
-        <SubscriptionsPage :edit-requested="typeof route.query.edit==='string'?route.query.edit:undefined" @edit-handled="consumeSubscriptionEdit" :create-requested="route.query.add==='subscription'" @create-handled="consumeSubscriptionCreate" ref="subscriptionPage" v-else-if="activeView==='subscriptions'" :key="selectedFamilyId" :family-id="selectedFamilyId" :can-manage="canManageFamily" @changed="loadDashboard(false)" />
+        <SubscriptionsPage :edit-requested="typeof route.query.edit==='string'?route.query.edit:undefined" @edit-handled="consumeSubscriptionEdit" :create-requested="route.query.add==='subscription'" @create-handled="consumeSubscriptionCreate" ref="subscriptionPage" v-else-if="activeView==='subscriptions'" :key="selectedFamilyId" :family-id="selectedFamilyId" :can-manage="canManageFamily" :can-configure-push="Boolean(session?.isAdmin)" @changed="loadDashboard(false)" />
+        <ExpensesPage v-else-if="activeView==='expenses'" :family-id="selectedFamilyId" :can-manage="canManageFamily" :description="viewDescription" />
 
         <template v-else-if="dashboard || activeView==='locations'">
           <p v-if="assetError && ['inventory','expiry'].includes(activeView)" class="inline-error" role="alert">{{assetError}} <button type="button" @click="()=>guarded(()=>loadAssetList())">重试</button></p>
@@ -1899,6 +1894,7 @@ onBeforeUnmount(() => {
             :class="{'dense-assets':denseAssets}"
             :page-data="assetData" :page-pending="assetPending" :page-error="assetError" @update:page="changeAssetPage"
             v-model:asset-type="assetType"
+            v-model:include-children="includeLocationChildren"
             v-model:sort="inventorySort"
             :compact="mobileHeader"
             @history="setView('history')"
@@ -2053,6 +2049,9 @@ onBeforeUnmount(() => {
       v-model:photo-file="managePhotoFile" v-model:remove-photo="manageRemovePhoto" :photo-url="managePhotoUrl"
       v-model:name="manageName"
       v-model:kind="manageKind"
+      v-model:parent-id="manageParentId"
+      :parent-locations="manageParentLocations"
+      :editing-location-id="manageMode==='rename-location'?manageTargetId:''"
       :open="manageOpen"
       :mode="manageMode"
       :current-family-name="families.find(family=>family.id===manageFamilyId)?.name"
@@ -2103,6 +2102,7 @@ onBeforeUnmount(() => {
       :form="editForm"
       :categories="categories"
       :storage-places="editItemStoragePlaces"
+      :locations="currentFamily?.locations||[]"
       :submitting="submitting"
       :error="modalError"
       @close="closeEditInventory"

@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 const rootDir = resolve(new URL("..", import.meta.url).pathname);
 const packageDir = join(rootDir, ".fnos-build", "package");
 const template = JSON.parse(readFileSync(join(rootDir, "template.config.json"), "utf8"));
+const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
+const expectedVersion = packageJson.version.replace(/^(\d+\.\d+\.\d+)-beta\.(\d+)$/, "$1-$2");
 const errors = [];
 
 const ocrDirectory = join(packageDir, "app", "ocr-worker");
@@ -90,6 +92,8 @@ if (existsSync(manifestPath)) {
 }
 
 check(manifest.appname === template.appName, "manifest.appname does not match template config");
+check(manifest.version === expectedVersion && /^\d+\.\d+\.\d+(?:-\d+)?$/.test(manifest.version), "manifest.version does not match the fnOS package version");
+check(manifest.sub_version === (expectedVersion.includes("-") ? expectedVersion.replace("-", ".") : `${expectedVersion}.0`), "manifest.sub_version does not match the fnOS package version");
 check(manifest.source === "thirdparty", "manifest.source must be thirdparty");
 check(manifest.os_min_version === template.osMinVersion, "manifest.os_min_version is missing or stale");
 check(manifest.ctl_stop === "true", "service applications must expose lifecycle controls");

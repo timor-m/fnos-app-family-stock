@@ -1,3 +1,4 @@
+import {locationIds,resolveLocation,legacyPlaceId} from './location-tree.service';
 import {homeStats,readHome} from './home.service';
 import {maintenanceReminders} from './maintenance.service';
 import {assetReminders} from "./asset.service";
@@ -34,6 +35,7 @@ type DashboardOptions = {
   inventoryOffset?: number;
   search?: string;
   storagePlaceId?: string;
+  includeChildren?: boolean;
   stock?: "low";
   productId?: string;
   unit?: string;
@@ -92,14 +94,8 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
   }
   const filters: string[] = [];
   const locationParams: string[] = [familyId];
-  if (locationId) {
-    filters.push("AND b.location_id = ?");
-    locationParams.push(locationId);
-  }
-  if (options.storagePlaceId) {
-    filters.push("AND b.storage_place_id = ?");
-    locationParams.push(options.storagePlaceId);
-  }
+  const selected=locationId&&options.storagePlaceId?resolveLocation(locationId,options.storagePlaceId):options.storagePlaceId?legacyPlaceId(options.storagePlaceId):locationId;
+  if(selected){filters.push('AND b.location_id IN (SELECT value FROM json_each(?))');locationParams.push(JSON.stringify(locationIds(selected,options.includeChildren!==false)));}
   const locationFilter = filters.join(" ");
 
   const inventoryRows = db.prepare(`${inventorySelect}
@@ -158,7 +154,7 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
     GROUP BY b.location_id
   `).all(familyId) as Array<{ locationId: string; batchCount: number }>;
   const locationBatchCounts = Object.fromEntries(
-    locationCountRows.map((row) => [row.locationId, Number(row.batchCount)])
+    (db.prepare('SELECT id FROM locations WHERE family_id=?').all(familyId) as Array<{id:string}>).map(node=>{const ids=new Set(locationIds(node.id));return [node.id,locationCountRows.filter(row=>ids.has(row.locationId)).reduce((sum,row)=>sum+Number(row.batchCount),0)];})
   );
 
   const pendingRow = db.prepare(`

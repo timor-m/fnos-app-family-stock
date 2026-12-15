@@ -24,7 +24,7 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
     db.prepare('INSERT INTO families(id,name,owner_user_id)VALUES(?,?,?)').run(id,id,admin.id);
     db.prepare("INSERT INTO family_members(family_id,user_id,role)VALUES(?,?,'owner')").run(id,admin.id);
     for(const suffix of ['a','b'])db.prepare('INSERT INTO locations(id,family_id,name)VALUES(?,?,?)').run(id+'-'+suffix,id,'room '+suffix);
-    db.prepare('INSERT INTO storage_places(id,location_id,name)VALUES(?,?,?)').run(id+'-shelf',id+'-a','shelf');
+    db.prepare('INSERT INTO locations(id,parent_id,family_id,name)VALUES(?,?,?,?)').run(id+'-shelf',id+'-a',id,'shelf');
     return id;
   }
   function stock(familyId:string,name:string,extra:Record<string,unknown>={}){
@@ -62,9 +62,9 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
       assert.equal(group.item.locationId,null);
       assert.equal(group.item.storagePlaceId,null);
       const single=result.items.find(entry=>entry.kind==='physical'&&entry.item.productId===products[4].productId)!;
-      assert.equal(single.item.locationId,mixed+'-a');
-      assert.equal(single.item.storagePlaceId,mixed+'-shelf');
-      assert.equal(group.item.quantity,6);assert.equal(group.item.batchCount,3);assert.deepEqual(new Set(group.item.locations),new Set(['room a · shelf','room a','room b']));
+      assert.equal(single.item.locationId,mixed+'-shelf');
+      assert.equal(single.item.storagePlaceId,null);
+      assert.equal(group.item.quantity,6);assert.equal(group.item.batchCount,3);assert.deepEqual(new Set(group.item.locations),new Set(['room a / shelf','room a','room b']));
       const batches=allPages(mixed,{view:'batches',assetType:'physical'});assert.equal(batches.total,48);
       const selected=allPages(mixed,{view:'batches',assetType:'physical',productId:products[0].productId,unit:'件'});
       assert.equal(selected.total,3);assert.equal(selected.items.reduce((sum,entry)=>sum+entry.item.quantity,0),6);
@@ -198,7 +198,7 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
       db.prepare('INSERT INTO users(id,display_name)VALUES(?,?)').run(member.id,'成员');
       db.prepare("INSERT INTO family_members(family_id,user_id,role)VALUES(?,?,'member')").run(id,member.id);
       const original=getDashboard(admin,id).homePreferences;
-      const custom={modules:['analysis','recent'],actions:['scan'],limit:3,chart:'cost'};
+      const custom={modules:['analysis','recent'],actions:['scan'],limit:3,chart:'category'};
       assert.throws(()=>saveHome(outsider,id,custom));
       for(const modules of [[],['wardrobe'],['invalid'],['metrics','metrics']]){
         assert.throws(()=>saveHome(member,id,{...custom,modules}));

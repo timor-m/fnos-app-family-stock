@@ -35,6 +35,7 @@
           <small v-if="expiryCount">{{expiryCount}}</small>
         </button>
         <button :class="{ active: activeView === 'subscriptions' }" type="button" @click="emit('navigate', 'subscriptions')"><CreditCard :size="19"/><span>订阅与会员</span></button>
+        <button :class="{ active: activeView === 'expenses' }" type="button" @click="emit('navigate', 'expenses')"><ChartPie :size="19"/><span>费用统计</span></button>
         <button :class="{ active: activeView === 'locations' }" type="button" @click="emit('navigate', 'locations')">
           <UserRound :size="19" />
           <span>我的</span>
@@ -68,15 +69,15 @@
         <GlobalSearch v-model:recent="recent" @create="emit('open-intake',{name:$event})" :compact="mobileHeader" v-if="activeView!=='locations'" :key="activeView" :family-id="selectedFamilyId" :family-name="currentFamily?.name" @select="emit('select-search-result',$event)"/>
 
         <div class="topbar-actions">
-          <label v-if="activeView !== 'inventory' && activeView !== 'wardrobe'" class="location-select">
-            <MapPin :size="17" />
-            <FormSelect
+          <div v-if="activeView !== 'inventory' && activeView !== 'wardrobe'" class="location-select tree-location-filter">
+            <LocationTreePicker
               v-model="locationModel"
               :disabled="!currentFamily||locationFilterDisabled"
-              :options="[{ value: '', label: '全部地点' }, ...(currentFamily?.locations || []).map((location) => ({ value: location.id, label: location.name }))]"
-              aria-label="筛选地点"
+              :locations="currentFamily?.locations || []"
+              empty-label="全部位置"
+              aria-label="筛选位置"
             />
-          </label>
+          </div>
           <slot name="mobile-tools" />
           <button v-if="!$slots['mobile-tools'] || activeView !== 'messages'" class="notification-button" type="button" aria-label="查看消息通知" title="查看消息通知" @click="emit('open-messages')">
             <Bell :size="16" />
@@ -128,6 +129,7 @@ import {
   Boxes,
   Clock3,
   CreditCard,
+  ChartPie,
   Database,
   LayoutDashboard,
   MapPin,
@@ -138,10 +140,11 @@ import {
 import {subscriptionDays} from "../utils/subscriptions";
 import GlobalSearch from "../components/GlobalSearch.vue";
 import FormSelect from "../components/form/FormSelect.vue";
+import LocationTreePicker from "../components/form/LocationTreePicker.vue";
 import appIcon from "../assets/app-icon.png";
 import type { Dashboard, Family, GlobalSearchSelection } from "../types/api";
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
 
 const props = defineProps<{
   mobileNavigation?:NavigationId[];
@@ -173,7 +176,7 @@ const emit = defineEmits<{
   (event: "select-search-result", item: GlobalSearchSelection): void;
 }>();
 
-const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,subscriptions:CreditCard,messages:Bell,locations:UserRound};
+const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,subscriptions:CreditCard,expenses:ChartPie,messages:Bell,locations:UserRound};
 const mobileItems=computed(()=>(props.mobileNavigation||defaultNavigation).map(id=>navigationItems.find(item=>item.id===id)!));
 const addIndex=computed(()=>Math.floor(mobileItems.value.length/2));
 
@@ -253,6 +256,7 @@ const locationModel = computed({
 </script>
 
 <style scoped>
+.tree-location-filter{padding:0;border:0;background:transparent;height:auto;max-width:210px}.tree-location-filter>.location-tree-picker{min-width:0;width:100%}
 .nav-customize-tip { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); width: min(260px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #285c44; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 6; }
 .nav-customize-tip::after { content: ""; position: absolute; top: 100%; left: var(--arrow-left, 50%); transform: translateX(-50%); border: 6px solid transparent; border-top-color: #285c44; }
 .nav-customize-tip p { margin: 0 0 10px; font-size: 12px; line-height: 1.6; }

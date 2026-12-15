@@ -16,6 +16,10 @@ export type StoragePlace = {
 };
 
 export type Location = {
+  parentId?: string | null;
+  nodeName?: string;
+  hasPhoto?: boolean;
+  photoVersion?: number;
   id: string;
   name: string;
   kind: string;
@@ -24,6 +28,7 @@ export type Location = {
 };
 
 export type Family = {
+  legacyStoragePlaceIds?: Record<string,string>;
   id: string;
   name: string;
   role: string;
@@ -128,13 +133,18 @@ export type LowStockItem = {
 export type InventoryGroup={completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type AssetType = 'all' | 'physical' | 'subscription';
 export type Subscription = {
+  categoryKey?: string;
+  autoRenew?: boolean;
+  reminderDays?: number | null;
+  isTrial?: boolean;
+  trialEndsOn?: string | null;
   id: string;
   familyId: string;
   name: string;
   amountCents: number;
   currency: string;
   cycle: string;
-  nextPaymentDate: string;
+  nextPaymentDate: string | null;
   renewalDate?: string | null;
   platformUrl: string;
   cancelUrl: string;
@@ -150,7 +160,7 @@ export type Dashboard = {
   warrantyReminders?:WarrantyReminder[];
   maintenanceReminders?:MaintenanceReminder[];
   subscriptions?: Subscription[];
-  subscriptionReminders?:Array<{id:string;name:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number}>;
+  subscriptionReminders?:Array<{id:string;name:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number;isTrial?:boolean;autoRenew?:boolean;categoryKey?:string}>;
   depletedLowStock?: LowStockItem[];
   inventoryGroups?:InventoryGroup[];
   medicineReview?: InventoryItem[];

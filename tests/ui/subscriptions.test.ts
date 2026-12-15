@@ -15,7 +15,7 @@ const wrappers:ReturnType<typeof mount>[]=[];
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());vi.mocked(request).mockReset();vi.restoreAllMocks();});
 const list=(rows:any[])=>({items:rows.filter(row=>row.status==='active'),total:rows.filter(row=>row.status==='active').length,page:1,pageSize:20,monthlyTotals:Object.entries(rows.filter(row=>row.status==='active').reduce((s:Record<string,number>,row:any)=>{s[row.currency]=(s[row.currency]||0)+row.amountCents*({weekly:52/12,monthly:1,quarterly:1/3,yearly:1/12}[row.cycle as 'monthly']||1);return s;},{})).map(([currency,amountCents])=>({currency,amountCents}))});
 const item=(extra={})=>({id:'sub-a',familyId:'family-a',name:'视频会员',amountCents:2990,currency:'CNY',cycle:'monthly',nextPaymentDate:'2026-12-31',platformUrl:'https://example.invalid',cancelUrl:'https://example.invalid/cancel',notes:'测试',status:'active',hasLogo:false,logoVersion:'',version:1,...extra});
-async function setup(canManage=true,rows=[item()]){vi.mocked(request).mockResolvedValueOnce(list(rows));const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage},global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();return w;}
+async function setup(canManage=true,rows=[item()]){vi.mocked(request).mockResolvedValueOnce(list(rows));const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage},global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}});wrappers.push(w);await flushPromises();return w;}
 async function fill(w:ReturnType<typeof mount>){await w.get('[aria-label="订阅名称"]').setValue('云服务');await w.get('[aria-label="每期费用"]').setValue('12.50');w.findComponent(DateField).vm.$emit('update:modelValue','2027-01-31');await flushPromises();}
 async function logo(w:ReturnType<typeof mount>){vi.spyOn(URL,'createObjectURL').mockReturnValue('blob:logo');vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});const file=new File(['logo'],'logo.png',{type:'image/png'}),input=w.get('input[type=file]');Object.defineProperty(input.element,'files',{value:[file],configurable:true});await input.trigger('change');return file;}
 it('creates a family-scoped subscription and uploads the Logo against the saved version',async()=>{
@@ -40,7 +40,7 @@ it('shows read-only family members no mutation controls and keeps currency total
 });
 it('cannot let a delayed response reveal the previous family after switching',async()=>{
  let resolve!:(value:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));
- const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage:true},global:{stubs:{Teleport:true}}});wrappers.push(w);
+ const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage:true},global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}});wrappers.push(w);
  vi.mocked(request).mockResolvedValueOnce(list([item({id:'b',familyId:'family-b',name:'家庭乙'})]));await w.setProps({familyId:'family-b'});await flushPromises();resolve(list([item({name:'家庭甲私密'})]));await flushPromises();expect(w.text()).toContain('家庭乙');expect(w.text()).not.toContain('家庭甲私密');
 });
 it('renews with optimistic concurrency and refreshes the reminder list',async()=>{
@@ -50,7 +50,7 @@ it('renews with optimistic concurrency and refreshes the reminder list',async()=
 it('shows subscription reminders even when there are no inventory or feedback messages',async()=>{
  const dashboard={summary:{expiringCount:0,expiredCount:0,lowStockCount:0},subscriptionReminders:[{id:'sub',name:'即将续费的会员',amountCents:1990,currency:'CNY',nextPaymentDate:'2026-12-03',daysRemaining:1}]} as any;
  expect(pendingActionCount({...dashboard,expiring:[]},[])).toBe(1);
- const w=mount(MessagesPage,{props:{intakeDrafts:[],dashboard},global:{stubs:{Teleport:true}}});wrappers.push(w);expect(w.text()).toContain('即将续费的会员');expect(w.text()).not.toContain('暂无待处理事项');await w.get('.message-list button').trigger('click');expect(w.emitted('show-subscriptions')).toHaveLength(1);
+ const w=mount(MessagesPage,{props:{intakeDrafts:[],dashboard},global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}});wrappers.push(w);expect(w.text()).toContain('即将续费的会员');expect(w.text()).not.toContain('暂无待处理事项');await w.get('.message-list button').trigger('click');expect(w.emitted('show-subscriptions')).toHaveLength(1);
 });
 
 it('saves a bundled service Logo through the existing upload path without guessing a subscription price',async()=>{
@@ -94,7 +94,7 @@ it('ignores an unfinished Logo choice after switching families',async()=>{
 
 it('lets Tab proceed from a disclosure heading instead of looping back to the close button',async()=>{
  vi.mocked(request).mockResolvedValueOnce(list([]));
- const w=mount(SubscriptionsPage,{attachTo:document.body,props:{familyId:'family-a',canManage:true},global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();
+ const w=mount(SubscriptionsPage,{attachTo:document.body,props:{familyId:'family-a',canManage:true},global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}});wrappers.push(w);await flushPromises();
  await w.get('.subscription-heading button').trigger('click');await flushPromises();
  (w.get('.subscription-logo-presets summary').element as HTMLElement).focus();
  const tab=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});window.dispatchEvent(tab);
@@ -115,7 +115,7 @@ it('filters bundled Logos without changing the subscription draft and explains m
 
 it('opens an incoming edit request once after the requested subscription has loaded',async()=>{
  let resolve!:(rows:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));
- const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage:true,editRequested:'sub-a'},global:{stubs:{Teleport:true}}});wrappers.push(w);
+ const w=mount(SubscriptionsPage,{props:{familyId:'family-a',canManage:true,editRequested:'sub-a'},global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}});wrappers.push(w);
  expect(w.find('.subscription-form').exists()).toBe(false);
  resolve(list([item()]));await flushPromises();
  expect((w.get('[aria-label="订阅名称"]').element as HTMLInputElement).value).toBe('视频会员');expect(w.emitted('editHandled')).toHaveLength(1);

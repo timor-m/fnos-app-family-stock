@@ -8,6 +8,12 @@ export type GatewayUser = {
   isAdmin: boolean;
 };
 
+export function decodeGatewayHeaderValue(value: string): string {
+  if (!/[\u0080-\u00ff]/.test(value) || /[^\u0000-\u00ff]/.test(value)) return value;
+  const decoded = Buffer.from(value, "latin1").toString("utf8");
+  return decoded.includes("\uFFFD") ? value : decoded;
+}
+
 export function getGatewayUser(event: H3Event): GatewayUser {
   if (localAuthRequired()) {
     const session=localSession(event);
@@ -25,7 +31,7 @@ export function getGatewayUser(event: H3Event): GatewayUser {
 
   const uid = getHeader(event, "x-trim-userid")?.trim() || null;
   if(!uid)throw createError({statusCode:401,statusMessage:'请先通过飞牛登录'});
-  const username = getHeader(event, "x-trim-username")?.trim() || null;
+  const username = decodeGatewayHeaderValue(getHeader(event, "x-trim-username") || "").trim() || null;
   const adminHeader = (getHeader(event, "x-trim-isadmin") || "").trim().toLowerCase();
 
   return {

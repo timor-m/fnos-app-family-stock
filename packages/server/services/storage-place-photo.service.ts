@@ -13,7 +13,7 @@ import type {RequestUser} from '../utils/request-user';
 type Place={familyId:string;photoPath:string|null;photoVersion:number};
 function fail(message:string,statusCode=400):never{throw createError({statusCode,statusMessage:message});}
 function findPlace(user:RequestUser,id:string,manage=false){
- const row=getDatabase().prepare(`SELECT l.family_id AS familyId,sp.photo_path AS photoPath,sp.photo_version AS photoVersion FROM storage_places sp JOIN locations l ON l.id=sp.location_id WHERE sp.id=?`).get(id) as Place|undefined;
+ const row=getDatabase().prepare(`SELECT l.family_id AS familyId,l.photo_path AS photoPath,l.photo_version AS photoVersion FROM locations l WHERE l.id=?`).get(id) as Place|undefined;
  if(!row)fail('存放位置不存在',404);
  (manage?requireFamilyRole:requireFamilyAccess)(user,row.familyId);return row;
 }
@@ -33,14 +33,14 @@ export async function saveStoragePlacePhoto(user:RequestUser,id:string,data:Buff
  await mkdir(join(getAppConfig().storageDir,'images','storage-places'),{recursive:true});await writeFile(full,jpeg,{flag:'wx',mode:0o600});
  try{
   findPlace(user,id,true);
-  const changed=getDatabase().prepare('UPDATE storage_places SET photo_path=?,photo_sha256=?,photo_version=photo_version+1 WHERE id=? AND photo_version=?').run(path,createHash('sha256').update(jpeg).digest('hex'),id,version);
+  const changed=getDatabase().prepare('UPDATE locations SET photo_path=?,photo_sha256=?,photo_version=photo_version+1 WHERE id=? AND photo_version=?').run(path,createHash('sha256').update(jpeg).digest('hex'),id,version);
   if(!changed.changes)fail('位置照片已更新，请刷新后重试',409);
  }catch(error){await unlink(full).catch(()=>{});throw error;}
  removeStoragePhotoFile(row.photoPath);return {hasPhoto:true,photoVersion:version+1};
 }
 export function deleteStoragePlacePhoto(user:RequestUser,id:string,version:number){
  const row=findPlace(user,id,true);checkVersion(row,version);
- const changed=getDatabase().prepare('UPDATE storage_places SET photo_path=NULL,photo_sha256=NULL,photo_version=photo_version+1 WHERE id=? AND photo_version=?').run(id,version);
+ const changed=getDatabase().prepare('UPDATE locations SET photo_path=NULL,photo_sha256=NULL,photo_version=photo_version+1 WHERE id=? AND photo_version=?').run(id,version);
  if(!changed.changes)fail('位置照片已更新，请刷新后重试',409);
  removeStoragePhotoFile(row.photoPath);return {hasPhoto:false,photoVersion:version+1};
 }

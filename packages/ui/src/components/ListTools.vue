@@ -9,6 +9,7 @@ import {wardrobeCategories,wardrobeCategory,type WardrobeEntry} from '../../../s
 import type {AssetEntry,Location} from '../types/api';
 import ModalFrame from './form/ModalFrame.vue';
 import FormSelect from './form/FormSelect.vue';
+import LocationTreePicker from './form/LocationTreePicker.vue';
 
 type Filters=Record<string,string>;
 type Preset={name:string;filters:Filters};
@@ -140,7 +141,7 @@ async function commit(){
         <template v-if="mode==='transfer'">
           <p v-if="(locations?.length??0)<2">需要另一个家庭地点才能转移。</p>
           <template v-else>
-            <FormSelect v-model="target" aria-label="目标地点" placeholder="选择目标地点" :options="(locations??[]).map(l=>({value:l.id,label:l.name}))" :disabled="busy"/>
+            <LocationTreePicker v-model="target" aria-label="目标位置" placeholder="选择目标位置" :locations="locations??[]" :disabled="busy"/>
             <FormSelect v-if="destination?.storagePlaces.length" v-model="place" aria-label="目标位置" :disabled="busy"
               :options="[{value:'',label:'不指定具体位置'},...destination.storagePlaces.map(p=>({value:p.id,label:p.name}))]"/>
             <p>转移每批的全部余量。已在目标地点的批次、药品和在管设备不参与。</p>

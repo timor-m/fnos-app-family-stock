@@ -1,3 +1,4 @@
+import {locationPathSql} from './location-tree.service';
 import {pendingMaintenancePushes,markMaintenancePushesSent} from './maintenance.service';
 import {pendingWarrantyPushes,markWarrantyPushesSent} from "./asset.service";
 import {subscriptionReminders} from "./subscription.service";
@@ -239,8 +240,8 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     SELECT
       b.id AS batchId, c.system_key AS categoryKey,
       f.name AS familyName,
-      l.name AS locationName,
-      sp.name AS storagePlaceName,
+      ${locationPathSql('l')} AS locationName,
+      NULL AS storagePlaceName,
       p.name AS name,
       b.current_quantity AS quantity,
       b.unit AS unit,
@@ -251,7 +252,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     JOIN families f ON f.id = p.family_id
     JOIN category_templates c ON c.id=p.category_id
     JOIN locations l ON l.id = b.location_id
-    LEFT JOIN storage_places sp ON sp.id = b.storage_place_id
+
     WHERE p.deleted_at IS NULL
       AND b.status = 'active'
       AND b.current_quantity > 0
@@ -332,7 +333,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
   }
   if(subscriptions.length){
     lines.push(`【订阅 / 会员续费（${subscriptions.length}）】`);
-    for(const item of subscriptions.slice(0,8))lines.push(`- ${item.name}（${item.familyName}）：${item.currency} ${(item.amountCents/100).toFixed(2)}，${item.nextPaymentDate} ${item.daysRemaining<0?`已逾期 ${Math.abs(item.daysRemaining)} 天`:item.daysRemaining===0?'今天付费':`剩 ${item.daysRemaining} 天`}`);
+    for(const item of subscriptions.slice(0,8))lines.push(`- ${item.name}（${item.familyName}）：${item.isTrial?'试用后每期 ':''}${item.currency} ${(item.amountCents/100).toFixed(2)}，${item.nextPaymentDate}${item.isTrial?' 试用结束':''}${item.autoRenew?' · 自动续费':''} ${item.daysRemaining<0?`已逾期 ${Math.abs(item.daysRemaining)} 天`:item.daysRemaining===0?'今天付费':`剩 ${item.daysRemaining} 天`}`);
   }
   if(warranties.length){lines.push(`【30天内保修到期（${warranties.length}）】`);for(const item of warranties)lines.push(`- ${item.name}${item.deviceNumber?' '+item.deviceNumber:''}（${item.familyName}/${item.locationName}）：${item.warrantyUntil} 保修截止`);}
   if(maintenance.length){lines.push(`【设备维护（${maintenance.length}）】`);for(const item of maintenance)lines.push(`- ${item.productName} ${item.deviceNumber}（${item.familyName}/${item.locationName}）：${item.name}，${item.nextDue}${item.daysRemaining<0?' 已逾期':' 到期'}`);}

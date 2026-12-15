@@ -6,7 +6,7 @@ export const homeActions = {
   scan:'扫码入库', manual:'手动入库', photo:'拍照入库', receipt:'小票入库',
   inventory:'库存', expiry:'临期', wardrobe:'衣橱', subscriptions:'订阅', messages:'提醒'
 };
-export const charts = {category:'分类', location:'地点', expiry:'保质期', cost:'订阅费用'};
+export const charts = {category:'分类', location:'地点', expiry:'保质期'};
 export type HomeModule = keyof typeof homeModules;
 export type HomeAction = keyof typeof homeActions;
 export type Chart = keyof typeof charts;

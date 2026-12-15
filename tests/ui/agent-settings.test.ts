@@ -48,14 +48,14 @@ it('can grant subscription queries without allowing proposals and leaves old gra
  expect(w.findAll('.agent-row').map(row=>row.text()).join(' ')).not.toContain('查询订阅与会员');
 });
 
-const subscriptionBefore={id:'sub-test',name:'旧云盘',amountCents:1200,currency:'CNY',cycle:'monthly',nextPaymentDate:'2026-12-10',platformUrl:'https://old.example/',cancelUrl:'https://old.example/cancel',notes:'原有备注',status:'active',version:1};
-const subscriptionAfter={...subscriptionBefore,name:'新云盘',amountCents:2400,currency:'USD',cycle:'yearly',nextPaymentDate:'2027-01-10',platformUrl:'https://new.example/',cancelUrl:'https://new.example/cancel',notes:'更新后的备注'};
+const subscriptionBefore={categoryKey:'cloud',autoRenew:false,isTrial:true,trialEndsOn:'2026-12-10',reminderDays:14,id:'sub-test',name:'旧云盘',amountCents:1200,currency:'CNY',cycle:'monthly',nextPaymentDate:'2026-12-10',platformUrl:'https://old.example/',cancelUrl:'https://old.example/cancel',notes:'原有备注',status:'active',version:1};
+const subscriptionAfter={...subscriptionBefore,categoryKey:'ai',autoRenew:true,isTrial:false,trialEndsOn:null,reminderDays:3,name:'新云盘',amountCents:2400,currency:'USD',cycle:'yearly',nextPaymentDate:'2027-01-10',platformUrl:'https://new.example/',cancelUrl:'https://new.example/cancel',notes:'更新后的备注'};
 function subscriptionOperation(action='update') {return {operationId:'sub-operation',status:'pending',agentName:'订阅助手',familyId:'family-1',summary:{resourceType:'subscription',action,displayName:'新云盘',before:subscriptionBefore,after:subscriptionAfter},expiresAt:'2099-12-01T00:00:00Z',result:null};}
 
 it('shows subscription changes with previous values and completed subscription results without batch labels',async()=>{
  const operation=subscriptionOperation();vi.mocked(request).mockResolvedValueOnce({...state(),operations:[operation,{...operation,operationId:'completed',status:'completed',result:{...subscriptionAfter,version:2}}]});const w=await setup();
  const rows=w.findAll('.operation-row');expect(rows[0].text()).toContain('新云盘 · 编辑订阅');
- const fields=rows[0].findAll('.subscription-summary > div');expect(fields.map(row=>row.get('dt').text())).toEqual(['订阅名称','每期费用','付费周期','下次付费日期','使用平台网址','退订网址','备注','状态']);
+ const fields=rows[0].findAll('.subscription-summary > div');expect(fields.map(row=>row.get('dt').text())).toEqual(['分类','自动续费','免费试用','试用结束日期','提前提醒','订阅名称','每期费用','付费周期','下次付费日期','使用平台网址','退订网址','备注','状态']);
  for(const field of fields.slice(0,-1))expect(field.find('.operation-before').exists()).toBe(true);
  expect(rows[0].text()).toContain('CNY 12.00');expect(rows[0].text()).toContain('USD 24.00');expect(rows[0].text()).toContain('原有备注');expect(rows[0].text()).toContain('更新后的备注');
  expect(rows[1].get('.subscription-result').text()).toContain('新云盘');expect(rows[1].get('.subscription-result').text()).toContain('下次付费：2027-01-10');expect(rows[1].text()).not.toContain('批次');expect(rows[1].text()).not.toContain('已入库');

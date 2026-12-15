@@ -1,10 +1,11 @@
+import {migrateLocations,validateLocationTree} from './location-migration';
 import {rollbackInterruptedRestore} from "./restore-journal";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import metadata from "../../../package.json" with { type: "json" };
 import { DatabaseSync } from "node:sqlite";
 import { getAppConfig } from "../utils/runtime-config";
-import { schemaSql, schemaVersion, systemCategories } from "./schema";
+import { schemaSql, legacySchemaSql, schemaVersion, systemCategories } from "./schema";
 
 let database: DatabaseSync | null = null;
 let startupRecovered=false;
@@ -53,12 +54,14 @@ function seedSystemData(db: DatabaseSync) {
   `).run();
   db.prepare(`
     INSERT OR IGNORE INTO locations (id, family_id, name, kind, is_default)
-    VALUES ('default-location', 'default-family', '家中', 'home', 1)
+    SELECT 'default-location', 'default-family', '家中', 'home', 1
+    WHERE NOT EXISTS(SELECT 1 FROM locations WHERE family_id='default-family')
   `).run();
 }
 
 export function migrateDatabase(db: DatabaseSync) {
-  db.exec(schemaSql);
+  const legacy=Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_places'").get()) || ((db.prepare('PRAGMA table_info(locations)').all() as Array<{name:string}>).length>0 && !(db.prepare('PRAGMA table_info(locations)').all() as Array<{name:string}>).some(c=>c.name==='parent_id'));
+  db.exec(legacy?legacySchemaSql:schemaSql);
   for(const table of ['products','wardrobe_profiles','wardrobe_items','wardrobe_brands','wardrobe_outfits']){
     const columns=db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name:string}>;
     const fields=[['deleted_at','TEXT'],['deleted_by','TEXT REFERENCES users(id)'],['trash_revision','INTEGER NOT NULL DEFAULT 0'],...(table==='products'?[]:[['deleted_name','TEXT']])];
@@ -66,9 +69,34 @@ export function migrateDatabase(db: DatabaseSync) {
   }
   const assetColumns=db.prepare('PRAGMA table_info(inventory_assets)').all() as Array<{name:string}>;
   if(!assetColumns.some(column=>column.name==='installation_position'))db.exec("ALTER TABLE inventory_assets ADD COLUMN installation_position TEXT NOT NULL DEFAULT ''");
+  if(legacy){
   const placeColumns = db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>;
   for(const [name,type] of [['photo_path','TEXT'],['photo_sha256','TEXT'],['photo_version','INTEGER NOT NULL DEFAULT 0']]) {
     if(!placeColumns.some(column=>column.name===name))db.exec(`ALTER TABLE storage_places ADD COLUMN ${name} ${type}`);
+  }
+  migrateLocations(db);
+  db.exec(schemaSql);
+  }
+  const subscriptionColumns=db.prepare('PRAGMA table_info(subscriptions)').all() as Array<{name:string}>;
+  for(const [name,type] of [['category_key',"TEXT NOT NULL DEFAULT 'other'"],['auto_renew','INTEGER NOT NULL DEFAULT 0 CHECK(auto_renew IN(0,1))'],['reminder_days','INTEGER CHECK(reminder_days IS NULL OR reminder_days BETWEEN 0 AND 365)'],['is_trial','INTEGER NOT NULL DEFAULT 0 CHECK(is_trial IN(0,1))'],['trial_ends_on','TEXT']]){
+    if(!subscriptionColumns.some(column=>column.name===name))db.exec(`ALTER TABLE subscriptions ADD COLUMN ${name} ${type}`);
+  }
+  const subscriptionSql=(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='subscriptions'").get() as {sql:string}).sql;
+  if(!subscriptionSql.includes("'lifetime'")){
+    const definition=schemaSql.match(/CREATE TABLE IF NOT EXISTS subscriptions \([\s\S]*?\n\);/)![0];
+    const columns=(db.prepare('PRAGMA table_info(subscriptions)').all() as Array<{name:string}>).map(column=>'"'+column.name+'"').join(',');
+    const indexes=db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name='subscriptions' AND type IN ('index','trigger') AND sql IS NOT NULL").all() as Array<{sql:string}>;
+    db.exec('SAVEPOINT subscription_lifetime_upgrade');
+    try{
+      db.exec(definition.replace('IF NOT EXISTS subscriptions','subscriptions_upgrade'));
+      db.exec(`INSERT INTO subscriptions_upgrade(${columns}) SELECT ${columns} FROM subscriptions; DROP TABLE subscriptions; ALTER TABLE subscriptions_upgrade RENAME TO subscriptions;`);
+      for(const index of indexes)db.exec(index.sql);
+      db.exec('RELEASE subscription_lifetime_upgrade');
+    }catch(error){db.exec('ROLLBACK TO subscription_lifetime_upgrade; RELEASE subscription_lifetime_upgrade');throw error;}
+  }
+  if(!db.prepare("SELECT 1 FROM app_settings WHERE setting_key='subscription.billing-v1'").get()){
+    db.prepare("UPDATE agent_operations SET status='expired' WHERE status='pending' AND tool='prepare_subscription_operation'").run();
+    db.prepare("INSERT INTO app_settings(setting_key,value_json)VALUES('subscription.billing-v1','true')").run();
   }
   const operationColumns = db.prepare("PRAGMA table_info(agent_operations)").all() as Array<{name:string}>;
   if (!operationColumns.some(column => column.name === "snapshot_json")) db.exec("ALTER TABLE agent_operations ADD COLUMN snapshot_json TEXT NOT NULL DEFAULT '{}'");
@@ -106,6 +134,7 @@ export function migrateDatabase(db: DatabaseSync) {
   }
 
   seedSystemData(db);
+  validateLocationTree(db);
 }
 
 export function getDatabase() {
@@ -124,7 +153,7 @@ export function getDatabase() {
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     if (existing && process.env.NODE_ENV === "production") {
-      const backup = join(config.storageDir, "backups", `before-update-${metadata.version}.sqlite`);
+      const backup = join(config.storageDir, "backups", `before-update-${metadata.version}-schema-${schemaVersion}.sqlite`);
       if (!existsSync(backup)) { db.prepare("VACUUM INTO ?").run(backup); chmodSync(backup, 0o600); }
     }
     db.exec("PRAGMA foreign_keys = ON");

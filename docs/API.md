@@ -75,6 +75,31 @@
 
 取消订阅通过 `PATCH /api/subscriptions/:id` 更新状态。
 
+订阅新增可选字段 `categoryKey`（ai/vpn/entertainment/fitness/learning/shopping/membership/cloud/software/other）、`autoRenew`、`isTrial`、`trialEndsOn` 和 `reminderDays`。分类单选；提醒天数为 0–365，`null` 跟随全局设置，0 表示到期当天起提醒；`isTrial=true` 时试用结束日期必须与首次付费日期 `nextPaymentDate` 一致。旧记录默认“其他”、不标记自动续费和试用，提醒沿用全局设置；旧调用省略新增字段时保留已有值。
+
+- `GET subscriptions?familyId=...&page=1&categoryKey=ai&q=...` 支持分类和名称/备注搜索，月均总额仍按整个家庭的有效订阅、币种分别计算。
+- `GET subscriptions/statistics?familyId=...&year=2027&currency=CNY` 返回月均预算、已记录支出、所选年份中今天及之后的预计付款、分类/服务明细和每月统计。历史按付款快照统计；预测按当前价格及继续订阅估算，未标记自动续费的免费试用不计入预测。不同币种不合并、不换汇。
+- `POST subscriptions/:id/payments` 接收 `{requestId,amount,currency,paidAt,notes?}`，只补录已付款，不推进续费日期。`requestId` 为 8–120 位字母、数字、下划线或连字符，同一请求重试复用编号；参数变化返回 409。付款日期不能晚于今天。
+- `POST subscriptions/:id/renew` 继续要求 `version`，现在会在同一事务中记录一笔已付款并推进一期；试用转为付费。可传 `amount`、`currency`、`paidAt`、`notes` 和 `requestId`，省略时按当前价格和确认当天记账。版本冲突或写账失败不会部分更新；显式请求编号支持安全重试。本接口不会实际支付或扣款。
+- `GET subscriptions/payments?familyId=...&year=2027&currency=CNY&page=1` 分页读取付款快照，可按 `subscriptionId`、`categoryKey`、`month=2027-01` 筛选。删除订阅后付款快照和原订阅编号仍保留。
+- `DELETE subscription-payments/:id` 仅家庭管理者可删除错误账目，不退款，也不修改订阅日期。
+
+`cycle` 支持 `weekly/monthly/quarterly/yearly/lifetime`。`lifetime` 表示一次性买断 / 终身，`amount` 为买断价格；`nextPaymentDate` 可省略或传 `null`，保存后返回 `null`，`renewalDate` 也为 `null`。买断模式会清除 `autoRenew`、`isTrial`、`trialEndsOn` 和 `reminderDays`，不参与续费提醒、临期查询、月均预算与未来付款预测；调用 `renew` 返回 400。购买日期及实付金额通过 `payments` 登记后计入对应月份的实际支出，保存订阅本身不会生成付款。周期订阅仍必须提供有效的下次付款日期，切换计费方式保留已有付款历史。
+
+自动续费标记只描述用户在服务商处的设置。各订阅的试用/续费提醒使用应用现有推送通道，管理员可从编辑页打开推送设置。
+
+## 统一位置树
+
+数据库版本 17 起，原地点和具体位置统一存储为 `locations` 节点。`GET families` 的 `locations` 是扁平节点列表，每个节点包含 `parentId`（顶层为空）、`nodeName`（自身名称）、`name`（完整路径）、`isDefault`、`hasPhoto` 和 `photoVersion`。`kind` 仅保留旧类型信息；兼容字段 `storagePlaces` 为空，不再表示第二种节点。
+
+- `POST families/:familyId/locations` 接收 `{name,parentId?}`，省略或传空上级创建顶层节点。
+- `PATCH locations/:locationId` 接收 `{name,parentId?}`；省略 `parentId` 保持原上级，显式传 `null` 提升至顶层。跨家庭上级、自身或后代上级被拒绝，同级重名返回 409。
+- 节点有下级、库存（含零库存和回收站）、草稿或历史流水引用时不能删除。删除不清空库存位置；家庭至少保留一个节点，删除无引用的默认节点时自动选择剩余节点作为默认位置。
+- 入库、库存编辑和设备位置使用 `locationId`，调拨使用 `toLocationId`，可选择任意深度的节点。名称展示返回完整路径。
+- `assets` 和 `dashboard` 的 `locationId` 默认包含下级；`includeChildren=false` 仅匹配当前节点。MCP `search_inventory` 使用相同语义。
+
+旧 `storagePlaceId` / `toStoragePlaceId` 参数保留在接口兼容边界，由所属关系校验后转换为统一位置 ID，不再落入独立库存列。迁移的旧位置 ID 冲突映射保存在应用配置中，家庭响应中的 `legacyStoragePlaceIds` 仅返回本家庭的映射，供浏览器迁移偏好。旧创建、重命名及删除位置接口暂保留为统一节点操作的别名。当前兼容期内保留这些入口；下一个主版本移除前须发布弃用说明并更新 MCP 客户端和自动化脚本。
+
 ## 存放位置照片
 
 `GET families` 中每个存放位置增加 `hasPhoto`、`photoVersion`，兼容原有仅名称的位置。
@@ -83,7 +108,7 @@
 - `POST storage-places/:storagePlaceId/photo?version=N`：管理者上传原始 JPG / PNG 请求体，`Content-Type` 为 `image/jpeg` 或 `image/png`，最大 8 MB，最长边 8192、总像素不超过 16 × 1024²。转为最长边 1600 的 JPEG，返回 `{hasPhoto:true,photoVersion:N+1}`。
 - `DELETE storage-places/:storagePlaceId/photo?version=N`：管理者移除照片，返回 `{hasPhoto:false,photoVersion:N+1}`。
 
-写操作沿用浏览器请求校验，必须传当前 `photoVersion`，版本冲突返回 409。照片路径不暴露给客户端；位置或所属地点删除后清理照片。数据库版本 10 自动为旧位置补充可空照片字段，完整备份校验包含照片引用和摘要，旧备份仍可迁移。
+写操作沿用浏览器请求校验，必须传当前 `photoVersion`，版本冲突返回 409。照片路径不暴露给客户端；节点实际删除后清理照片，有下级的节点不能直接删除。照片接口的 ID 现在可指向任意统一位置节点，沿用旧 URL 和图片文件路径；完整备份校验包含照片引用和摘要，旧备份仍可迁移。
 
 ## 列表分页
 

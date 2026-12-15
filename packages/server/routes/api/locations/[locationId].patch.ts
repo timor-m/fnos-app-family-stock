@@ -6,5 +6,5 @@ import { getRequestUser } from "../../../utils/request-user";
 export default defineEventHandler(async (event) => {
   const locationId = getRouterParam(event, "locationId");
   const body = await readBody<Record<string, unknown>>(event);
-  return ok(renameLocation(getRequestUser(event), locationId || "", body?.name));
+  return ok(renameLocation(getRequestUser(event), locationId || "", body?.name, body?.parentId));
 });

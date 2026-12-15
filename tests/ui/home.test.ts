@@ -7,15 +7,10 @@ import {request} from '../../packages/ui/src/utils/api';
 
 vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn()}));
 
-it('estimates active costs separately by currency and lets members switch charts',async()=>{
-  const wrapper=mount(OverviewAnalysis,{props:{initial:'category',subscriptions:[
-    {currency:'CNY',cycle:'monthly',amountCents:1200},
-    {currency:'CNY',cycle:'quarterly',amountCents:300},
-    {currency:'USD',cycle:'yearly',amountCents:1200},
-    {currency:'USD',cycle:'weekly',amountCents:300}
-  ] as any}});
-  await wrapper.findAll('button')[3].trigger('click');
-  expect(wrapper.findAll('.cost').map(row=>row.text())).toEqual(['CNY月均 13.00年计 156.00','USD月均 14.00年计 168.00']);
+it('switches charts and opens the unified expense statistics',async()=>{
+  const wrapper=mount(OverviewAnalysis,{props:{initial:'category',subscriptions:[],stats:{category:[],location:[],expiry:[]}}});
+  await wrapper.get('.expense-link').trigger('click');
+  expect(wrapper.emitted('open-expenses')).toEqual([[]]);
   await wrapper.setProps({initial:'location'});
   expect(wrapper.text()).toContain('暂无在库批次');
 });

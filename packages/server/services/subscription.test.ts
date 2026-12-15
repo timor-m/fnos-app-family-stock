@@ -100,17 +100,18 @@ test('subscription lifecycle, scoped reminders, logos, old schema and cross-depl
    const page=getDashboard(member,'default-family',undefined,{inventoryOffset:20,inventoryLimit:2,productId:first.productId});
    assert.equal(page.inventory.length,2);assert.equal(page.inventoryHasMore,false);assert.equal(page.inventoryCount,22);
    assert.deepEqual(page.subscriptions,all.subscriptions);
-   const inMissingPlace=getDashboard(member,'default-family','no-such-location',{storagePlaceId:'no-such-place',search:'不存在'});
+   assert.throws(()=>getDashboard(member,'default-family','no-such-location',{storagePlaceId:'no-such-place'}),/不属于/);
+   const inMissingPlace=getDashboard(member,'default-family','no-such-location',{search:'不存在'});
    assert.equal(inMissingPlace.inventory.length,0);assert.deepEqual(inMissingPlace.subscriptions,all.subscriptions);
    assert.deepEqual(getDashboard(outsider,'default-family').subscriptions,[]);
    assert.deepEqual(getDashboard(outsider,'other-family').subscriptions.map(row=>row.name),['其他家庭私有服务']);
   });
   await t.test('upgrades a version 8 database without losing existing records',()=>{
-   const old=new DatabaseSync(':memory:');try{migrateDatabase(old);old.exec("DROP TABLE subscriptions;DELETE FROM schema_migrations;INSERT INTO schema_migrations(version)VALUES(8)");migrateDatabase(old);assert.equal((old.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,15);assert.equal((old.prepare('SELECT COUNT(*) AS n FROM subscriptions').get() as any).n,0);assert.ok(old.prepare("SELECT 1 FROM families WHERE id='default-family'").get());}finally{old.close();}
+   const old=new DatabaseSync(':memory:');try{migrateDatabase(old);old.exec("DROP TABLE subscriptions;DELETE FROM schema_migrations;INSERT INTO schema_migrations(version)VALUES(8)");migrateDatabase(old);assert.equal((old.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,17);assert.equal((old.prepare('SELECT COUNT(*) AS n FROM subscriptions').get() as any).n,0);assert.ok(old.prepare("SELECT 1 FROM families WHERE id='default-family'").get());}finally{old.close();}
   });
   await t.test('backs up logos, rejects missing or corrupt references, and restores into a new deployment',async()=>{
    process.env.FNOS_SOCKET_PATH='/tmp/test-source.sock';const result=await done(backup.exportBackup(admin));sourceArchive=backup.backupDownload(admin,String(result.backupId)).path;
-   const stage=join(root,'inspected');const manifest=await archive.validateArchive(sourceArchive,stage);assert.equal(manifest.schemaVersion,15);assert.equal(manifest.sourceDeployment,'fnos');assert.ok(manifest.counts.subscriptions>0);assert.ok(manifest.files.some(f=>f.path.startsWith('images/subscriptions/')));
+   const stage=join(root,'inspected');const manifest=await archive.validateArchive(sourceArchive,stage);assert.equal(manifest.schemaVersion,17);assert.equal(manifest.sourceDeployment,'fnos');assert.ok(manifest.counts.subscriptions>0);assert.ok(manifest.counts.subscription_payments>=2);assert.ok(manifest.files.some(f=>f.path.startsWith('images/subscriptions/')));
    const source=new DatabaseSync(join(stage,'db','family-stock.sqlite'));const path=(source.prepare('SELECT logo_path AS p FROM subscriptions WHERE id=?').get(item.id) as any).p;source.close();
    const original=readFileSync(join(stage,'images',path));writeFileSync(join(stage,'images',path),'corrupt');
    const broken=join(root,'broken.tar.gz');await archive.makeArchive(stage,broken,manifest.sourceId);await assert.rejects(archive.validateArchive(broken,join(root,'bad-inspected')),/Logo/);writeFileSync(join(stage,'images',path),original);
@@ -121,7 +122,7 @@ test('subscription lifecycle, scoped reminders, logos, old schema and cross-depl
    await done(backup.restoreBackup(target,{validationId:validation.validationId,mode:'migration',confirmation:'恢复数据'}),target);
    const rows=service.listSubscriptions(target,'default-family');assert.ok(rows.some(s=>s.id===item.id&&s.hasLogo));assert.ok((await service.readSubscriptionLogo(target,item.id)).equals(original));
    assert.throws(()=>service.listSubscriptions(member,'default-family'),/家庭不存在/);
-   const restored=getDatabase().prepare('SELECT created_by AS creator,updated_by AS updater FROM subscriptions WHERE id=?').get(item.id) as any;assert.match(restored.creator,/^historical-/);assert.match(restored.updater,/^historical-/);
+   const restored=getDatabase().prepare('SELECT created_by AS creator,updated_by AS updater FROM subscriptions WHERE id=?').get(item.id) as any;assert.match(restored.creator,/^historical-/);assert.match(restored.updater,/^historical-/);assert.equal(getDatabase().prepare('SELECT COUNT(*) AS n FROM subscription_payments').get()!.n,manifest.counts.subscription_payments);assert.match(String(getDatabase().prepare('SELECT created_by FROM subscription_payments LIMIT 1').get()!.created_by),/^historical-/);
    assert.equal(getDatabase().prepare('PRAGMA foreign_key_check').all().length,0);
    closeDatabaseForRestore();assert.equal(service.listSubscriptions(target,'default-family').length,rows.length);
    const settings=JSON.parse((getDatabase().prepare("SELECT value_json AS v FROM app_settings WHERE setting_key='push_notification_settings'").get() as any).v);assert.equal(settings.enabled,false);

@@ -8,6 +8,7 @@ import StoragePlacePhoto from './StoragePlacePhoto.vue';
 import AssetTypeFilter from './AssetTypeFilter.vue';
 import SortControl from './SortControl.vue';
 import FormSelect from './form/FormSelect.vue';
+import LocationTreePicker from './form/LocationTreePicker.vue';
 import type { AssetPage, AssetSort, AssetType, Subscription, LowStockItem, InventoryGroup,InventoryItem, Location, StoragePlace } from "../types/api";
 
 const props=defineProps<{
@@ -22,6 +23,7 @@ const props=defineProps<{
   filtered: boolean;
   locations?: Location[];
   selectedLocationId?: string;
+  includeChildren?: boolean;
   storagePlaces?: StoragePlace[];
   selectedStoragePlaceId?: string;
   lowStockOnly?: boolean;
@@ -78,10 +80,6 @@ const activeFilters = computed(() => [
 ].filter(Boolean));
 const showFilters = computed(() => assetType.value !== 'subscription' && (!props.compact || filtersOpen.value));
 watch(showFilters, visible => { if (visible) revealSelectedStorage(); }, {flush:'post'});
-const locationOptions = computed(() => [
-  { value: '', label: '全部地点' },
-  ...(props.locations ?? []).map(location => ({ value: location.id, label: location.name }))
-]);
 function selectGroup(productId:string,unit:string){view.value='batches';emit('select-product',productId,unit);}
 function showSummary(){view.value='summary';emit('select-product','','');}
 watch(()=>props.selectedProduct,(value,previous)=>{if(value)view.value='batches';else if(previous)view.value='summary';},{immediate:true});
@@ -100,6 +98,7 @@ const emit = defineEmits<{
   (event: "operate", item: InventoryItem): void;
   (event: "quick-consume", item: InventoryItem, mode: "one" | "all"): void;
   (event: "select-location", locationId: string): void;
+  (event: "update:includeChildren", value: boolean): void;
   (event: "select-storage-place", storagePlaceId: string): void;
   (event: "clear-stock-filter"): void;
   (event: "clear-filters"): void;
@@ -127,14 +126,16 @@ const emit = defineEmits<{
           class="inventory-applied" type="button" @click="filtersOpen=true">{{ activeFilters.join(' · ') }}</button>
         <div class="inventory-filter-group">
           <FormSelect v-if="showFilters" class="inventory-location inventory-device-status" v-model="deviceStatus" aria-label="物品与设备状态" :options="deviceOptions" />
-          <FormSelect
+          <LocationTreePicker
             v-if="showFilters && locations?.length"
             class="inventory-location inventory-place-filter"
             :model-value="selectedLocationId || ''"
-            :options="locationOptions"
-            aria-label="筛选地点"
+            :locations="locations"
+            empty-label="全部位置"
+            aria-label="筛选位置"
             @update:model-value="emit('select-location', $event)"
           />
+          <label v-if="showFilters && selectedLocationId" class="filter-tree-scope"><input type="checkbox" :checked="includeChildren===false" @change="emit('update:includeChildren',!($event.target as HTMLInputElement).checked)"/>仅当前位置</label>
           <SortControl v-model="sort" class="inventory-sort" label="库存排序" :fields="['name','date','created']"/>
         </div>
         <div v-if="showFilters && storagePlaces?.length" class="storage-place-scroll" :class="{ 'has-more': moreStoragePlaces, 'has-previous': previousStoragePlaces }">
@@ -197,6 +198,8 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
+.filter-tree-scope{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}.filter-tree-scope input{margin:0;width:14px;height:14px}
+@media(max-width:760px){.filter-tree-scope{grid-column:1/-1;grid-row:4;padding:5px 0}}
 .selected-conditions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 18px 0}
 .selected-conditions .stock-filter{min-width:0;max-width:100%;min-height:34px;margin:0}
 .selected-conditions .stock-filter span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

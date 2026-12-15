@@ -22,10 +22,11 @@ import ProfilePage from '../../packages/ui/src/components/ProfilePage.vue';
 import IntakeTasksView from '../../packages/ui/src/components/IntakeTasksView.vue';
 import PhotoIntakeModal from '../../packages/ui/src/components/PhotoIntakeModal.vue';
 import MessagesPage from '../../packages/ui/src/components/MessagesPage.vue';
+import ExpensesPage from '../../packages/ui/src/components/ExpensesPage.vue';
 
 const wrappers:ReturnType<typeof mount>[]=[];
 const at='2026-12-03T04:00:00Z';
-const family=(id:string)=>({id,name:id,role:'owner',memberCount:1,locations:[{id:id+'-room',name:'厨房',kind:'home',isDefault:true,storagePlaces:[{id:id+'-shelf',name:'食品柜'}]}]});
+const family=(id:string)=>({id,name:id,role:'owner',memberCount:1,locations:[{id:id+'-room',name:'厨房',kind:'home',isDefault:true,parentId:null,storagePlaces:[]},{id:id+'-shelf',name:'厨房 / 食品柜',nodeName:'食品柜',parentId:id+'-room',kind:'home',isDefault:false,storagePlaces:[]}]});
 const dashboard=()=>({summary:{productCount:41,activeBatchCount:41,totalQuantity:41,expiringCount:2,expiredCount:1,lowStockCount:0,pendingCount:41},inventory:[],inventoryGroups:[],inventoryCount:41,inventoryHasMore:false,inventoryOffset:0,inventoryLimit:20,expiring:[],lowStock:[],recent:[],subscriptions:[],subscriptionReminders:[],medicineReview:[],depletedLowStock:[],locationBatchCounts:{}});
 const group=(name:string)=>({productId:name,name,brand:null,specification:null,medicineGenericName:null,unit:'件',quantity:2,batchCount:1,locations:['厨房'],earliestExpiry:'2099-01-01',medicine:false});
 const batch=(name:string)=>({...group(name),batchId:name,categoryKey:'food',categoryName:'食品',categoryId:'category-food',expirationDate:'2099-01-01',daysRemaining:10,locationId:'room',locationName:'厨房',storagePlaceName:null,coverImageUrl:null});
@@ -54,6 +55,7 @@ function mockApi(override?:Override){
       case 'ai/status':return {settings:{enabled:false,provider:'custom',model:'',apiKeyConfigured:false},queue:{queued:0,processing:0,failed:0,runnerStarted:false}};
       case 'system':return {appName:'家藏',database:{schemaVersion:9},ai:{enabled:false}};
       case 'feedback/tickets':return {items:[],total:0};
+      case 'expenses':return {currencies:[],types:[],categories:[],locations:[],brands:[],total:[],byType:[],byCategory:[],byLocation:[],trend:[],entries:[],recordTotal:0,missingPriceCount:0};
       default:throw Error('Unexpected API request: '+path);
     }
   });
@@ -61,7 +63,7 @@ function mockApi(override?:Override){
 const shell=defineComponent({name:'AppShell',props:['selectedFamilyId','selectedLocationId'],emits:['update:selectedFamilyId','update:selectedLocationId','navigate'],template:'<main><slot /></main>'});
 async function setup(path:string,realNavigation=false){
   const router=createRouter({history:createMemoryHistory(),routes:[
-    ...['overview','inventory','history','expiry','intakes','wardrobe','messages'].map(view=>({path:'/'+view,component:WorkspacePage,meta:{view}})),
+    ...['overview','inventory','history','expiry','expenses','intakes','wardrobe','messages'].map(view=>({path:'/'+view,component:WorkspacePage,meta:{view}})),
     {path:'/me',component:WorkspacePage,meta:{view:'locations'}},
     {path:'/me/account',component:WorkspacePage,meta:{view:'locations',profileSection:'account'}},
     {path:'/me/navigation',component:WorkspacePage,meta:{view:'locations',profileSection:'navigation'}}
@@ -83,6 +85,14 @@ it('renders only the routed page, including overview and expiry without the prof
   expect(wrapper.findComponent(ExpiryPage).exists()).toBe(true);expect(wrapper.findComponent(OverviewPage).exists()).toBe(false);expect(wrapper.findComponent(ProfilePage).exists()).toBe(false);expect(lastParams('assets').get('scope')).toBe('expiry');
   await router.push('/me');await flushPromises();
   expect(wrapper.findComponent(ProfilePage).exists()).toBe(true);expect(wrapper.findComponent(ExpiryPage).exists()).toBe(false);
+});
+
+it('opens expense statistics from the overview on the first click',async()=>{
+ mockApi();const {wrapper,router}=await setup('/overview');
+ await wrapper.get('.expense-link').trigger('click');await flushPromises();
+ expect(router.currentRoute.value.path).toBe('/expenses');
+ expect(wrapper.findComponent(ExpensesPage).exists()).toBe(true);expect(wrapper.findComponent(OverviewPage).exists()).toBe(false);
+ expect(calls('expenses')).toHaveLength(1);
 });
 
 it('shows the personal wardrobe summary on overview even without a family and navigates directly',async()=>{
@@ -117,9 +127,9 @@ it('restores independent inventory and expiry filters after navigation and a fre
  w.findComponent(InventoryPage).vm.$emit('select-location','family-a-room');await flushPromises();w.findComponent(InventoryPage).vm.$emit('select-storage-place','family-a-shelf');await flushPromises();useAppContext().inventoryStock.value='low';await flushPromises();
  await mounted.router.push('/expiry');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').has('locationId')).toBe(false);
  w.findComponent(ExpiryPage).vm.$emit('update:assetType','subscription');await flushPromises();
- await mounted.router.push('/inventory');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('view')).toBe('batches');expect(lastParams('assets').get('locationId')).toBe('family-a-room');expect(lastParams('assets').get('storagePlaceId')).toBe('family-a-shelf');expect(lastParams('assets').get('stock')).toBe('low');
+ await mounted.router.push('/inventory');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('view')).toBe('batches');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('storagePlaceId')).toBeNull();expect(lastParams('assets').get('stock')).toBe('low');
  w.unmount();wrappers.splice(wrappers.indexOf(w),1);window.dispatchEvent(new Event('family-stock-session-changing'));mounted=await setup('/inventory');w=mounted.wrapper;
- expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('storagePlaceId')).toBe('family-a-shelf');expect(lastParams('assets').get('page')).toBe('1');
+ expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('page')).toBe('1');
  await mounted.router.push('/expiry');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('subscription');expect(lastParams('assets').has('stock')).toBe(false);
 });
 it('restores the selected family and keeps filters scoped to family and account',async()=>{
@@ -215,15 +225,15 @@ it('refreshes all appended mobile task pages when polling instead of dropping ea
 it('retries a failed photo on the newly created place without creating duplicate locations',async()=>{
  let failPhoto=true;
  mockApi((path)=>{
-  if(path==='locations/family-a-room/storage-places')return {storagePlaceId:'created-drawer'};
-  if(path==='storage-places/created-drawer')return {storagePlaceId:'created-drawer'};
+  if(path==='families/family-a/locations')return {locationId:'created-drawer'};
+  if(path==='locations/created-drawer')return {locationId:'created-drawer'};
   if(path==='storage-places/created-drawer/photo')return failPhoto?Promise.reject(Error('上传失败')):{photoVersion:1};
  });
  const {wrapper}=await setup('/me');
  wrapper.findComponent(ProfilePage).vm.$emit('open-management','create-storage-place',{id:'family-a-room',name:'',parentName:'厨房'});await flushPromises();
  const modal=wrapper.findComponent({name:'ManagementModal'});modal.vm.$emit('update:name','抽屉');modal.vm.$emit('update:photoFile',new File(['photo'],'drawer.jpg',{type:'image/jpeg'}));await flushPromises();modal.vm.$emit('submit');await flushPromises();await flushPromises();
- expect(modal.props('open')).toBe(true);expect(modal.props('error')).toContain('位置名称已保存，照片未保存');expect(calls('locations/family-a-room/storage-places')).toHaveLength(1);
- failPhoto=false;modal.vm.$emit('submit');await flushPromises();await flushPromises();expect(calls('locations/family-a-room/storage-places')).toHaveLength(1);expect(calls('storage-places/created-drawer/photo')).toHaveLength(2);expect(modal.props('open')).toBe(false);
+ expect(modal.props('open')).toBe(true);expect(modal.props('error')).toContain('位置名称已保存，照片未保存');expect(calls('families/family-a/locations')).toHaveLength(1);
+ failPhoto=false;modal.vm.$emit('submit');await flushPromises();await flushPromises();expect(calls('families/family-a/locations')).toHaveLength(1);expect(calls('storage-places/created-drawer/photo')).toHaveLength(2);expect(modal.props('open')).toBe(false);
 });
 
 it('creates a location in the family being managed even when the inventory family differs',async()=>{
@@ -431,19 +441,19 @@ it('starts a clean next item after restock and remembers only the opted-in famil
   const modal=()=>wrapper.getComponent(ManualIntakeModal);
   inventory.vm.$emit('restock-stock',{...group('milk'),categoryId:'category-food',unit:'瓶',locationId:'family-a-room',storagePlaceId:'family-a-shelf'});
   await flushPromises();
-  expect(modal().props('form')).toMatchObject({productId:'milk',unit:'瓶',storagePlaceId:'family-a-shelf'});
+  expect(modal().props('form')).toMatchObject({productId:'milk',unit:'瓶',locationId:'family-a-shelf',storagePlaceId:''});
   Object.assign(modal().props('form'),{quantity:5,brand:'品牌',unitPrice:'18',expirationDate:'2099-05-05'});
   modal().vm.$emit('update:remember',true);
   modal().vm.$emit('submit',true);
   await flushPromises();
   expect(calls('inventory/intakes')).toHaveLength(1);
   expect(modal().props('open')).toBe(true);
-  expect(modal().props('form')).toMatchObject({name:'',productId:'',categoryId:'category-food',storagePlaceId:'family-a-shelf',quantity:1,unit:'件',unitPrice:'',brand:'',expirationDate:''});
+  expect(modal().props('form')).toMatchObject({name:'',productId:'',categoryId:'category-food',locationId:'family-a-shelf',storagePlaceId:'',quantity:1,unit:'件',unitPrice:'',brand:'',expirationDate:''});
   modal().vm.$emit('close');
   await flushPromises();
   inventory.vm.$emit('open-intake');
   await flushPromises();
-  expect(modal().props('form').storagePlaceId).toBe('family-a-shelf');
+  expect(modal().props('form').locationId).toBe('family-a-shelf');
   wrapper.findComponent(AppShell).vm.$emit('update:selectedFamilyId','family-b');
   await flushPromises();
   wrapper.getComponent(InventoryPage).vm.$emit('open-intake');

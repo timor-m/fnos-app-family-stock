@@ -10,6 +10,7 @@ const workspaceRoutes: RouteRecordRaw[] = [
   {path:"/messages",component:WorkspacePage,meta:{view:"messages",title:"消息通知"}},
   {path:"/wardrobe",component:WorkspacePage,meta:{view:"wardrobe",title:"我的衣橱"}},
   {path:"/subscriptions",component:WorkspacePage,meta:{view:"subscriptions",title:"订阅与会员"}},
+  {path:"/expenses",component:WorkspacePage,meta:{view:"expenses",title:"费用统计"}},
   { path: "/overview", component: WorkspacePage, meta: { view: "overview", title: "概览" } },
   { path: "/inventory", component: WorkspacePage, meta: { view: "inventory", title: "全部库存" } },
   { path: "/history", component: WorkspacePage, meta: { view: "history", title: "历史物品" } },
