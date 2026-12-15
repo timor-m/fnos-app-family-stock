@@ -24,9 +24,18 @@ test('custom range is validated',()=>{
  assert.equal(parseExpenseFilters({range:'custom',from:'bad',to:'2026-02-01'},'2026-12-15').range,'month');
 });
 test('stats are empty without inventory access',async()=>{
- const {getExpenseStats}=await import('./expense.service.ts');
- const result=getExpenseStats({id:'missing-user',isGatewayAdmin:false,isGatewayAuthenticated:false} as any,{});
- assert.equal(result.recordTotal,0);assert.equal(result.total.length,0);
+ const storage=mkdtempSync(join(tmpdir(),'family-stock-expense-empty-')),previousStorage=process.env.STORAGE_DIR,previousNodeEnv=process.env.NODE_ENV;
+ process.env.STORAGE_DIR=storage;process.env.NODE_ENV='test';
+ try{
+  const {getExpenseStats}=await import('./expense.service.ts');
+  const result=getExpenseStats({id:'missing-user',isGatewayAdmin:false,isGatewayAuthenticated:false} as any,{});
+  assert.equal(result.recordTotal,0);assert.equal(result.total.length,0);
+ }finally{
+  const {closeDatabaseForRestore}=await import('../database/client.ts');closeDatabaseForRestore();
+  if(previousStorage===undefined)delete process.env.STORAGE_DIR;else process.env.STORAGE_DIR=previousStorage;
+  if(previousNodeEnv===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousNodeEnv;
+  rmSync(storage,{recursive:true,force:true});
+ }
 });
 
 test('actual spending includes purchased stock and paid subscriptions with separate currency totals',async()=>{
