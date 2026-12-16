@@ -290,7 +290,7 @@ export function deleteLocation(user:RequestUser,id:string){
  const row=locationFor(user,id),db=getDatabase();
  if(db.prepare('SELECT 1 FROM locations WHERE parent_id=?').get(id))throw createError({statusCode:409,statusMessage:'请先移动或删除下级位置'});
  if((db.prepare('SELECT COUNT(*) AS n FROM locations WHERE family_id=?').get(row.family_id) as {n:number}).n<=1)throw createError({statusCode:409,statusMessage:'家庭至少需要保留一个位置'});
- if(db.prepare('SELECT 1 FROM inventory_batches WHERE location_id=?').get(id)||db.prepare('SELECT 1 FROM inventory_transactions WHERE from_location_id=? OR to_location_id=?').get(id,id)||db.prepare('SELECT 1 FROM intake_drafts WHERE location_id=?').get(id))throw createError({statusCode:409,statusMessage:'该位置仍有关联库存、回收站、草稿或历史记录，暂不能删除'});
+ if(db.prepare('SELECT 1 FROM inventory_batches WHERE location_id=?').get(id)||db.prepare('SELECT 1 FROM inventory_transactions WHERE from_location_id=? OR to_location_id=?').get(id,id)||db.prepare('SELECT 1 FROM intake_drafts WHERE location_id=?').get(id)||db.prepare('SELECT 1 FROM wardrobe_items WHERE location_id=?').get(id))throw createError({statusCode:409,statusMessage:'该位置仍有关联库存、衣物、回收站、草稿或历史记录，暂不能删除'});
  db.exec('BEGIN IMMEDIATE');
  try{
  db.prepare('DELETE FROM locations WHERE id=?').run(id);

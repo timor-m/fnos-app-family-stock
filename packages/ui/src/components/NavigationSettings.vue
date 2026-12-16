@@ -47,7 +47,7 @@ function move(index:number,delta:number){
   </div>
 </template>
 <style scoped>
-.navigation-settings{display:grid;gap:20px;max-width:640px;min-width:0}
+.navigation-settings{display:grid;gap:20px;width:100%;max-width:640px;min-width:0;margin-inline:auto}
 .navigation-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .navigation-heading>div{min-width:0}.navigation-settings h3{margin:0;font-size:14px;font-weight:600;line-height:1.5}
 .navigation-heading h3 span{margin-left:6px;font-size:12px;font-weight:500;color:var(--green)}

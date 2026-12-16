@@ -242,7 +242,7 @@ canvas { display: block; max-width: 100%; height: auto; margin: auto; touch-acti
 footer { flex-shrink: 0; padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); }footer > div { display: flex; gap: 8px; }.editor-save { background: var(--brand); color: white; border-color: var(--brand); }
 @media (max-width:760px), (pointer:coarse) {
 .image-editor-backdrop { padding: 0; place-items: end center; }.image-editor { width: 100%; max-height: 98vh; max-height: 98dvh; border-radius: 20px 20px 0 0; animation: slide-up .22s ease; padding-bottom: 0; }.image-editor .sheet-grabber { display: block; width: 36px; height: 4px; margin: 8px auto 2px; border-radius: 999px; background: var(--grabber); flex-shrink: 0; }
-.image-editor header { padding: 14px 16px; }.editor-toolbar { padding: 12px 16px 8px; gap: 8px; }.editor-hint { padding: 4px 16px 12px; }footer { padding: 14px 16px max(14px, env(safe-area-inset-bottom)); flex-wrap: wrap; }footer > div { margin-left: auto; }button { min-height: 42px; }
+.image-editor header { padding: 14px 16px; }.editor-toolbar { padding: 12px 16px 8px; gap: 8px; }.editor-hint { padding: 4px 16px 12px; }footer { padding: 14px 16px max(14px, var(--keyboard-bottom)); flex-wrap: wrap; }footer > div { margin-left: auto; }button { min-height: 42px; }
 }
 .mask-selector { position: relative; }
 .mask-dropdown { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; min-width: 140px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-m); }
@@ -276,7 +276,7 @@ footer { flex-shrink: 0; padding: 16px 22px; display: flex; align-items: center;
   .draw-settings input[type="range"] { flex: 1; min-width: 40px; width: 100%; height: 32px; }
   .mask-dropdown { top: auto; bottom: calc(100% + 8px); min-width: 150px; }
   .mask-dropdown button { min-height: 44px; }
-  .image-editor > footer { order: 7; display: grid; grid-template-columns: 1fr; padding: 10px 16px max(12px, env(safe-area-inset-bottom)); gap: 8px; }
+  .image-editor > footer { order: 7; display: grid; grid-template-columns: 1fr; padding: 10px 16px max(12px, var(--keyboard-bottom)); gap: 8px; }
   footer > p { font-size: 12px; text-align: center; }
   .export-size-note { display: none; }
   footer > div { display: grid; grid-template-columns: 1fr 2fr; margin: 0; width: 100%; gap: 10px; }
@@ -301,7 +301,7 @@ footer { flex-shrink: 0; padding: 16px 22px; display: flex; align-items: center;
   .view-tools .reset-view { min-height: 28px; padding: 4px 8px; box-shadow: var(--shadow-s); background: var(--surface); opacity: .9; }
   .image-editor > .editor-stage { padding: 4px; }
   .image-editor > .editor-hint,.image-editor > footer { display: none; }
-  .image-editor > .editor-toolbar { position: relative; gap: 5px; padding: 7px 10px max(7px, env(safe-area-inset-bottom)); }
+  .image-editor > .editor-toolbar { position: relative; gap: 5px; padding: 7px 10px max(7px, var(--keyboard-bottom)); }
   .editor-modes > button,.mask-selector > button,.undo-tool,.reset-tool { min-height: 36px; padding: 6px 3px; border-radius: 8px; font-size: 12px; gap: 4px; }
   .editor-modes > button svg,.mask-selector > button svg,.undo-tool svg,.reset-tool svg { width: 15px; height: 15px; }
   .brush-caret { display: inline; }

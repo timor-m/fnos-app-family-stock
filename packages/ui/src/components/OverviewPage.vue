@@ -63,7 +63,6 @@ function placeText(item: InventoryItem) {
     </button>
   </nav>
   <OverviewAnalysis v-if="key==='analysis'" :initial="home.chart" :subscriptions="subscriptions" :stats="dashboard.homeStats" @open-expenses="emit('navigate','expenses')"/>
-  <button v-if="key==='analysis'" class="analysis-expense-link" type="button" @click="emit('navigate','expenses')">费用统计<ChevronRight :size="14"/></button>
   <section v-if="key==='metrics'" class="metrics" aria-label="库存统计">
     <article
       class="metric-card"
@@ -257,7 +256,6 @@ function placeText(item: InventoryItem) {
 .overview-page .metrics small{grid-column:1/-1;margin:3px 0 0;font-size:var(--type-caption);line-height:1.5}
 .overview-page .data-section{min-width:0;padding:10px;border-radius:10px;box-shadow:none}
 .overview-page .section-heading{min-height:30px;flex-wrap:nowrap;align-items:center;gap:8px;padding:0}
-.analysis-expense-link{display:flex;align-items:center;justify-content:center;gap:3px;width:100%;margin-top:8px;min-height:32px;border:0;background:transparent;color:var(--green);font-size:12px;cursor:pointer}
 .overview-page .section-heading h2{font-size:14px;font-weight:600;line-height:1.5}
 .overview-page .section-heading p{font-size:var(--type-caption);line-height:1.5;margin-top:2px}
 .overview-page :is(.overview-expiry,.overview-low) .section-heading p:not(.overview-limit-note),.overview-page .overview-recent>.section-heading p{display:none}

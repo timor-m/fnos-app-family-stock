@@ -38,5 +38,5 @@ onBeforeUnmount(()=>{sequence++;controller?.abort();clearTimeout(timer);});
 
 <style>
 .wardrobe-picker{display:flex;flex-direction:column;overflow:hidden}.wardrobe-picker>.modal-header{flex-shrink:0}.wardrobe-picker>.modal-footer{flex-shrink:0;margin-top:0;border-top:1px solid var(--line);padding:10px 16px}
-@media(max-width:760px){.wardrobe-picker>.modal-footer{padding:8px 14px max(8px,env(safe-area-inset-bottom,0px))}}
+@media(max-width:760px){.wardrobe-picker>.modal-footer{padding:8px 14px max(8px,var(--keyboard-bottom))}}
 </style>

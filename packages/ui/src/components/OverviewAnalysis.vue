@@ -15,7 +15,7 @@ function openExpenses(){emit('open-expenses');}
 
 <template>
   <section class="data-section analysis" aria-label="统计分析">
-    <header class="section-heading"><div><h2>统计分析</h2></div></header>
+    <header class="section-heading"><div><h2>统计分析</h2></div><button class="expense-link" type="button" @click="openExpenses">查看费用统计</button></header>
     <div class="switches">
       <button v-for="(title,key) in charts" :key="key" type="button" :aria-pressed="key===chart" @click="chart=key">{{title}}</button>
     </div>
@@ -28,7 +28,6 @@ function openExpenses(){emit('open-expenses');}
       </div>
       <button v-if="rows.length>5" type="button" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'展开全部 '+rows.length+' 项'}}</button>
     </div>
-    <button class="expense-link" type="button" @click="openExpenses">查看费用统计</button>
   </section>
 </template>
 
@@ -46,6 +45,6 @@ function openExpenses(){emit('open-expenses');}
 .bar i{display:block;height:8px;border-radius:5px;flex:1;background:var(--surface-soft)}
 .bar i i{background:var(--green)}
 .bar span:last-child{min-width:76px;text-align:right}
-.expense-link{display:inline-flex;align-items:center;justify-content:center;margin-top:14px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:var(--green);font-size:12px;min-height:30px;cursor:pointer}
+.analysis .expense-link{flex-shrink:0;display:inline-flex;align-items:center;margin:0;padding:0;border:0;background:transparent;color:var(--green);font-size:12px;line-height:1.5;min-height:24px;cursor:pointer}
 @media(max-width:480px){.analysis{padding:12px}.analysis button,.bar{font-size:12px}}
 </style>

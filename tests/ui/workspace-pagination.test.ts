@@ -23,6 +23,7 @@ import IntakeTasksView from '../../packages/ui/src/components/IntakeTasksView.vu
 import PhotoIntakeModal from '../../packages/ui/src/components/PhotoIntakeModal.vue';
 import MessagesPage from '../../packages/ui/src/components/MessagesPage.vue';
 import ExpensesPage from '../../packages/ui/src/components/ExpensesPage.vue';
+import WardrobePage from '../../packages/ui/src/components/WardrobePage.vue';
 
 const wrappers:ReturnType<typeof mount>[]=[];
 const at='2026-12-03T04:00:00Z';
@@ -47,6 +48,7 @@ function mockApi(override?:Override){
       case 'categories':return [{id:'category-food',key:'food',name:'食品',icon:'package',fields:{enabled:[],required:[],defaultUnit:'件',expirationEnabled:true}}];
       case 'session':return {authenticated:false,uid:'local-owner',username:'测试用户',isAdmin:true};
       case 'wardrobe/profiles':return [{id:'mine',name:'我的衣橱',itemCount:9,outfitCount:2,brandCount:3,totalPriceCents:414190,version:1,gender:'unisex'}];
+      case 'wardrobe/items':return {items:[{kind:'item',id:'cached-coat',profileId:'mine',name:'缓存衣物',version:1,hasImage:false,brandId:null,brandName:null,categoryKey:'coat',gender:'unisex',seasons:['spring','summer','autumn','winter'],priceCents:100,size:'',locationId:null,locationName:null,storageNote:'',notes:'',tags:[],outfitCount:0}],total:1,page:1,pageSize:20};
       case 'dashboard':return dashboard();
       case 'assets':return assetResponse(params);
       case 'inventory/history':return historyResponse(params);
@@ -61,7 +63,7 @@ function mockApi(override?:Override){
   });
 }
 const shell=defineComponent({name:'AppShell',props:['selectedFamilyId','selectedLocationId'],emits:['update:selectedFamilyId','update:selectedLocationId','navigate'],template:'<main><slot /></main>'});
-async function setup(path:string,realNavigation=false){
+async function setup(path:string,realNavigation=false,realWardrobe=false){
   const router=createRouter({history:createMemoryHistory(),routes:[
     ...['overview','inventory','history','expiry','expenses','intakes','wardrobe','messages'].map(view=>({path:'/'+view,component:WorkspacePage,meta:{view}})),
     {path:'/me',component:WorkspacePage,meta:{view:'locations'}},
@@ -69,7 +71,7 @@ async function setup(path:string,realNavigation=false){
     {path:'/me/navigation',component:WorkspacePage,meta:{view:'locations',profileSection:'navigation'}}
   ]});
   await router.push(path);await router.isReady();
-  const wrapper=mount({template:'<RouterView />'},{global:{plugins:[router],stubs:{AppShell:realNavigation?false:shell,ProfilePage:realNavigation?false:true,PhotoIntakeModal:true,InventoryEditModal:true,MedicineLifecycleModal:true,InventoryOperationModal:true,ManagementModal:true,ManualIntakeModal:true,MemberDialog:true,LocalAccountPanel:true,MessagesPage:true,AddItemModal:true,SubscriptionsPage:true,ConfirmDialog:true,BackupSettingsPanel:true,WardrobePage:true}}});
+  const wrapper=mount({template:'<RouterView />'},{global:{plugins:[router],stubs:{AppShell:realNavigation?false:shell,ProfilePage:realNavigation?false:true,PhotoIntakeModal:true,InventoryEditModal:true,MedicineLifecycleModal:true,InventoryOperationModal:true,ManagementModal:true,ManualIntakeModal:true,MemberDialog:true,LocalAccountPanel:true,MessagesPage:true,AddItemModal:true,SubscriptionsPage:true,ConfirmDialog:true,BackupSettingsPanel:true,WardrobePage:realWardrobe?false:true}}});
   wrappers.push(wrapper);await flushPromises();await flushPromises();return {wrapper,router};
 }
 const calls=(path:string)=>vi.mocked(request).mock.calls.filter(([url])=>String(url).split('?')[0]===path);
@@ -93,6 +95,26 @@ it('opens expense statistics from the overview on the first click',async()=>{
  expect(router.currentRoute.value.path).toBe('/expenses');
  expect(wrapper.findComponent(ExpensesPage).exists()).toBe(true);expect(wrapper.findComponent(OverviewPage).exists()).toBe(false);
  expect(calls('expenses')).toHaveLength(1);
+});
+
+it('keeps the current inventory and filter controls visible while a filtered request is pending',async()=>{
+ let resolve!:(value:unknown)=>void;
+ mockApi((path,params)=>path==='assets'&&params.get('assetType')==='physical'?new Promise(done=>{resolve=done;}):undefined);
+ const {wrapper}=await setup('/inventory');
+ expect(wrapper.text()).toContain('family-a inventory page 1');
+ await wrapper.get('[aria-label="实物"]').trigger('click');await flushPromises();
+ expect(wrapper.text()).toContain('family-a inventory page 1');expect(wrapper.get('.inventory-view-switch').exists()).toBe(true);expect(wrapper.get('.asset-card-list').attributes('aria-busy')).toBe('true');expect(wrapper.get('.list-loading-overlay').text()).toContain('正在加载');
+ resolve(assetResponse(new URLSearchParams({familyId:'family-a',scope:'inventory',assetType:'physical'})));await flushPromises();
+ expect(wrapper.text()).toContain('family-a inventory page 1');expect(wrapper.get('.asset-card-list').attributes('aria-busy')).toBe('false');expect(wrapper.find('.list-loading-overlay').exists()).toBe(false);
+});
+
+it('restores wardrobe content on return while profiles refresh in the background',async()=>{
+ let resolve!:(value:unknown)=>void;
+ mockApi(path=>path==='wardrobe/profiles'&&calls('wardrobe/profiles').length>1?new Promise(done=>{resolve=done;}):undefined);
+ const {wrapper,router}=await setup('/wardrobe',false,true);expect(wrapper.text()).toContain('缓存衣物');
+ await router.push('/me');await flushPromises();expect(wrapper.findComponent(WardrobePage).exists()).toBe(false);
+ await router.push('/wardrobe');await flushPromises();expect(wrapper.text()).toContain('缓存衣物');
+ resolve([{id:'mine',name:'我的衣橱',itemCount:9,outfitCount:2,brandCount:3,totalPriceCents:414190,version:1,gender:'unisex'}]);await flushPromises();expect(calls('wardrobe/profiles')).toHaveLength(2);
 });
 
 it('shows the personal wardrobe summary on overview even without a family and navigates directly',async()=>{
@@ -121,22 +143,23 @@ it('resets inventory and expiry filters and saved conditions while retaining the
  await router.push('/inventory');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').get('view')).toBe('summary');
 });
 
-it('restores independent inventory and expiry filters after navigation and a fresh session mount',async()=>{
+it('defaults inventory to all assets on entry while restoring its other filters and the expiry type',async()=>{
  mockApi();let mounted=await setup('/inventory'),w=mounted.wrapper;
+ expect(w.get('[aria-label="全部"]').attributes('aria-pressed')).toBe('true');
  w.findComponent(InventoryPage).vm.$emit('update:assetType','physical');w.findComponent(InventoryPage).vm.$emit('update:view','batches');await flushPromises();
  w.findComponent(InventoryPage).vm.$emit('select-location','family-a-room');await flushPromises();w.findComponent(InventoryPage).vm.$emit('select-storage-place','family-a-shelf');await flushPromises();useAppContext().inventoryStock.value='low';await flushPromises();
  await mounted.router.push('/expiry');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').has('locationId')).toBe(false);
  w.findComponent(ExpiryPage).vm.$emit('update:assetType','subscription');await flushPromises();
- await mounted.router.push('/inventory');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('view')).toBe('batches');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('storagePlaceId')).toBeNull();expect(lastParams('assets').get('stock')).toBe('low');
+ await mounted.router.push('/inventory');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').get('view')).toBe('batches');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('storagePlaceId')).toBeNull();expect(lastParams('assets').get('stock')).toBe('low');
  w.unmount();wrappers.splice(wrappers.indexOf(w),1);window.dispatchEvent(new Event('family-stock-session-changing'));mounted=await setup('/inventory');w=mounted.wrapper;
- expect(lastParams('assets').get('assetType')).toBe('physical');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('page')).toBe('1');
+ expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').get('locationId')).toBe('family-a-shelf');expect(lastParams('assets').get('page')).toBe('1');expect(w.get('[aria-label="全部"]').attributes('aria-pressed')).toBe('true');
  await mounted.router.push('/expiry');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('subscription');expect(lastParams('assets').has('stock')).toBe(false);
 });
 it('restores the selected family and keeps filters scoped to family and account',async()=>{
  localStorage.setItem(filterPreferenceKey('local-owner','family'),JSON.stringify({familyId:'family-b'}));localStorage.setItem(filterPreferenceKey('local-owner','inventory','family-b'),JSON.stringify({assetType:'subscription',locationId:'family-b-room'}));
- mockApi();const {wrapper:w}=await setup('/inventory');expect(lastParams('assets').get('familyId')).toBe('family-b');expect(lastParams('assets').get('assetType')).toBe('subscription');
+ mockApi();const {wrapper:w}=await setup('/inventory');expect(lastParams('assets').get('familyId')).toBe('family-b');expect(lastParams('assets').get('assetType')).toBe('all');
  w.findComponent(AppShell).vm.$emit('update:selectedFamilyId','family-a');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').has('locationId')).toBe(false);
- w.findComponent(AppShell).vm.$emit('update:selectedFamilyId','family-b');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('subscription');expect(lastParams('assets').get('locationId')).toBe('family-b-room');
+ w.findComponent(AppShell).vm.$emit('update:selectedFamilyId','family-b');await flushPromises();expect(lastParams('assets').get('assetType')).toBe('all');expect(lastParams('assets').get('locationId')).toBe('family-b-room');
  w.unmount();wrappers.splice(wrappers.indexOf(w),1);window.dispatchEvent(new Event('family-stock-session-changing'));mockApi(path=>path==='session'?{authenticated:true,uid:'other-account',username:'other',isAdmin:true}:undefined);await setup('/inventory');expect(lastParams('assets').get('familyId')).toBe('family-a');expect(lastParams('assets').get('assetType')).toBe('all');
 });
 it('drops deleted or invalid saved family, location and place filters',async()=>{
@@ -316,7 +339,7 @@ it('moves one heading between the mobile bar and desktop content on resize',asyn
   await toggle.trigger('click');
   expect(wrapper.find('.inventory-device-status').exists()).toBe(true);
   await toggle.trigger('click');
-  expect(wrapper.find('.inventory-device-status').exists()).toBe(false);
+  expect(wrapper.get('.inventory-device-status').classes()).toContain('is-placeholder');
   for (const [path,title] of [['/expiry','临期'],['/wardrobe','衣橱'],['/me/navigation','导航设置']]) {
     await router.push(path);
     await flushPromises();

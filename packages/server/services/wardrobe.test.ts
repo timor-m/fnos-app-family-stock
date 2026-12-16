@@ -17,9 +17,12 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
  try{
   await t.test('upgrades v11 archives without changing owners or enabling sharing',async()=>{
    const {migrateDatabase}=await import('../database/client.ts');
+   db.prepare("INSERT INTO wardrobe_items(id,profile_id,name,category_key,seasons_json,storage_note)VALUES('legacy-item',?,'旧衣物','coat','[\"winter\"]','原存放说明')").run(profile.id);
    db.exec('DROP TABLE wardrobe_profile_shares;DELETE FROM schema_migrations WHERE version>11;INSERT OR IGNORE INTO schema_migrations(version)VALUES(11)');
    migrateDatabase(db);
-   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,17);
+   assert.equal((db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as any).v,18);
+   const legacy=w.getWardrobeRecord(owner,'items','legacy-item') as any;assert.equal(legacy.storageNote,'原存放说明');assert.equal(legacy.locationId,null);assert.equal(legacy.locationName,null);
+   db.prepare("DELETE FROM wardrobe_items WHERE id='legacy-item'").run();
    assert.equal(w.listWardrobeProfiles(owner).length,2);assert.equal(w.listWardrobeProfiles(owner)[0].sharing?.mode,'private');
    assert.throws(()=>w.getWardrobeRecord(other,'profiles',profile.id),/不存在/);
   });
@@ -31,6 +34,16 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
    for(const change of [{price:'1.001'},{price:'1e3'},{price:['12']},{categoryKey:'bad'},{seasons:[]},{seasons:['unknown']},{gender:'bad'},{tags:Array(13).fill('x')}])assert.throws(()=>w.saveWardrobe(owner,'items',{...data,...change}));
    const otherBrand=w.saveWardrobe(owner,'brands',{profileId:second.id,name:'另一档案品牌'});assert.throws(()=>w.saveWardrobe(owner,'items',{...data,brandId:otherBrand.id}),/不属于/);
    assert.throws(()=>w.saveWardrobe(other,'items',{...data,profileId:foreign.id,brandId:brand.id}),/不存在/);
+  });
+  await t.test('reuses family locations without changing wardrobe ownership or legacy storage notes',async()=>{
+   const catalog=await import('./catalog.service.ts');
+   item=w.saveWardrobe(owner,'items',{...data,brandId:brand.id,locationId:'default-location',version:item.version},item.id);
+   assert.equal(item.locationId,'default-location');assert.equal(item.locationName,'家中');assert.equal(item.storageNote,'衣柜二层');
+   assert.equal(w.listWardrobe(owner,'items',{profileId:profile.id,locationId:'default-location'}).total,1);
+   assert.throws(()=>w.listWardrobe(owner,'items',{profileId:profile.id,locationId:'missing'}),/位置不存在/);
+   assert.throws(()=>w.saveWardrobe(other,'items',{...data,profileId:foreign.id,locationId:'default-location'}),/位置不存在或无权选择/);
+   catalog.createLocation(owner,'default-family',{name:'备用位置'});
+   assert.throws(()=>catalog.deleteLocation(owner,'default-location'),/衣物/);
   });
   await t.test('links outfits to existing garments and calculates their current price instead of duplicating records',()=>{
    outfit=w.saveWardrobe(owner,'outfits',{profileId:profile.id,name:'通勤搭配',seasons:['spring','autumn'],itemIds:[item.id],notes:'日常出门'});assert.equal(outfit.totalPriceCents,49995);assert.equal(outfit.items[0].id,item.id);
@@ -84,9 +97,13 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
    assert.throws(()=>w.deleteWardrobeImage(owner,'items',item.id,item.version-1),/已更新/);
   });
   await t.test('shares only the selected archive, enforces read and collaboration roles and revokes search and photos immediately',async()=>{
+   const catalog=await import('./catalog.service.ts');
+   db.prepare("INSERT INTO families(id,name,owner_user_id)VALUES('private-location-family','位置家庭',?)").run(owner.id);
+   db.prepare("INSERT INTO family_members(family_id,user_id,role)VALUES('private-location-family',?,'owner')").run(owner.id);
+   const privateLocation=catalog.createLocation(owner,'private-location-family',{name:'私人衣柜'}).locationId;
    let shared=w.saveWardrobe(owner,'profiles',{name:'家庭共享验收'}) as any;
    const privateItem=w.saveWardrobe(owner,'items',{...data,profileId:second.id,name:'共享隔离私密衣物'}) as any;
-   const sharedItem=w.saveWardrobe(owner,'items',{...data,profileId:shared.id,name:'共享隔离公开衣物'}) as any;
+   const sharedItem=w.saveWardrobe(owner,'items',{...data,profileId:shared.id,name:'共享隔离公开衣物',locationId:privateLocation}) as any;
    const photo=await w.saveWardrobeImage(owner,'items',sharedItem.id,png,'image/png',sharedItem.version) as any;
    const change=(mode:string,familyId='default-family')=>shared=w.saveWardrobe(owner,'profiles',{name:shared.name,version:shared.version,sharing:{mode,familyId}},shared.id);
    try{
@@ -97,6 +114,8 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
     assert.equal((w.getWardrobeRecord(other,'profiles',shared.id) as any).access,'view');
     assert.ok(w.listWardrobeProfiles(other).some(row=>row.id===shared.id));
     assert.equal(w.listWardrobe(other,'items',{profileId:shared.id}).total,1);
+    const sharedLocation=w.getWardrobeRecord(other,'items',sharedItem.id) as any;assert.equal(sharedLocation.locationId,privateLocation);assert.equal(sharedLocation.locationName,null);
+    assert.equal((w.getWardrobeRecord(owner,'items',sharedItem.id) as any).locationName,'私人衣柜');
     assert.equal(w.searchWardrobeItems(other,'共享隔离').total,1);assert.equal(w.searchWardrobeItems(admin,'共享隔离').total,0);
     assert.equal((await w.readWardrobeImage(other,'items',photo.id)).mime,'image/jpeg');
     assert.throws(()=>w.getWardrobeRecord(other,'items',privateItem.id),/不存在/);
@@ -131,7 +150,7 @@ test('personal wardrobes isolate accounts and preserve seasons, taxonomy, brands
   });
   await t.test('backs up wardrobe photos and logos and detects a corrupted image reference',async()=>{
    const job=backup.exportBackup(owner);let status:any;for(let i=0;i<600;i++){status=backup.backupJob(owner,job.id);if(status.status!=='running')break;await new Promise(r=>setTimeout(r,10));}assert.equal(status.status,'complete',status.error);
-   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,17);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
+   const stage=join(root,'stage'),manifest=await archive.validateArchive(backup.backupDownload(owner,status.result.backupId).path,stage);assert.equal(manifest.schemaVersion,18);assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/items/')));assert.ok(manifest.files.some(file=>file.path.startsWith('images/wardrobe/brands/')));
    const file=(db.prepare('SELECT image_path path FROM wardrobe_items WHERE id=?').get(item.id) as any).path;writeFileSync(join(stage,'images',file),'corrupt');const bad=join(root,'bad.tar.gz');await archive.makeArchive(stage,bad,manifest.sourceId);await assert.rejects(archive.validateArchive(bad,join(root,'bad-stage')),/衣橱图片与数据库校验值不一致/);
   });
   await t.test('soft deletes wardrobes while preserving private images and temporarily hiding linked garments',()=>{

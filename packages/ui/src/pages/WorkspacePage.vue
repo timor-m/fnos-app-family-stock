@@ -537,7 +537,7 @@ async function applyAssetPreset(preset:Record<string,string>){
   const key=assetPreferenceKey();
   if(!key)return;
   assetSequence++;assetController?.abort();assetPending.value=false;
-  assetPageNumber.value=1;assetData.value=emptyAssetPage();
+  assetPageNumber.value=1;
   await restoreAssetFilters(preset);
   if(key!==assetPreferenceKey())return;
   window.scrollTo({top:0});
@@ -557,7 +557,7 @@ async function restoreAssetFilters(preset?:Record<string,string>){
    if(activeView.value==='inventory'&&allowedSorts.inventory.includes(sort))inventorySort.value=sort as typeof inventorySort.value;
    if(activeView.value==='expiry'&&allowedSorts.expiry.includes(sort))expirySort.value=sort as typeof expirySort.value;
  }
- assetType.value=['all','physical','subscription'].includes(String(saved.assetType))?saved.assetType as AssetType:'all';
+ assetType.value=activeView.value==='inventory'&&!preset?'all':['all','physical','subscription'].includes(String(saved.assetType))?saved.assetType as AssetType:'all';
  selectedLocationId.value=family?.locations.some(location=>location.id===saved.locationId)?String(saved.locationId):'';
  const oldPlaceId=family?.legacyStoragePlaceIds?.[String(saved.storagePlaceId)]||saved.storagePlaceId;
  if(selectedLocationId.value&&oldPlaceId&&family?.locations.some(l=>l.id===oldPlaceId))selectedLocationId.value=String(oldPlaceId);
@@ -575,7 +575,7 @@ const canResetCurrentFilters=computed(()=>activeView.value==='wardrobe'?Boolean(
 async function resetCurrentFilters(){
  if(activeView.value==='wardrobe'){await wardrobePage.value?.resetFilters();return;}
  if(!canResetCurrentFilters.value||restoringAssetFilters)return;
- restoringAssetFilters=true;filterRestoreSequence++;assetSequence++;assetController?.abort();assetPending.value=false;assetPageNumber.value=1;assetData.value=emptyAssetPage();
+ restoringAssetFilters=true;filterRestoreSequence++;assetSequence++;assetController?.abort();assetPending.value=false;assetPageNumber.value=1;
  includeLocationChildren.value=true;deviceStatus.value='';assetType.value='all';selectedLocationId.value='';selectedStoragePlaceId.value='';inventoryStock.value='';inventoryView.value='summary';inventoryProduct.value='';inventoryUnit.value='';selectedInventoryName.value='';
  await nextTick();restoringAssetFilters=false;assetFilterContext=assetPreferenceKey();saveAssetFilters();window.scrollTo({top:0});await guarded(()=>loadDashboard(false));
 }
@@ -643,14 +643,13 @@ watch(activeView,async view=>{
   assetController?.abort();
   assetPending.value=false;
   assetPageNumber.value=1;
-  assetData.value=emptyAssetPage();
   await restoreAssetFilters();
   if (loading.value || view !== activeView.value || !['inventory','expiry'].includes(view)) return;
   const saved = resumeList(view);
   void guarded(()=>loadAssetList(explicit ? 1 : saved?.page ?? 1, false, explicit ? undefined : saved?.top));
 });
-watch([assetType,inventoryView,deviceStatus],()=>{if(restoringAssetFilters)return;assetPageNumber.value=1;assetData.value=emptyAssetPage();if(!loading.value)void guarded(()=>loadAssetList(1));});
-watch([expirySort,inventorySort],([expiry,inventory],[previousExpiry,previousInventory])=>{if(restoringAssetFilters)return;if(activeView.value==='expiry'?expiry===previousExpiry:activeView.value==='inventory'?inventory===previousInventory:true)return;assetPageNumber.value=1;assetData.value=emptyAssetPage();window.scrollTo({top:0});if(!loading.value)void guarded(()=>loadAssetList(1));});
+watch([assetType,inventoryView,deviceStatus],()=>{if(restoringAssetFilters)return;assetPageNumber.value=1;if(!loading.value)void guarded(()=>loadAssetList(1));});
+watch([expirySort,inventorySort],([expiry,inventory],[previousExpiry,previousInventory])=>{if(restoringAssetFilters)return;if(activeView.value==='expiry'?expiry===previousExpiry:activeView.value==='inventory'?inventory===previousInventory:true)return;assetPageNumber.value=1;window.scrollTo({top:0});if(!loading.value)void guarded(()=>loadAssetList(1));});
 
 async function loadOcrStatus() {
   await app.loadOcrStatus();
@@ -1805,7 +1804,7 @@ onBeforeUnmount(() => {
         </section>
 
         <WardrobeOverviewCard v-if="activeView==='overview'&&session&&!families.length&&!loading" ref="wardrobeOverview" :key="profileUid" :owner-id="profileUid" @open="setView('wardrobe')"/>
-        <WardrobePage v-if="activeView==='wardrobe'" ref="wardrobePage" :resume="wardrobePosition" :key="profileUid" :owner-id="profileUid" :families="families"/>
+        <WardrobePage v-if="activeView==='wardrobe'" ref="wardrobePage" :resume="wardrobePosition" :key="profileUid" :owner-id="profileUid" :selected-family-id="selectedFamilyId" :families="families"/>
         <MessagesPage v-else-if="activeView==='messages'"
           v-model:settings-open="messageSettingsOpen"
           :intake-drafts="pendingIntakes.items"

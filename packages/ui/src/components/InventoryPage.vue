@@ -3,6 +3,7 @@ import {computed,ref,watch,onBeforeUnmount} from 'vue';
 import { PackageOpen, X, SlidersHorizontal, History } from "@lucide/vue";
 import StockCard from './StockCard.vue';
 import ListPagination from './ListPagination.vue';
+import ListLoadingOverlay from './ListLoadingOverlay.vue';
 import SubscriptionCard from './SubscriptionCard.vue';
 import StoragePlacePhoto from './StoragePlacePhoto.vue';
 import AssetTypeFilter from './AssetTypeFilter.vue';
@@ -111,7 +112,7 @@ const emit = defineEmits<{
     <div class="asset-controls">
       <div class="asset-list-toolbar">
         <AssetTypeFilter v-model="assetType" :physical="pageData.physicalCount" :subscriptions="pageData.subscriptionCount" />
-        <div v-if="assetType!=='subscription' && pageData.physicalCount>0" class="inventory-view-switch" role="group" aria-label="库存视图">
+        <div class="inventory-view-switch" :class="{'is-placeholder':assetType==='subscription'||!pageData.physicalCount}" role="group" aria-label="库存视图">
           <button type="button" :aria-pressed="view==='summary'" :class="{active:view==='summary'}" @click="showSummary">物品汇总</button>
           <button type="button" :aria-pressed="view==='batches'" :class="{active:view==='batches'}" @click="view='batches'">批次明细</button>
         </div>
@@ -125,20 +126,20 @@ const emit = defineEmits<{
         <button v-if="compact && !showFilters && assetType !== 'subscription' && activeFilters.length"
           class="inventory-applied" type="button" @click="filtersOpen=true">{{ activeFilters.join(' · ') }}</button>
         <div class="inventory-filter-group">
-          <FormSelect v-if="showFilters" class="inventory-location inventory-device-status" v-model="deviceStatus" aria-label="物品与设备状态" :options="deviceOptions" />
+          <FormSelect class="inventory-location inventory-device-status" :class="{'is-placeholder':!showFilters}" v-model="deviceStatus" aria-label="物品与设备状态" :options="deviceOptions" />
           <LocationTreePicker
-            v-if="showFilters && locations?.length"
-            class="inventory-location inventory-place-filter"
+            v-if="locations?.length"
+            class="inventory-location inventory-place-filter" :class="{'is-placeholder':!showFilters}"
             :model-value="selectedLocationId || ''"
             :locations="locations"
             empty-label="全部位置"
             aria-label="筛选位置"
             @update:model-value="emit('select-location', $event)"
           />
-          <label v-if="showFilters && selectedLocationId" class="filter-tree-scope"><input type="checkbox" :checked="includeChildren===false" @change="emit('update:includeChildren',!($event.target as HTMLInputElement).checked)"/>仅当前位置</label>
+          <label v-if="selectedLocationId" class="filter-tree-scope" :class="{'is-placeholder':!showFilters}"><input type="checkbox" :checked="includeChildren===false" @change="emit('update:includeChildren',!($event.target as HTMLInputElement).checked)"/>仅当前位置</label>
           <SortControl v-model="sort" class="inventory-sort" label="库存排序" :fields="['name','date','created']"/>
         </div>
-        <div v-if="showFilters && storagePlaces?.length" class="storage-place-scroll" :class="{ 'has-more': moreStoragePlaces, 'has-previous': previousStoragePlaces }">
+        <div v-if="storagePlaces?.length" class="storage-place-scroll" :class="{ 'has-more': moreStoragePlaces, 'has-previous': previousStoragePlaces, 'is-placeholder':!showFilters }">
         <div ref="storageChips" class="storage-place-chips" role="group" aria-label="按细分存放位置筛选" @scroll.passive="updateStorageOverflow">
           <button
             type="button"
@@ -175,30 +176,32 @@ const emit = defineEmits<{
       </div>
       <slot />
     </div>
-    <div v-if="pagePending && !pageData.items.length" class="list-loading" role="status">正在加载…</div>
-    <div v-else-if="!pageData.items.length && !pageError" class="empty-state" role="status">
-      <span class="empty-state-icon"><PackageOpen :size="25" aria-hidden="true" /></span>
-      <strong>{{ filtered?'没有匹配的物品':assetType==='subscription'?'暂无使用中的订阅':assetType==='physical'?'暂无在库物品':'暂无实物或订阅' }}</strong>
-      <button v-if="filtered" type="button" class="secondary-action" @click="emit('clear-filters')">清除筛选</button>
-      <div v-else class="empty-inventory-actions">
-        <button type="button" class="secondary-action" @click="emit('open-intake')">手动录入</button>
-        <button type="button" class="secondary-action" @click="emit('open-add')">更多录入方式</button>
+    <div class="asset-list-body" :class="{'is-empty':!pageData.items.length&&(pagePending||!pageError)}" :aria-busy="pagePending">
+      <div v-if="!pageData.items.length && !pagePending && !pageError" class="empty-state" role="status">
+        <span class="empty-state-icon"><PackageOpen :size="25" aria-hidden="true" /></span>
+        <strong>{{ filtered?'没有匹配的物品':assetType==='subscription'?'暂无使用中的订阅':assetType==='physical'?'暂无在库物品':'暂无实物或订阅' }}</strong>
+        <button v-if="filtered" type="button" class="secondary-action" @click="emit('clear-filters')">清除筛选</button>
+        <div v-else class="empty-inventory-actions">
+          <button type="button" class="secondary-action" @click="emit('open-intake')">手动录入</button>
+          <button type="button" class="secondary-action" @click="emit('open-add')">更多录入方式</button>
+        </div>
       </div>
-    </div>
-    <div v-else class="asset-card-list">
-      <template v-for="entry in pageData.items" :key="entry.key">
-        <article v-if="entry.kind==='depleted'" class="depleted-stock-row asset-card"><PackageOpen :size="20" aria-hidden="true"/><div><strong :title="entry.item.name">{{entry.item.name}}</strong><p>已用完 · 余量 0{{entry.item.unit}}</p></div><button class="secondary-action" type="button" :aria-label="`补货 ${entry.item.name}`" @click="emit('restock',entry.item)">补货</button></article>
-        <SubscriptionCard v-else-if="entry.kind==='subscription'" :item="entry.item" :can-manage="canManageSubscriptions" :busy="subscriptionBusyId===entry.item.id" @edit="emit('edit-subscription',$event)" @renew="emit('renew-subscription',$event)" @delete="emit('delete-subscription',$event)"/>
-        <StockCard v-else :item="entry.item" :busy="'batchId' in entry.item && quickActionBusyId===entry.item.batchId" @select-group="group=>selectGroup(group.productId,group.unit)" @operate="emit('operate',$event)" @restock="emit('restock-stock',$event)" @quick-consume="(item,mode)=>emit('quick-consume',item,mode)"/>
-      </template>
+      <div v-else-if="pageData.items.length" class="asset-card-list" :aria-busy="pagePending">
+        <template v-for="entry in pageData.items" :key="entry.key">
+          <article v-if="entry.kind==='depleted'" class="depleted-stock-row asset-card"><PackageOpen :size="20" aria-hidden="true"/><div><strong :title="entry.item.name">{{entry.item.name}}</strong><p>已用完 · 余量 0{{entry.item.unit}}</p></div><button class="secondary-action" type="button" :aria-label="`补货 ${entry.item.name}`" @click="emit('restock',entry.item)">补货</button></article>
+          <SubscriptionCard v-else-if="entry.kind==='subscription'" :item="entry.item" :can-manage="canManageSubscriptions" :busy="subscriptionBusyId===entry.item.id" @edit="emit('edit-subscription',$event)" @renew="emit('renew-subscription',$event)" @delete="emit('delete-subscription',$event)"/>
+          <StockCard v-else :item="entry.item" :busy="'batchId' in entry.item && quickActionBusyId===entry.item.batchId" @select-group="group=>selectGroup(group.productId,group.unit)" @operate="emit('operate',$event)" @restock="emit('restock-stock',$event)" @quick-consume="(item,mode)=>emit('quick-consume',item,mode)"/>
+        </template>
+      </div>
+      <ListLoadingOverlay v-if="pagePending" :floating="pageData.items.length>0" />
     </div>
 
-    <div class="asset-pagination"><ListPagination :error="pageError" :page="pageData.page" :total="pageData.total" :page-size="pageData.pageSize" :pending="pagePending" label="库存分页" @update:page="emit('update:page',$event)"/></div>
+    <div class="asset-pagination"><ListPagination :error="pageError" :page="pageData.page" :total="pageData.total" :page-size="pageData.pageSize" :pending="pagePending" hide-pending-text label="库存分页" @update:page="emit('update:page',$event)"/></div>
   </section>
 </template>
 
 <style scoped>
-.filter-tree-scope{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}.filter-tree-scope input{margin:0;width:14px;height:14px}
+.is-placeholder{visibility:hidden;pointer-events:none}.filter-tree-scope{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}.filter-tree-scope input{margin:0;width:14px;height:14px}
 @media(max-width:760px){.filter-tree-scope{grid-column:1/-1;grid-row:4;padding:5px 0}}
 .selected-conditions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 18px 0}
 .selected-conditions .stock-filter{min-width:0;max-width:100%;min-height:34px;margin:0}
@@ -206,11 +209,18 @@ const emit = defineEmits<{
 .selected-conditions .stock-filter svg{flex:none}
 @media(max-width:760px){.selected-conditions{margin-inline:0}}
 .inventory-section .asset-list-toolbar{align-items:center;gap:6px 10px}
+.inventory-section .asset-list-toolbar :is(.asset-type-filter,.inventory-view-switch,.inventory-location,.inventory-sort){height:var(--filter-control-height);box-sizing:border-box}
+.inventory-section .asset-list-toolbar .asset-type-filter button{min-height:32px}
+.inventory-section .asset-list-toolbar .inventory-view-switch button{min-height:28px}
+.inventory-section .asset-list-toolbar .inventory-location :deep(.form-select-trigger){height:var(--filter-control-height);min-height:var(--filter-control-height);box-sizing:border-box}
+.inventory-section .asset-list-toolbar .inventory-sort :deep(.form-select-trigger){height:calc(var(--filter-control-height) - 2px);min-height:calc(var(--filter-control-height) - 2px)}
+.inventory-section .asset-list-toolbar .inventory-sort :deep(.sort-direction){height:calc(var(--filter-control-height) - 2px)}
+.inventory-section .asset-controls :deep(.list-tools button){min-height:var(--filter-control-height)}
 @media(min-width:761px){
   .inventory-filter-group{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto;min-width:0}
   .storage-place-scroll,.selected-conditions{order:3;flex-basis:100%;margin:0}
 }
-.asset-pagination{padding:0 18px 16px}.list-loading{padding:30px;text-align:center;color:var(--muted);font-size:12px}
+.asset-pagination{padding:0 18px 16px}.asset-list-body{position:relative}.asset-list-body.is-empty{min-height:230px}
 .empty-inventory-actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
 .empty-inventory-actions button{min-height:40px}
 .depleted-stock-row > svg{flex:none;width:36px;height:36px;padding:8px;border-radius:9px;background:var(--surface-soft);color:var(--muted)}
@@ -231,6 +241,7 @@ const emit = defineEmits<{
 .storage-filter-photo>.storage-filter-label:focus-visible{outline:2px solid var(--green);outline-offset:1px}
 @media(max-width:760px){.storage-filter-photo{max-width:none}.storage-filter-photo>.storage-filter-label{white-space:nowrap}.storage-place-scroll::before,.storage-place-scroll::after{z-index:1}}
 @media(max-width:760px){
+  .inventory-view-switch.is-placeholder,.inventory-location.is-placeholder,.storage-place-scroll.is-placeholder{display:none}
   .inventory-filter-group{display:contents}
   .inventory-section .asset-list-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 6px}
   .inventory-section .asset-list-toolbar>.asset-type-filter{grid-column:1/-1;grid-row:1;justify-self:start;max-width:calc(100% - 102px)}

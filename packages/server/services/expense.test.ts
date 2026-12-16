@@ -68,6 +68,10 @@ test('actual spending includes purchased stock and paid subscriptions with separ
   const branch=getExpenseStats(admin,{familyId,range:'all',locationIds:child});assert.equal(branch.recordTotal,2);assert.equal(branch.total[0].amountCents,1500);
   assert.equal(getExpenseStats(admin,{familyId,range:'all',locationIds:leaf}).recordTotal,1);assert.equal(getExpenseStats(admin,{familyId,range:'all',locationIds:'unknown'}).recordTotal,0);
   assert.equal(getExpenseStats(admin,{familyId,range:'all',locationIds:locationId+'-empty'}).recordTotal,0);assert.equal(getExpenseStats(admin,{familyId,range:'all'}).recordTotal,5);
+  const wardrobe=await import('./wardrobe.service.ts'),wardrobeProfile=wardrobe.listWardrobeProfiles(admin)[0];
+  wardrobe.saveWardrobe(admin,'items',{profileId:wardrobeProfile.id,name:'位置衣物',categoryKey:'coat',price:'1.00',locationId:leaf,storageNote:'左侧'});
+  const clothing=getExpenseStats(admin,{familyId,range:'all',types:'wardrobe'});
+  assert.equal(clothing.recordTotal,1);assert.equal(clothing.entries[0].locationId,leaf);assert.equal(clothing.entries[0].locationName,'家 / 厨房 / 冰箱');
   closeDatabaseForRestore();
  }finally{rmSync(storage,{recursive:true,force:true});}
 });

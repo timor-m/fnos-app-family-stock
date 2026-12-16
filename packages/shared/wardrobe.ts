@@ -19,6 +19,6 @@ export function currentWardrobeSeason(date=new Date()):WardrobeSeason{const mont
 export type WardrobeSharing={mode:'private'|'view'|'collaborate';familyId:string|null;familyName:string|null};
 export type WardrobeProfile={access?:'owner'|'view'|'collaborate';ownerName?:string;sharing?:WardrobeSharing;id:string;name:string;gender:WardrobeGender;version:number;itemCount:number;brandCount:number;outfitCount:number;totalPriceCents:number};
 export type WardrobeBrand={kind:'brand';id:string;profileId:string;name:string;version:number;hasImage:boolean;itemCount:number;totalPriceCents:number};
-export type WardrobeItem={kind:'item';id:string;profileId:string;name:string;version:number;hasImage:boolean;brandId:string|null;brandName:string|null;categoryKey:string;gender:WardrobeGender;seasons:WardrobeSeason[];priceCents:number|null;size:string;storageNote:string;notes:string;tags:string[];outfitCount:number};
+export type WardrobeItem={kind:'item';id:string;profileId:string;name:string;version:number;hasImage:boolean;brandId:string|null;brandName:string|null;categoryKey:string;gender:WardrobeGender;seasons:WardrobeSeason[];priceCents:number|null;size:string;locationId:string|null;locationName:string|null;storageNote:string;notes:string;tags:string[];outfitCount:number};
 export type WardrobeOutfit={kind:'outfit';id:string;profileId:string;name:string;version:number;notes:string;seasons:WardrobeSeason[];items:WardrobeItem[];totalPriceCents:number};
 export type WardrobeEntry=WardrobeItem|WardrobeBrand|WardrobeOutfit;

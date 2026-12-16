@@ -25,7 +25,8 @@ const releaseHighlights = Array.isArray(template.releaseNotes?.highlights) ? tem
 const changelog = releaseHighlights
   .map((item) => String(item).replace(/\s+/g, " ").trim())
   .filter(Boolean)
-  .join("；");
+  .map((item) => `• ${item}`)
+  .join("<br>");
 
 function assertConfig(condition, message) {
   if (!condition) {

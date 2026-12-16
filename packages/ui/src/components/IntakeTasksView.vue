@@ -135,7 +135,7 @@ function intakeName(item: IntakeDraft) {
 
 <style scoped>
 .intake-task-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:0 18px 12px}
-.intake-task-filters button{position:relative;border:1px solid var(--line);border-radius:7px;padding:0 10px;height:28px;background:var(--surface);color:var(--muted);font:inherit;font-size:var(--type-caption);cursor:pointer}
+.intake-task-filters button{position:relative;border:1px solid var(--line);border-radius:7px;padding:0 10px;height:var(--filter-control-height);background:var(--surface);color:var(--muted);font:inherit;font-size:var(--type-caption);cursor:pointer}
 .intake-task-filters button[aria-pressed=true]{background:var(--green-soft);color:var(--green);border-color:var(--green);font-weight:600}
 .intake-task-filters button:focus-visible{outline:2px solid var(--green);outline-offset:3px}.intake-task-filters button:disabled{opacity:.5;cursor:default}.intake-task-section h2 small{font-weight:400;color:var(--muted);font-size:var(--type-caption);white-space:nowrap}
 .intake-task-pagination{padding:0 18px 14px}

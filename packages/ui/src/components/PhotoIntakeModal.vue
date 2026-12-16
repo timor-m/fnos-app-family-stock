@@ -1977,7 +1977,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    padding: 8px 12px max(8px, var(--keyboard-bottom));
   }
   .photo-intake-body .modal-footer > button {
     flex: 1 1 0;

@@ -388,7 +388,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 .modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: 0; border-radius: 10px; color: var(--muted); background: var(--fill-2); cursor: pointer; }
 .modal-footer { padding: 12px 20px; flex-shrink: 0; background: var(--surface); }
 .modal-actions { display: flex; gap: 10px; }
-.feedback-modal .success-card { overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.feedback-modal .success-card { overflow-y: auto; padding-bottom: calc(24px + var(--keyboard-bottom)); }
 @media (max-width: 760px), (pointer: coarse) {
   .feedback-overlay { padding: 0; align-items: flex-end; }
   .feedback-modal { width: 100%; height: auto; max-height: 98vh; max-height: 98dvh; border: 0; border-radius: 20px 20px 0 0; padding-bottom: 0; animation: slide-up .22s ease; }
@@ -396,7 +396,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
   .modal-heading { padding: 12px 16px 14px; }
   .feedback-form { flex: 1; }
   .feedback-form-body { padding: 16px; flex: 1; }
-  .modal-footer { padding: 8px 16px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
+  .modal-footer { padding: 8px 16px max(8px, var(--keyboard-bottom)); gap: 8px; }
   .modal-actions > button { flex: 1; min-height: 44px; }
 }
 .environment-info { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill-2); }

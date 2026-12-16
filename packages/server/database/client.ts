@@ -61,7 +61,11 @@ function seedSystemData(db: DatabaseSync) {
 
 export function migrateDatabase(db: DatabaseSync) {
   const legacy=Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_places'").get()) || ((db.prepare('PRAGMA table_info(locations)').all() as Array<{name:string}>).length>0 && !(db.prepare('PRAGMA table_info(locations)').all() as Array<{name:string}>).some(c=>c.name==='parent_id'));
+  const wardrobeItemColumns=db.prepare('PRAGMA table_info(wardrobe_items)').all() as Array<{name:string}>;
+  if(wardrobeItemColumns.length&&!wardrobeItemColumns.some(column=>column.name==='location_id'))db.exec('ALTER TABLE wardrobe_items ADD COLUMN location_id TEXT REFERENCES locations(id)');
   db.exec(legacy?legacySchemaSql:schemaSql);
+  const migratedWardrobeItemColumns=db.prepare('PRAGMA table_info(wardrobe_items)').all() as Array<{name:string}>;
+  if(migratedWardrobeItemColumns.length&&!migratedWardrobeItemColumns.some(column=>column.name==='location_id'))db.exec('ALTER TABLE wardrobe_items ADD COLUMN location_id TEXT REFERENCES locations(id)');
   for(const table of ['products','wardrobe_profiles','wardrobe_items','wardrobe_brands','wardrobe_outfits']){
     const columns=db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name:string}>;
     const fields=[['deleted_at','TEXT'],['deleted_by','TEXT REFERENCES users(id)'],['trash_revision','INTEGER NOT NULL DEFAULT 0'],...(table==='products'?[]:[['deleted_name','TEXT']])];

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onMounted,onBeforeUnmount,ref,watch,nextTick} from 'vue';
-const props=withDefaults(defineProps<{page:number;total:number;pageSize?:number;pending?:boolean;label?:string;error?:string}>(),{pageSize:20,pending:false,label:'列表加载'});
+const props=withDefaults(defineProps<{page:number;total:number;pageSize?:number;pending?:boolean;hidePendingText?:boolean;label?:string;error?:string}>(),{pageSize:20,pending:false,hidePendingText:false,label:'列表加载'});
 const emit=defineEmits<{'update:page':[page:number]}>();
 const pages=computed(()=>Math.max(1,Math.ceil(props.total/props.pageSize)));
 const current=computed(()=>Math.min(pages.value,Math.max(1,props.page)));
@@ -25,7 +25,7 @@ onBeforeUnmount(()=>observer?.disconnect());
 <template>
   <nav class="list-pagination" :aria-label="label" :aria-busy="pending">
     <div ref="sentinel" class="pagination-infinite" role="status" aria-live="polite">
-      <template v-if="pending">正在加载…</template>
+      <template v-if="pending"><template v-if="!hidePendingText">正在加载…</template></template>
       <button v-else-if="error" type="button" @click="retry">加载失败，点击重试</button>
       <template v-else-if="total>0">{{current>=pages?'已全部加载':'向下滚动加载更多'}} · 共 {{total}} 条</template>
     </div>

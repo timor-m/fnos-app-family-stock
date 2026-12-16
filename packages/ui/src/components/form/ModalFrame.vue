@@ -2,6 +2,7 @@
 import { ref, toRef, useId, watch } from "vue";
 import { useOverlay } from "../../composables/useOverlay";
 import { compactName } from "../../utils/format";
+import { revealFocusedField } from "../../composables/useKeyboardViewport";
 import { X } from "@lucide/vue";
 
 const props = withDefaults(defineProps<{
@@ -36,11 +37,7 @@ useOverlay(toRef(props, "open"), panel, close);
 function revealField() {
   const field = document.activeElement;
   if (!(field instanceof HTMLElement) || !panel.value?.contains(field)) return;
-  const region = field.closest<HTMLElement>('.stock-modal-content');
-  if (!region || !field.matches('input, textarea, select, [contenteditable]')) return;
-  const box = field.getBoundingClientRect(), bounds = region.getBoundingClientRect();
-  if (box.bottom > bounds.bottom - 10) region.scrollTop += box.bottom - bounds.bottom + 10;
-  else if (box.top < bounds.top + 10) region.scrollTop += box.top - bounds.top - 10;
+  revealFocusedField();
 }
 watch(panel, (element, _, cleanup) => {
   if (!element) return;

@@ -18,7 +18,7 @@
 :is(.settings-view,.settings-dialog) .form-grid{gap:12px}
 :is(.settings-view,.settings-dialog) :is(.form-hint,.field small){font-size:var(--type-caption);line-height:1.7;color:var(--muted);overflow-wrap:anywhere}
 :is(.settings-view,.settings-dialog) :is(.form-error,.form-warning,.inline-error){font-size:12px;line-height:1.7;overflow-wrap:anywhere}
-.settings-dialog .modal-footer{gap:8px;padding-top:14px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.settings-dialog .modal-footer{gap:8px;padding-top:10px;padding-bottom:max(10px,var(--keyboard-bottom))}
 .settings-dialog :is(.intake-form,.agent-form,.connection-editor){padding:16px 18px}
 .settings-view :is(.connection-band,.agent-band,.ocr-mirror-settings){border:1px solid var(--line);border-radius:12px;padding:18px;margin:0;background:var(--surface);min-width:0}
 .settings-view :is(.ai-settings-panel,.agent-access){gap:14px}
@@ -113,7 +113,7 @@
 @media(max-width:760px){
  .settings-dialog form{padding-bottom:8px}
  .settings-dialog form:has(.modal-footer){padding-bottom:0}
- .settings-dialog .modal-footer{padding-top:8px;padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+ .settings-dialog .modal-footer{padding-top:6px;padding-bottom:max(6px,var(--keyboard-bottom))}
 }
 
 /* A family's members and places share one configuration entry. */

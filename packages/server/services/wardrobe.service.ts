@@ -9,6 +9,7 @@ import {getDatabase} from '../database/client';
 import {getAppConfig} from '../utils/runtime-config';
 import {pageWindow} from '../utils/pagination';
 import {imageDimensions} from '../utils/image-dimensions';
+import {locationIds,locationPathSql} from './location-tree.service';
 import type {RequestUser} from '../utils/request-user';
 import {wardrobeCategories,wardrobeCategory,wardrobeSeasons,wardrobeGenders,currentWardrobeSeason,type WardrobeProfile,type WardrobeItem,type WardrobeBrand,type WardrobeOutfit} from '../../shared/wardrobe';
 
@@ -48,17 +49,24 @@ function profilePublic(user:RequestUser,row:Row):WardrobeProfile{
  return {id,name:row.name,gender:row.gender,version:row.version,access:row.owner_user_id===user.id?'owner':share?.mode,ownerName:owner.display_name,sharing:share?{mode:share.mode,familyId:share.familyId,familyName:share.familyName}:{mode:'private',familyId:null,familyName:null},itemCount:Number((db.prepare('SELECT COUNT(*) n FROM wardrobe_items WHERE profile_id=? AND deleted_at IS NULL').get(id) as Row).n),brandCount:Number((db.prepare('SELECT COUNT(*) n FROM wardrobe_brands WHERE profile_id=? AND deleted_at IS NULL').get(id) as Row).n),outfitCount:Number((db.prepare('SELECT COUNT(*) n FROM wardrobe_outfits WHERE profile_id=? AND deleted_at IS NULL').get(id) as Row).n),totalPriceCents:Number((db.prepare('SELECT COALESCE(SUM(price_cents),0) n FROM wardrobe_items WHERE profile_id=? AND deleted_at IS NULL').get(id) as Row).n)};
 }
 const itemSelect=`SELECT i.*,CASE WHEN b.deleted_at IS NULL THEN b.name ELSE '品牌已在回收站' END AS brand_name,(SELECT COUNT(*) FROM wardrobe_outfit_items oi JOIN wardrobe_outfits wo ON wo.id=oi.outfit_id WHERE oi.item_id=i.id AND wo.deleted_at IS NULL) AS outfit_count FROM wardrobe_items i LEFT JOIN wardrobe_brands b ON b.id=i.brand_id`;
-function itemPublic(row:Row):WardrobeItem{return {kind:'item',id:row.id,profileId:row.profile_id,name:row.name,version:row.version,hasImage:Boolean(row.image_path),brandId:row.brand_id,brandName:row.brand_name??null,categoryKey:row.category_key,gender:row.gender,seasons:JSON.parse(row.seasons_json),priceCents:row.price_cents,size:row.size,storageNote:row.storage_note,notes:row.notes,tags:JSON.parse(row.tags_json),outfitCount:Number(row.outfit_count||0)};}
+function itemPublic(user:RequestUser,row:Row):WardrobeItem{
+ let locationName:string|null=null;
+ if(row.location_id){
+  const location=getDatabase().prepare(`SELECT l.family_id AS familyId,${locationPathSql('l')} AS name FROM locations l WHERE l.id=?`).get(row.location_id) as Row|undefined;
+  if(location&&getDatabase().prepare('SELECT 1 FROM family_members WHERE family_id=? AND user_id=?').get(location.familyId,user.id))locationName=location.name;
+ }
+ return {kind:'item',id:row.id,profileId:row.profile_id,name:row.name,version:row.version,hasImage:Boolean(row.image_path),brandId:row.brand_id,brandName:row.brand_name??null,categoryKey:row.category_key,gender:row.gender,seasons:JSON.parse(row.seasons_json),priceCents:row.price_cents,size:row.size,locationId:row.location_id??null,locationName,storageNote:row.storage_note,notes:row.notes,tags:JSON.parse(row.tags_json),outfitCount:Number(row.outfit_count||0)};
+}
 function brandPublic(row:Row):WardrobeBrand{const aggregate=getDatabase().prepare('SELECT COUNT(*) n,COALESCE(SUM(price_cents),0) total FROM wardrobe_items WHERE brand_id=? AND profile_id=? AND deleted_at IS NULL').get(row.id,row.profile_id) as Row;return {kind:'brand',id:row.id,profileId:row.profile_id,name:row.name,version:row.version,hasImage:Boolean(row.image_path),itemCount:Number(aggregate.n),totalPriceCents:Number(aggregate.total)};}
-function outfitPublic(row:Row):WardrobeOutfit{const items=(getDatabase().prepare(`${itemSelect} JOIN wardrobe_outfit_items oi ON oi.item_id=i.id WHERE oi.outfit_id=? AND i.profile_id=? AND i.deleted_at IS NULL ORDER BY oi.sort_order,i.id`).all(row.id,row.profile_id) as Row[]).map(itemPublic);return {kind:'outfit',id:row.id,profileId:row.profile_id,name:row.name,version:row.version,notes:row.notes,seasons:JSON.parse(row.seasons_json),items,totalPriceCents:items.reduce((total,item)=>total+(item.priceCents||0),0)};}
-function publicRecord(user:RequestUser,resource:WardrobeResource,row:Row){if(resource==='profiles')return profilePublic(user,row);if(resource==='brands')return brandPublic(row);if(resource==='outfits')return outfitPublic(row);return itemPublic(getDatabase().prepare(`${itemSelect} WHERE i.id=?`).get(row.id) as Row);}
+function outfitPublic(user:RequestUser,row:Row):WardrobeOutfit{const items=(getDatabase().prepare(`${itemSelect} JOIN wardrobe_outfit_items oi ON oi.item_id=i.id WHERE oi.outfit_id=? AND i.profile_id=? AND i.deleted_at IS NULL ORDER BY oi.sort_order,i.id`).all(row.id,row.profile_id) as Row[]).map(row=>itemPublic(user,row));return {kind:'outfit',id:row.id,profileId:row.profile_id,name:row.name,version:row.version,notes:row.notes,seasons:JSON.parse(row.seasons_json),items,totalPriceCents:items.reduce((total,item)=>total+(item.priceCents||0),0)};}
+function publicRecord(user:RequestUser,resource:WardrobeResource,row:Row){if(resource==='profiles')return profilePublic(user,row);if(resource==='brands')return brandPublic(row);if(resource==='outfits')return outfitPublic(user,row);return itemPublic(user,getDatabase().prepare(`${itemSelect} WHERE i.id=?`).get(row.id) as Row);}
 export function getWardrobeRecord(user:RequestUser,resource:WardrobeResource,id:string){return publicRecord(user,resource,access(user,resource,id));}
 export function listWardrobeProfiles(user:RequestUser){
  const db=getDatabase();
  if(!db.prepare('SELECT 1 FROM wardrobe_profiles WHERE owner_user_id=?').get(user.id))db.prepare('INSERT INTO wardrobe_profiles(id,owner_user_id,name)VALUES(?,?,?)').run(randomUUID(),user.id,'我的衣橱');
  return (db.prepare(`SELECT p.* FROM wardrobe_profiles p WHERE p.deleted_at IS NULL AND ${visibleProfile} ORDER BY (p.owner_user_id=?) DESC,p.created_at,p.id`).all(user.id,user.id,user.id) as Row[]).map(row=>profilePublic(user,row));
 }
-export type WardrobeQuery={profileId?:string;q?:string;sort?:string;page?:unknown;pageSize?:unknown;season?:string;category?:string;gender?:string;brandId?:string};
+export type WardrobeQuery={profileId?:string;q?:string;sort?:string;page?:unknown;pageSize?:unknown;season?:string;category?:string;gender?:string;brandId?:string;locationId?:string};
 export function listWardrobe(user:RequestUser,resource:Exclude<WardrobeResource,'profiles'>,query:WardrobeQuery){
  const profileId=query.profileId||'';access(user,'profiles',profileId);const db=getDatabase(),alias=resource==='items'?'i':'r',where=[`${alias}.profile_id=?`,`${alias}.deleted_at IS NULL`],args:Array<string|number>=[profileId];
  const q=(query.q||'').trim().toLowerCase().slice(0,200);
@@ -70,6 +78,11 @@ export function listWardrobe(user:RequestUser,resource:Exclude<WardrobeResource,
   if(query.gender&&query.gender!=='all'){where.push('i.gender=?');args.push(gender(query.gender));}
   if(query.category){const parent=wardrobeCategories.find(item=>item.key===query.category);const keys=parent?parent.children.map(item=>item.key):wardrobeCategory(query.category)?[query.category]:[];if(!keys.length)fail('分类筛选无效');where.push(`i.category_key IN (${keys.map(()=>'?').join(',')})`);args.push(...keys);}
   if(query.brandId){access(user,'brands',query.brandId);where.push('i.brand_id=?');args.push(query.brandId);}
+  if(query.locationId){
+   const location=db.prepare('SELECT family_id AS familyId FROM locations WHERE id=?').get(query.locationId) as Row|undefined;
+   if(!location||!db.prepare('SELECT 1 FROM family_members WHERE family_id=? AND user_id=?').get(location.familyId,user.id))fail('位置不存在或无权访问',404);
+   const ids=locationIds(query.locationId);where.push(`i.location_id IN (${ids.map(()=>'?').join(',')})`);args.push(...ids);
+  }
  }
  const from=resource==='items'?'wardrobe_items i LEFT JOIN wardrobe_brands b ON b.id=i.brand_id':`${tables[resource]} r`;
  const sort=query.sort||'created-desc';if(!['name-asc','name-desc','price-asc','price-desc','created-asc','created-desc'].includes(sort))fail('衣橱排序方式无效');
@@ -78,7 +91,7 @@ export function listWardrobe(user:RequestUser,resource:Exclude<WardrobeResource,
  const order=sort.startsWith('price-')?`sort_price IS NULL,sort_price ${direction},${alias}.name COLLATE NOCASE`:sort.startsWith('name-')?`${alias}.name COLLATE NOCASE ${direction}`:`julianday(${alias}.created_at) ${direction}`;
  const total=Number((db.prepare(`SELECT COUNT(*) n FROM ${from} WHERE ${where.join(' AND ')}`).get(...args) as Row).n),window=pageWindow(total,query.page,query.pageSize);
  const rows=db.prepare(`SELECT ${alias}.*,${sort.startsWith('price-')?price:'NULL'} AS sort_price${resource==='items'?",CASE WHEN b.deleted_at IS NULL THEN b.name ELSE '品牌已在回收站' END AS brand_name,(SELECT COUNT(*) FROM wardrobe_outfit_items oi JOIN wardrobe_outfits wo ON wo.id=oi.outfit_id WHERE oi.item_id=i.id AND wo.deleted_at IS NULL) AS outfit_count":''} FROM ${from} WHERE ${where.join(' AND ')} ORDER BY ${order},${alias}.id DESC LIMIT ? OFFSET ?`).all(...args,window.pageSize,window.offset) as Row[];
- const items=rows.map(row=>resource==='items'?itemPublic(row):resource==='brands'?brandPublic(row):outfitPublic(row));
+ const items=rows.map(row=>resource==='items'?itemPublic(user,row):resource==='brands'?brandPublic(row):outfitPublic(user,row));
  return {items,total,page:window.page,pageSize:window.pageSize,resolvedSeason};
 }
 /** Search owned and explicitly shared archives without page-local filters. */
@@ -87,7 +100,7 @@ export function searchWardrobeItems(user:RequestUser,q:string,page?:unknown){
  const from='wardrobe_items i JOIN wardrobe_profiles p ON p.id=i.profile_id LEFT JOIN wardrobe_brands b ON b.id=i.brand_id';
  const total=Number((db.prepare(`SELECT COUNT(*) n FROM ${from} WHERE ${where}`).get(...args) as Row).n),window=pageWindow(total,page,10);
  const rows=db.prepare(`SELECT i.*,CASE WHEN b.deleted_at IS NULL THEN b.name ELSE '品牌已在回收站' END AS brand_name,p.name AS profile_name,(SELECT COUNT(*) FROM wardrobe_outfit_items oi JOIN wardrobe_outfits wo ON wo.id=oi.outfit_id WHERE oi.item_id=i.id AND wo.deleted_at IS NULL) AS outfit_count FROM ${from} WHERE ${where} ORDER BY i.updated_at DESC,i.id DESC LIMIT ? OFFSET ?`).all(...args,window.pageSize,window.offset) as Row[];
- return {items:rows.map(row=>({...itemPublic(row),profileName:row.profile_name})),total,page:window.page,pageSize:window.pageSize};
+ return {items:rows.map(row=>({...itemPublic(user,row),profileName:row.profile_name})),total,page:window.page,pageSize:window.pageSize};
 }
 export function saveWardrobe(user:RequestUser,resource:WardrobeResource,body:Record<string,unknown>,id?:string){
  const db=getDatabase(),existing=id?access(user,resource,id,resource==='profiles'?'manage':'write'):null;if(existing)checkVersion(existing,body.version);
@@ -109,7 +122,12 @@ export function saveWardrobe(user:RequestUser,resource:WardrobeResource,body:Rec
  else{
   const categoryKey=text(body.categoryKey,'衣物分类',64,true);if(!wardrobeCategory(categoryKey))fail('请选择有效的衣物子分类');
   const brandId=text(body.brandId,'品牌',128)||null;if(brandId&&(existing?.brand_id===brandId?db.prepare('SELECT profile_id FROM wardrobe_brands WHERE id=?').get(brandId) as Row:access(user,'brands',brandId)).profile_id!==profileId)fail('品牌不属于当前衣橱');
-  columns=['name','category_key','brand_id','gender','seasons_json','price_cents','size','storage_note','notes','tags_json'];values=[name,categoryKey,brandId,gender(body.gender),JSON.stringify(seasons(body.seasons)),price(body.price),text(body.size,'尺码',40),text(body.storageNote,'存放说明',200),text(body.notes,'衣物备注',2000),JSON.stringify(tags(body.tags))];
+  const locationId=text(body.locationId,'存放位置',128)||null;
+  if(locationId&&existing?.location_id!==locationId){
+   const location=db.prepare('SELECT family_id AS familyId FROM locations WHERE id=?').get(locationId) as Row|undefined;
+   if(!location||!db.prepare('SELECT 1 FROM family_members WHERE family_id=? AND user_id=?').get(location.familyId,user.id))fail('位置不存在或无权选择',404);
+  }
+  columns=['name','category_key','brand_id','gender','seasons_json','price_cents','size','location_id','storage_note','notes','tags_json'];values=[name,categoryKey,brandId,gender(body.gender),JSON.stringify(seasons(body.seasons)),price(body.price),text(body.size,'尺码',40),locationId,text(body.storageNote,'存放说明',200),text(body.notes,'衣物备注',2000),JSON.stringify(tags(body.tags))];
  }
  let itemIds:string[]=[];
  if(resource==='outfits'){

@@ -50,7 +50,7 @@ try {
  assert.equal(product.deleted_at,null);assert.equal(product.deleted_by,null);assert.equal(product.trash_revision,0);
  assert.ok(current.prepare('PRAGMA table_info(inventory_assets)').all().some(column=>column.name==='installation_position'));
 
- const backupPath=join(storage,'backups',`before-update-${metadata.version}-schema-17.sqlite`);assert.ok(existsSync(backupPath));assert.equal(statSync(backupPath).mode&0o777,0o600);
+ const backupPath=join(storage,'backups',`before-update-${metadata.version}-schema-18.sqlite`);assert.ok(existsSync(backupPath));assert.equal(statSync(backupPath).mode&0o777,0o600);
  backup=new DatabaseSync(backupPath);assert.equal(backup.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(backup.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version,5);
  assert.equal(backup.prepare('SELECT current_quantity FROM inventory_batches WHERE id=?').get('upgrade-batch').current_quantity,7);

@@ -149,7 +149,7 @@
 
 衣物与搭配可按 `season=auto/all/spring/summer/autumn/winter` 筛选；`auto` 依据上海时区的北半球月份。衣物还支持 `category`（预设主或子分类键）、`gender=all/unisex/female/male`、`brandId`。分页响应为 `{items,total,page,pageSize,resolvedSeason}`。
 
-档案字段为 `name,gender`；品牌为 `profileId,name`；衣物为 `profileId,name,categoryKey,gender,seasons,brandId,price,size,storageNote,notes,tags`。`price` 为最多两位小数的元金额，响应使用整数 `priceCents`；未知价格可留空。`seasons` 是非空季节数组，`tags` 最多 12 个，每个最多 24 字。分类定义见 `packages/shared/wardrobe.ts`。
+档案字段为 `name,gender`；品牌为 `profileId,name`；衣物为 `profileId,name,categoryKey,gender,seasons,brandId,price,size,locationId,storageNote,notes,tags`。`locationId` 可为空，用于引用当前用户已加入家庭的位置树节点，响应同时返回 `locationName` 完整路径；共享成员没有该位置所在家庭权限时保留 `locationId` 但 `locationName` 为 `null`。`storageNote` 是独立的补充说明，不与位置树重复。衣物列表可用 `locationId` 筛选，包含所选节点的下级位置。`price` 为最多两位小数的元金额，响应使用整数 `priceCents`；未知价格可留空。`seasons` 是非空季节数组，`tags` 最多 12 个，每个最多 24 字。分类定义见 `packages/shared/wardrobe.ts`。
 
 搭配为 `profileId,name,seasons,notes,itemIds`，`itemIds` 只能引用同一档案内的 1–20 件衣物。响应包含实时关联衣物及 `totalPriceCents`。版本冲突返回 409。
 

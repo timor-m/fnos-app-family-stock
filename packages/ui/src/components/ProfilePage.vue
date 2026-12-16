@@ -62,7 +62,7 @@ const emit = defineEmits<{
 
 const {theme,toggleTheme}=useTheme();
 const isAppAdmin=computed(()=>Boolean(props.session?.isAdmin || (props.session?.authenticated===false && props.session?.uid==='local-owner')));
-const profileInitial = computed(() => props.profileName.slice(0, 1) || "家");
+const profileInitial = computed(() => props.profileName.slice(0, 1).toUpperCase() || "家");
 
 const familyTab=ref<'members'|'locations'>(props.expandedProfileSection==='locations'?'locations':'members');
 function canManage(family:Family){return Boolean(props.session?.isAdmin||['owner','admin'].includes(family.role));}

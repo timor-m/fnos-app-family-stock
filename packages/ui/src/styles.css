@@ -2282,9 +2282,9 @@ button:disabled {
   display: flex;
   justify-content: flex-end;
   gap: 9px;
-  margin-top: 22px;
+  margin-top: 12px;
   border-top: 1px solid var(--line);
-  padding-top: 17px;
+  padding-top: 12px;
 }
 
 .cancel-button {
@@ -3588,7 +3588,7 @@ body:has([aria-modal="true"]) .toast {
     max-height: min(70dvh, calc(100dvh - 12px));
     border: 0;
     border-radius: 16px 16px 0 0;
-    padding: 0 12px max(8px, env(safe-area-inset-bottom));
+    padding: 0 12px max(8px, var(--keyboard-bottom));
   }
   .form-select-panel .sheet-grabber,
   .date-field-panel .sheet-grabber { flex-shrink: 0; margin-bottom: 6px; }
@@ -3697,7 +3697,10 @@ textarea { font: inherit; resize: none; }
 }
 
 /* Health-records layout, using 家藏's existing palette. */
-:root { --radius-s: 8px; --radius-m: 12px; --radius-l: 16px; --safe-bottom: max(12px, env(safe-area-inset-bottom, 0px)); --safe-top: env(safe-area-inset-top, 0px); }
+:root { --device-safe-bottom: env(safe-area-inset-bottom, 0px); --keyboard-bottom: var(--device-safe-bottom); --filter-control-height: 36px; }
+@media (max-width: 760px), (pointer: coarse) { :root { --filter-control-height: 34px; } }
+:root[data-keyboard-open] { --keyboard-bottom: 0px; --safe-bottom: 0px; }
+:root { --radius-s: 8px; --radius-m: 12px; --radius-l: 16px; --safe-bottom: max(12px, var(--keyboard-bottom)); --safe-top: env(safe-area-inset-top, 0px); }
 body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 .page-heading h1 { font-size: 22px; letter-spacing: -.02em; }
 .page-heading p { line-height: 1.6; }
@@ -3758,14 +3761,16 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
   .section-heading { gap: 10px; flex-wrap: wrap; }
   .section-heading h2 { font-size: 15px; }
   .section-heading > button { min-height: 36px; }
-  .modal { border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .modal { border-radius: 16px 16px 0 0; padding-bottom: var(--keyboard-bottom); }
   /* The action bar owns the safe area; do not reserve it twice. */
   .modal:has(.modal-footer) { padding-bottom: 0; }
   .modal-header { padding: 12px 14px; }
   .modal-header h2 { font-size: 17px; }
   .modal-header p { font-size: 12px; }
-  .form-actions { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
-  .modal .modal-footer { margin-top: 12px; padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+  .form-actions { padding-bottom: max(16px, var(--keyboard-bottom)); }
+  .modal .modal-footer { margin-top: 8px; padding-top: 6px; padding-bottom: max(6px, var(--keyboard-bottom)); }
+  .modal .modal-footer > button { flex: 0 0 auto; min-width: 88px; justify-content: center; }
+  .modal .modal-footer > .primary-button { flex-grow: 0; min-width: 112px; }
   .skeleton-metrics > div { height: 98px; }
 }
 
@@ -3869,7 +3874,7 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
   align-items: center;
   margin: 0;
   background: var(--surface);
-  padding: 10px 20px max(10px, env(safe-area-inset-bottom));
+  padding: 8px 20px max(8px, var(--keyboard-bottom));
 }
 .stock-form-modal .field input,
 .stock-form-modal .field textarea { font-size: 14px; }
@@ -3959,12 +3964,12 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
   .stock-form-modal .form-grid { gap: 12px; }
   .stock-form-modal .modal-footer {
     display: grid;
-    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+    grid-template-columns: auto auto;
+    justify-content: end;
     gap: 6px 8px;
-    padding: 8px 14px max(8px, env(safe-area-inset-bottom));
+    padding: 6px 14px max(6px, var(--keyboard-bottom));
   }
-  .stock-form-modal .modal-footer > p,
-  .stock-form-modal .modal-footer > button:only-of-type { grid-column: 1 / -1; }
+  .stock-form-modal .modal-footer > p { grid-column: 1 / -1; }
   .stock-form-modal .modal-footer > p { flex-wrap: wrap; }
   .stock-form-modal .modal-footer > button {
     min-width: 0;
@@ -4097,7 +4102,7 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 @media(max-width:760px){
   :is(.inventory-section,.expiry-section).data-section{border:0;border-radius:0;background:transparent;box-shadow:none}
   :is(.inventory-section,.expiry-section) .asset-list-toolbar{padding:0}
-  :is(.inventory-section,.expiry-section)>.asset-card-list{grid-template-columns:minmax(0,1fr);padding:8px 0 0;gap:8px}
+  :is(.inventory-section,.expiry-section)>.asset-list-body>.asset-card-list{grid-template-columns:minmax(0,1fr);padding:8px 0 0;gap:8px}
   :is(.inventory-section,.expiry-section)>.asset-pagination{padding:0 0 12px}
   :is(.inventory-section,.expiry-section).data-section .asset-type-filter{gap:2px;padding:0;border:0;background:transparent}
   :is(.inventory-section,.expiry-section).data-section .asset-type-filter button{min-width:0;min-height:34px;padding:0 8px;gap:4px;font-size:var(--type-label)}
@@ -4168,6 +4173,7 @@ body { -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 }
 .dense-assets .asset-card-list .asset-card:first-child {border-radius:10px 10px 0 0}
 .dense-assets .asset-card-list .asset-card:last-child {border-radius:0 0 10px 10px}
+.dense-assets .asset-card-list .asset-card:only-child {border-radius:10px}
 .dense-assets .asset-card :is(.stock-symbol,.subscription-logo,.stock-name>span,.subscription-notes,.stock-category,.stock-batches) {display:none}
 .dense-assets .asset-card :is(.stock-date,.stock-location,.subscription-date) {margin-top:3px}
 .dense-assets .asset-card :is(.stock-footer,.subscription-footer) {border:0;margin-top:1px;padding-top:0}

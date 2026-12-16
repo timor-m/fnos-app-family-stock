@@ -6,6 +6,7 @@ import ListPagination from '../../packages/ui/src/components/ListPagination.vue'
 import {filterPreferenceKey} from '../../packages/ui/src/utils/filter-preferences';
 import SortControl from '../../packages/ui/src/components/SortControl.vue';
 import FormSelect from '../../packages/ui/src/components/form/FormSelect.vue';
+import LocationTreePicker from '../../packages/ui/src/components/form/LocationTreePicker.vue';
 vi.mock('../../packages/ui/src/utils/api',()=>({request:vi.fn(),apiUrl:(path:string)=>'/api/'+path}));
 const {toastSpy}=vi.hoisted(()=>({toastSpy:vi.fn()}));
 const {askConfirm}=vi.hoisted(()=>({askConfirm:vi.fn().mockResolvedValue(true)}));
@@ -19,14 +20,47 @@ const item=(id='coat')=>({kind:'item',id,profileId:'mine',name:'衣物 '+id,vers
 const brand={kind:'brand',id:'brand',profileId:'mine',name:'品牌',version:1,hasImage:true,itemCount:1,totalPriceCents:19900};
 const result=(items:any[],page=1,total=items.length)=>({items,page,pageSize:20,total});
 function api(override?:(path:string,q:URLSearchParams,init?:RequestInit)=>unknown){vi.mocked(request).mockImplementation(async(path,init)=>{const url=new URL(String(path),'http://local/'),key=url.pathname.slice(1),custom=override?.(key,url.searchParams,init);if(custom!==undefined)return await custom;if(key==='wardrobe/profiles')return [profile(),profile('second')];if(key==='wardrobe/items')return result([item('page-'+(url.searchParams.get('page')||1))],Number(url.searchParams.get('page')||1),45);if(key==='wardrobe/brands')return result([brand]);if(key==='wardrobe/outfits')return result([{kind:'outfit',id:'outfit',profileId:'mine',name:'通勤搭配',version:1,seasons:['spring','winter'],notes:'上班穿',items:[item()],totalPriceCents:19900}]);throw Error('Unexpected '+path);});}
-async function setup(){const w=mount(WardrobePage,{global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();await flushPromises();return w;}
+async function setup(props:Record<string,unknown>={}){const w=mount(WardrobePage,{props,global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();await flushPromises();return w;}
 function button(w:ReturnType<typeof mount>,text:string){return w.findAll('button').find(b=>b.text()===text)!;}
 function params(){const call=vi.mocked(request).mock.calls.filter(([path])=>String(path).startsWith('wardrobe/items?')).at(-1)!;return new URL(String(call[0]),'http://local').searchParams;}
+it('reserves the profile summary and list tools before the first response',async()=>{
+ let resolve!:(value:unknown)=>void;
+ vi.mocked(request).mockImplementation(path=>path==='wardrobe/profiles'?new Promise(done=>{resolve=done;}):Promise.resolve(result([])));
+ const w=mount(WardrobePage,{global:{stubs:{Teleport:true}}});wrappers.push(w);
+ expect(w.get('.wardrobe-summary').classes()).toContain('is-placeholder');expect(w.get('.wardrobe-create').classes()).toContain('is-placeholder');expect(w.get('.wardrobe-tools-shell').classes()).toContain('is-placeholder');
+ resolve([profile()]);await flushPromises();await flushPromises();
+ expect(w.get('.wardrobe-summary').classes()).not.toContain('is-placeholder');expect(w.get('.wardrobe-create').classes()).not.toContain('is-placeholder');expect(w.get('.wardrobe-tools-shell').classes()).not.toContain('is-placeholder');
+});
+
 it('loads independent profiles, uses automatic seasons and appends garment batches',async()=>{
  api();const w=await setup();expect(w.find('input[type=search]').exists()).toBe(false);expect(params().get('profileId')).toBe('mine');expect(params().get('season')).toBe('auto');expect(params().has('familyId')).toBe(false);
  w.findComponent(ListPagination).vm.$emit('update:page',2);await flushPromises();expect(w.text()).toContain('衣物 page-1');expect(w.text()).toContain('衣物 page-2');
  await button(w,'外套').trigger('click');await flushPromises();expect(params().get('page')).toBe('1');expect(params().get('category')).toBe('outerwear');expect(w.text()).not.toContain('衣物 page-2');
 });
+it('reuses the family location tree for filtering and preserves location and note when editing',async()=>{
+ let saved:any;
+ api((path,_q,init)=>{
+  if(path==='wardrobe/items')return result([{...item(),locationId:'drawer',locationName:'卧室 / 衣柜'}]);
+  if(path==='wardrobe/items/coat'&&init?.method==='PUT'){saved=JSON.parse(String(init.body));return {...item(),locationId:saved.locationId,locationName:'卧室 / 衣柜',storageNote:saved.storageNote,version:2};}
+ });
+ const locations=[{id:'bedroom',name:'卧室',nodeName:'卧室',parentId:null,kind:'home',isDefault:true,storagePlaces:[]},{id:'drawer',name:'卧室 / 衣柜',nodeName:'衣柜',parentId:'bedroom',kind:'home',isDefault:false,storagePlaces:[]}];
+ const w=await setup({selectedFamilyId:'family',families:[{id:'family',name:'我的家庭',locations}]});
+ expect(w.text()).toContain('卧室 / 衣柜 · 衣柜二层');
+ w.findAllComponents(LocationTreePicker).find(component=>component.props('ariaLabel')==='衣物位置筛选')!.vm.$emit('update:modelValue','drawer');await flushPromises();expect(params().get('locationId')).toBe('drawer');
+ await w.get('.wardrobe-title').trigger('click');
+ expect(w.findAllComponents(LocationTreePicker).find(component=>component.props('ariaLabel')==='衣物存放位置')!.props('modelValue')).toBe('drawer');
+ await w.get('.wardrobe-editor-form').trigger('submit');await flushPromises();expect(saved.locationId).toBe('drawer');expect(saved.storageNote).toBe('衣柜二层');
+});
+
+it('keeps the current cards visible while a filtered request is pending',async()=>{
+ let resolve!:(value:unknown)=>void;
+ api((path,q)=>path==='wardrobe/items'&&q.get('category')==='outerwear'?new Promise(done=>{resolve=done;}):undefined);
+ const w=await setup();expect(w.text()).toContain('衣物 page-1');
+ await button(w,'外套').trigger('click');await flushPromises();
+ expect(w.text()).toContain('衣物 page-1');expect(w.get('.wardrobe-grid').attributes('aria-busy')).toBe('true');expect(w.get('.list-loading-overlay').text()).toContain('正在整理衣橱');expect(w.get('.pagination-infinite').text()).not.toContain('正在加载');
+ resolve(result([]));await flushPromises();expect(w.text()).not.toContain('衣物 page-1');expect(w.find('.wardrobe-grid').exists()).toBe(false);expect(w.find('.list-loading-overlay').exists()).toBe(false);
+});
+
 it('keeps new archives private and saves family sharing from archive management',async()=>{
  let saved:any;
  api((path,_q,init)=>{
@@ -44,7 +78,7 @@ it('keeps new archives private and saves family sharing from archive management'
 });
 it('allows shared viewers to inspect details but hides record mutations and profile management',async()=>{
  api(path=>path==='wardrobe/profiles'?[{...profile(),access:'view',ownerName:'家人',sharing:{mode:'view',familyId:'family',familyName:'我的家庭'}}]:undefined);
- const w=await setup();expect(w.find('[aria-label="新增衣物"]').exists()).toBe(false);expect(w.find('[aria-label^="编辑衣物"]').exists()).toBe(false);expect(w.find('[aria-label^="删除衣物"]').exists()).toBe(false);
+ const w=await setup();expect(w.get('[aria-label="新增衣物"]').classes()).toContain('is-placeholder');expect(w.find('[aria-label^="编辑衣物"]').exists()).toBe(false);expect(w.find('[aria-label^="删除衣物"]').exists()).toBe(false);
  await w.get('[aria-label^="查看衣物"]').trigger('click');expect(w.get('[aria-label="衣物名称"]').attributes('disabled')).toBeDefined();expect(w.find('.wardrobe-editor-form button[type=submit]').exists()).toBe(false);
  await w.get('.wardrobe-editor-form .cancel-button').trigger('click');await w.get('[aria-label="管理衣橱档案"]').trigger('click');expect(w.text()).toContain('所有者：家人');expect(w.find('[aria-label="编辑衣橱档案"]').exists()).toBe(false);
 });

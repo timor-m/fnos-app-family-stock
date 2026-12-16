@@ -28,11 +28,11 @@ body .modal :is(.field.lookup label,.field input,.field textarea,.field select,.
 body :is(.primary-button,.secondary-photo-button,.page-heading button,.item-main strong,.task-main strong) {
   font-size:var(--type-body);line-height:1.45;
 }
-body .modal .modal-footer button {min-height:42px}
+body .modal .modal-footer button {min-height:38px}
 body .modal .modal-footer small:not(.inline-field-error) {color:var(--muted)}
 body :is(.modal,.content) :focus-visible {outline:2px solid var(--green);outline-offset:2px}
 @media(max-width:760px),(pointer:coarse) {
   body :is(.page-heading h1,.subpage-header h1){font-size:var(--type-title)}
-  body .modal .modal-footer button{min-height:44px}
+  body .modal .modal-footer button{min-height:40px}
   body .modal :is(.choice-chips button,.lookup button,.lookup label,.receipt .upload){min-height:36px}
 }

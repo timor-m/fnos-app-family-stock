@@ -247,7 +247,7 @@ const description = computed(() => [
 .messages-page{min-width:0;max-width:1100px}
 .messages-filter-scroll{position:relative;min-width:0;margin-bottom:8px}
 .messages-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
-.messages-filters button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;flex-shrink:0;border:1px solid var(--line);border-radius:7px;padding:4px 10px;background:var(--surface);color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.messages-filters button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:var(--filter-control-height);min-height:var(--filter-control-height);flex-shrink:0;border:1px solid var(--line);border-radius:7px;padding:4px 10px;background:var(--surface);color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .messages-filters button[aria-pressed=true]{background:var(--green-soft);border-color:var(--green);color:var(--green);font-weight:600}
 .messages-filters button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .messages-filters small{font-size:var(--type-caption);font-weight:400}

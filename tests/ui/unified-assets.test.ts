@@ -15,7 +15,7 @@ const batch=(extra:Partial<InventoryItem>={}):InventoryItem=>({batchId:'milk-bat
 const stockEntry=(item:InventoryGroup|InventoryItem):AssetEntry=>({kind:'physical',key:'batchId' in item?item.batchId:item.productId,item});
 const subEntry=(item:Subscription):AssetEntry=>({kind:'subscription',key:item.id,item});
 const page=(items:AssetEntry[],extra:Partial<AssetPage>={}):AssetPage=>({items,total:items.length,page:1,pageSize:20,physicalCount:items.filter(item=>item.kind!=='subscription').length,subscriptionCount:items.filter(item=>item.kind==='subscription').length,...extra});
-function inventory(pageData:AssetPage){const wrapper=mount(InventoryPage,{props:{pageData,filtered:false,canManageSubscriptions:true}});wrappers.push(wrapper);return wrapper;}
+function inventory(pageData:AssetPage,className=''){const wrapper=mount(InventoryPage,{attrs:{class:className},props:{pageData,filtered:false,canManageSubscriptions:true}});wrappers.push(wrapper);return wrapper;}
 function expiry(pageData:AssetPage){const wrapper=mount(ExpiryPage,{props:{pageData,filtered:false,canManageSubscriptions:true}});wrappers.push(wrapper);return wrapper;}
 
 it('renders server inventory order and totals, then uses the parent response after type filtering',async()=>{
@@ -27,11 +27,23 @@ it('renders server inventory order and totals, then uses the parent response aft
  expect(wrapper.emitted('update:assetType')?.[0]).toEqual(['subscription']);
  expect(wrapper.findAllComponents(StockCard)).toHaveLength(2);
  await wrapper.setProps({pageData:page([subEntry(active)],{total:12,physicalCount:13,subscriptionCount:12})});
- expect(wrapper.findAllComponents(StockCard)).toHaveLength(0);expect(wrapper.findAllComponents(SubscriptionCard)).toHaveLength(1);expect(wrapper.find('h2').exists()).toBe(false);expect(wrapper.find('[aria-label="库存视图"]').exists()).toBe(false);
+ expect(wrapper.findAllComponents(StockCard)).toHaveLength(0);expect(wrapper.findAllComponents(SubscriptionCard)).toHaveLength(1);expect(wrapper.find('h2').exists()).toBe(false);expect(wrapper.get('[aria-label="库存视图"]').classes()).toContain('is-placeholder');
  await wrapper.get('[aria-label="实物"]').trigger('click');
  expect(wrapper.emitted('update:assetType')?.[1]).toEqual(['physical']);
  await wrapper.setProps({pageData:page(physical.map(stockEntry),{total:13,physicalCount:13,subscriptionCount:12})});
  expect(wrapper.findAllComponents(StockCard)).toHaveLength(2);expect(wrapper.findAllComponents(SubscriptionCard)).toHaveLength(0);expect(wrapper.find('h2').exists()).toBe(false);
+});
+
+it.each([{view:'inventory',create:inventory},{view:'expiry',create:expiry}])('keeps the $view list placeholder stable between loading and empty states',async({create})=>{
+ const wrapper=create(page([]));await wrapper.setProps({pagePending:true});
+ expect(wrapper.get('.asset-list-body').classes()).toContain('is-empty');expect(wrapper.get('.list-loading-overlay').classes()).not.toContain('is-floating');expect(wrapper.find('.empty-state').exists()).toBe(false);expect(wrapper.get('.pagination-infinite').text()).not.toContain('正在加载');
+ await wrapper.setProps({pagePending:false});
+ expect(wrapper.get('.asset-list-body').classes()).toContain('is-empty');expect(wrapper.find('.list-loading-overlay').exists()).toBe(false);expect(wrapper.find('.empty-state').exists()).toBe(true);
+});
+
+it('keeps the mobile list selector path and a single dense card target stable',()=>{
+ const wrapper=inventory(page([stockEntry(group())]),'dense-assets');
+ expect(wrapper.get('.inventory-section.dense-assets>.asset-list-body>.asset-card-list>.asset-card:only-child').exists()).toBe(true);
 });
 
 it('uses full page metadata for pagination and disables page changes while a request is pending',async()=>{
@@ -46,7 +58,7 @@ it('uses full page metadata for pagination and disables page changes while a req
 
 it('shows subscription-only households without a physical placeholder or batch view toggle',()=>{
  const wrapper=inventory(page([subEntry(subscription())]));
- expect(wrapper.findComponent(SubscriptionCard).exists()).toBe(true);expect(wrapper.find('.empty-state').exists()).toBe(false);expect(wrapper.find('[aria-label="库存视图"]').exists()).toBe(false);expect(wrapper.find('h2').exists()).toBe(false);
+ expect(wrapper.findComponent(SubscriptionCard).exists()).toBe(true);expect(wrapper.find('.empty-state').exists()).toBe(false);expect(wrapper.get('[aria-label="库存视图"]').classes()).toContain('is-placeholder');expect(wrapper.find('h2').exists()).toBe(false);
 });
 
 it('forwards subscription identities and versions and depleted-stock restock objects unchanged',async()=>{

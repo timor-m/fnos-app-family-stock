@@ -420,7 +420,7 @@ export default { name: "SetupGuideModal" };
 @keyframes setup-guide-spin { to { transform: rotate(360deg); } }
 @media (max-width: 760px), (pointer: coarse) {
   .setup-guide-backdrop { padding: 0; align-items: flex-end; }
-  .setup-guide-panel { width: 100%; max-height: 94vh; max-height: 94dvh; border-radius: 18px 18px 0 0; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+  .setup-guide-panel { width: 100%; max-height: 94vh; max-height: 94dvh; border-radius: 18px 18px 0 0; padding-bottom: calc(22px + var(--keyboard-bottom)); }
   .setup-guide-actions button { flex: 1 1 auto; justify-content: center; }
 }
 </style>
