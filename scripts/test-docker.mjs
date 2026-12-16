@@ -91,7 +91,7 @@ print("Slim OCR dependencies verified")
   assert.equal(stored('x-client-id'),clientId);
   const about=(await api('about')).data.data;assert.equal(about.database.schemaVersion,17);
   const dashboard=await api('dashboard');assert.equal(dashboard.status,200);
-  const backupPath=`/data/backups/before-update-${about.appVersion}.sqlite`;
+  const backupPath=`/data/backups/before-update-${about.appVersion}-schema-${about.database.schemaVersion}.sqlite`;
   const dbEvidence=JSON.parse(containerNode(`
     import {DatabaseSync} from 'node:sqlite';
     import {existsSync} from 'node:fs';
