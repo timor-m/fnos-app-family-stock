@@ -80,7 +80,7 @@
           </div>
           <slot name="mobile-tools" />
           <button v-if="!$slots['mobile-tools'] || activeView !== 'messages'" class="notification-button" type="button" aria-label="查看消息通知" title="查看消息通知" @click="emit('open-messages')">
-            <Bell :size="16" />
+            <Bell :size="19" :stroke-width="1.8" />
             <span v-if="hasNotifications" class="notification-dot"></span>
           </button>
           <button v-if="activeView!=='wardrobe'" class="secondary-photo-button" type="button" :disabled="!currentFamily" @click="emit('open-intake')">
@@ -104,9 +104,9 @@
         <path d="M-35.1 0 A16 16 0 0 0 -24.088 -4.392 A35 35 0 0 1 24.088 -4.392 A16 16 0 0 0 35.1 0" />
       </svg>
       <template v-for="(item,index) in mobileItems" :key="item.id">
-        <div v-if="index===addIndex" class="mobile-add-slot"><button class="mobile-add" type="button" :disabled="activeView==='wardrobe'?wardrobeCanEdit===false:!currentFamily" aria-label="新增" @click="emit('open-add')"><Plus :size="28"/></button></div>
+        <div v-if="index===addIndex" class="mobile-add-slot"><button class="mobile-add" type="button" :disabled="activeView==='wardrobe'?wardrobeCanEdit===false:!currentFamily" aria-label="新增" @click="emit('open-add')"><Plus :size="24" :stroke-width="2"/></button></div>
         <button :class="{active:activeView===item.id||(item.id==='inventory'&&activeView==='history')}" :aria-current="activeView===item.id?'page':undefined" type="button" @click="emit('navigate',item.id)">
-          <span class="mobile-nav-icon"><component :is="navIcons[item.id]" :size="20"/></span><span>{{item.id==='subscriptions'?'订阅':item.id==='messages'?'消息':item.label}}</span>
+          <span class="mobile-nav-icon"><component :is="navIcons[item.id]" :size="21" :stroke-width="1.8"/></span><span>{{item.id==='subscriptions'?'订阅':item.id==='messages'?'消息':item.label}}</span>
         </button>
       </template>
       <div v-if="navTipVisible" class="nav-customize-tip" role="status" :style="{ left: tipPosition.left, '--arrow-left': tipPosition.arrowLeft }">
@@ -257,10 +257,10 @@ const locationModel = computed({
 
 <style scoped>
 .tree-location-filter{padding:0;border:0;background:transparent;height:auto;max-width:210px}.tree-location-filter>.location-tree-picker{min-width:0;width:100%}
-.nav-customize-tip { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); width: min(260px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #285c44; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 6; }
-.nav-customize-tip::after { content: ""; position: absolute; top: 100%; left: var(--arrow-left, 50%); transform: translateX(-50%); border: 6px solid transparent; border-top-color: #285c44; }
+.nav-customize-tip { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); width: min(260px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #1a1a1a; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 6; }
+.nav-customize-tip::after { content: ""; position: absolute; top: 100%; left: var(--arrow-left, 50%); transform: translateX(-50%); border: 6px solid transparent; border-top-color: #1a1a1a; }
 .nav-customize-tip p { margin: 0 0 10px; font-size: 12px; line-height: 1.6; }
 .nav-customize-tip > div { display: flex; gap: 8px; justify-content: flex-end; }
 .nav-customize-tip button { padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff; cursor: pointer; }
-.nav-customize-tip button:first-child { background: #fff; color: #285c44; border-color: transparent; }
+.nav-customize-tip button:first-child { background: #fff; color: #1a1a1a; border-color: transparent; }
 </style>

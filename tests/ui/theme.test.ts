@@ -18,8 +18,8 @@ it('lets ordinary members switch themes from the profile card and keeps the them
 });
 it('restores saved preferences on startup and updates the browser theme color',()=>{
  const meta=document.createElement('meta');meta.name='theme-color';document.head.append(meta);
- localStorage.setItem('family-stock:theme','dark');initializeTheme();expect(useTheme().theme.value).toBe('dark');expect(meta.content).toBe('#151b18');
- localStorage.setItem('family-stock:theme','invalid');initializeTheme();expect(useTheme().theme.value).toBe('light');expect(meta.content).toBe('#f3f4f0');
+ localStorage.setItem('family-stock:theme','dark');initializeTheme();expect(useTheme().theme.value).toBe('dark');expect(meta.content).toBe('#161616');
+ localStorage.setItem('family-stock:theme','invalid');initializeTheme();expect(useTheme().theme.value).toBe('light');expect(meta.content).toBe('#f7f7f5');
 });
 it('still switches when storage is blocked and safely starts in light mode if preferences cannot be read',()=>{
  vi.stubGlobal('localStorage',{setItem(){throw Error('blocked');},getItem(){throw Error('blocked');}});

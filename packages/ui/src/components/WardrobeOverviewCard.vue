@@ -50,7 +50,7 @@ defineExpose({refresh});
 .wardrobe-overview-title small{font-size:var(--type-caption);color:var(--muted)}
 .wardrobe-overview-detail{font-size:12px;color:var(--muted);line-height:1.4}
 .wardrobe-overview-link>svg:last-child{flex:none;color:var(--muted)}
-.wardrobe-overview-link:hover{background:var(--surface-soft,#f5f7f3)}
+.wardrobe-overview-link:hover{background:var(--surface-soft,#f4f4f2)}
 .wardrobe-overview-retry{margin-right:12px;padding:4px 8px;border:0;background:transparent;color:var(--green);font-size:12px;cursor:pointer}
 @media(max-width:760px){.wardrobe-overview{margin-bottom:10px}.wardrobe-overview-link{padding:10px 12px;gap:10px}.wardrobe-overview-copy{gap:3px}.wardrobe-overview-detail{font-size:var(--type-caption)}}
 </style>

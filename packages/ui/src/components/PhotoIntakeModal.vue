@@ -1457,7 +1457,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   text-align: left;
 }
 .recognized-candidates button.selected {
-  border-color: #8fb19c;
+  border-color: #b9b9b4;
   background: var(--green-soft);
 }
 .recognized-candidates strong,
@@ -1834,7 +1834,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   text-align: left;
 }
 .candidate-list button.selected {
-  border-color: #8fb19c;
+  border-color: #b9b9b4;
   background: var(--green-soft);
 }
 .candidate-check {
@@ -2090,7 +2090,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
     font-size:var(--type-caption);
   }
   .photo-steps:not(.quick-single) .image-picker:has(img) .image-action svg { width: 12px; height: 12px; }
-  .photo-steps:not(.quick-single) .photo-step:has(.step-heading > svg) .image-picker { border-style: solid; border-color: #8fb19c; }
+  .photo-steps:not(.quick-single) .photo-step:has(.step-heading > svg) .image-picker { border-style: solid; border-color: #b9b9b4; }
   .photo-steps:not(.quick-single) .upload-error-row { flex-direction: column; align-items: stretch; gap: 4px; }
   .photo-steps:not(.quick-single) .upload-error { overflow-wrap: anywhere; }
   .review-section > header { flex-wrap: wrap; }

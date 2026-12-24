@@ -5,7 +5,7 @@ const theme=ref<Theme>('light');
 function applyTheme(value:Theme){
  theme.value=value;
  document.documentElement.dataset.theme=value;
- document.querySelector('meta[name="theme-color"]')?.setAttribute('content',value==='dark'?'#151b18':'#f3f4f0');
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content',value==='dark'?'#161616':'#f7f7f5');
 }
 export function initializeTheme(){
  let value:Theme='light';

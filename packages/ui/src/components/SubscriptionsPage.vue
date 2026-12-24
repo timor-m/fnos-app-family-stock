@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {RouterLink} from 'vue-router';
-import { subscriptionConfirmation } from '../utils/subscriptions';
-import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue';
-import {Plus,ImagePlus,Check,Search,BarChart3} from '@lucide/vue';
+import { formatMoney, subscriptionConfirmation, subscriptionDays } from '../utils/subscriptions';
+import {computed,nextTick,onBeforeUnmount,ref,shallowRef,watch} from 'vue';
+import {Plus,ImagePlus,Check,Search,BarChart3,LayoutList,ReceiptText,X} from '@lucide/vue';
 import {readListPage} from '../utils/list-loading';
 import {request,apiUrl} from '../utils/api';
 import {useConfirm} from '../composables/useConfirm';
@@ -13,6 +13,7 @@ import DateField from './form/DateField.vue';
 import {subscriptionCategories} from '../../../shared/subscriptions';
 import SubscriptionInsights from './SubscriptionInsights.vue';
 import SubscriptionCard from './SubscriptionCard.vue';
+import SubscriptionCalendar from './SubscriptionCalendar.vue';
 import ListPagination from './ListPagination.vue';
 import type {Subscription as Item,PageResult} from '../types/api';
 import {cycleLabels as cycles} from '../utils/subscriptions';
@@ -22,6 +23,13 @@ const props=defineProps<{familyId:string;canManage:boolean;canConfigurePush?:boo
 const category=ref('all'),search=ref(''),insights=ref<InstanceType<typeof SubscriptionInsights>|null>(null);
 const items=ref<Item[]>([]),loading=ref(false),busy=ref(false),error=ref(''),filter=ref('active');
 const page=ref(1),total=ref(0),pageSize=20,totals=ref<Array<{currency:string;amountCents:number}>>([]),editLoadingId=ref('');
+const calendarItems=ref<Item[]>([]),calendarLoading=ref(false),calendarError=ref(''),highlightedId=ref('');let calendarSequence=0;
+// Mobile information architecture: below the desktop breakpoint the page is
+// calendar first, then a row of dedicated entry buttons (全部订阅 / 费用分析 /
+// 付款记录 / 新增订阅) instead of one long stacked scroll; only the selected
+// panel shows below. On desktop the entry row is hidden and both panels
+// always show, so this state is inert there.
+const segment=ref<'list'|'analysis'>('list');
 const open=ref(false),editing=ref<Item|null>(null),file=shallowRef<File|null>(null),preview=ref('');
 const logoPicker=ref<HTMLDetailsElement|null>(null);
 const logoLoading=ref(false),selectedPreset=ref(''),customCurrency=ref(false),logoSearch=ref('');
@@ -32,17 +40,48 @@ const form=ref(empty());
 const lifetime=computed(()=>form.value.cycle==='lifetime');
 const currencies=computed(()=>{const options=[{value:'CNY',label:'CNY · 人民币'},{value:'USD',label:'USD · 美元'},{value:'HKD',label:'HKD · 港币'},{value:'EUR',label:'EUR · 欧元'},{value:'JPY',label:'JPY · 日元'},{value:'GBP',label:'GBP · 英镑'},{value:'TWD',label:'TWD · 新台币'}];if(!options.some(option=>option.value===form.value.currency))options.push({value:form.value.currency,label:form.value.currency});options.push({value:'other',label:'其他币种…'});return options;});
 const {askConfirm}=useConfirm(),{showToast}=useToast();let initial='',generation=0,handledEditRequest='',listSequence=0,resettingFilters=false;
-const monthlyTotals=computed(()=>totals.value.map(({currency,amountCents})=>`${currency} ${(amountCents/100).toFixed(2)}`).join(' / '));
+const monthlyTotals=computed(()=>totals.value.map(({currency,amountCents})=>formatMoney(currency,amountCents)).join(' / '));
 const logoUrl=(item:Item)=>apiUrl(`subscriptions/${item.id}/logo?v=${item.logoVersion}`);
+// Time grouping for the active list; other status filters keep one flat group.
+const groupedItems=computed(()=>{
+ if(filter.value!=='active')return items.value.length?[{key:'all',label:'',items:items.value}]:[];
+ const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+ const groups=[{key:'overdue',label:'已逾期',items:[] as Item[]},{key:'week',label:'7 天内续费',items:[] as Item[]},{key:'month',label:'本月内续费',items:[] as Item[]},{key:'later',label:'以后',items:[] as Item[]},{key:'none',label:'买断 / 无续费日期',items:[] as Item[]}];
+ for(const item of items.value){
+  const days=item.cycle==='lifetime'?null:subscriptionDays(item.nextPaymentDate,today);
+  const group=days===null?groups[4]:days<0?groups[0]:days<=7?groups[1]:item.nextPaymentDate?.slice(0,7)===today.slice(0,7)?groups[2]:groups[3];
+  group.items.push(item);
+ }
+ return groups.filter(group=>group.items.length);
+});
 async function load(targetPage=page.value,append=false){
  const current=++listSequence,familyId=props.familyId;loading.value=true;error.value='';
  const params=new URLSearchParams({familyId,page:String(targetPage),pageSize:String(pageSize),status:filter.value,categoryKey:category.value,q:search.value});
  try{type SubscriptionPage=PageResult<Item>&{monthlyTotals:Array<{currency:string;amountCents:number}>};
  const result=await readListPage<Item,SubscriptionPage>(n=>{const query=new URLSearchParams(params);query.set('page',String(n));return request<SubscriptionPage>(`subscriptions?${query}`);},targetPage,items.value,item=>item.id,append);
-  if(current===listSequence&&familyId===props.familyId){items.value=result.items;total.value=result.total;page.value=result.page;totals.value=result.monthlyTotals;}
+  if(current===listSequence&&familyId===props.familyId){items.value=result.items;total.value=result.total;page.value=result.page;totals.value=result.monthlyTotals;
+   if(highlightedId.value&&result.items.some(item=>item.id===highlightedId.value)){await nextTick();const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;document.querySelector('.subscription-highlight')?.scrollIntoView({behavior:reduced?'auto':'smooth',block:'center'});}}
  }catch(e){if(current===listSequence)error.value=e instanceof Error?e.message:'读取订阅失败';}finally{if(current===listSequence)loading.value=false;}
 }
 function resetList(){items.value=[];page.value=1;total.value=0;void load(1);}
+// The calendar needs every active subscription, independent of the list's
+// pagination and filters; the list endpoint caps pageSize at 50.
+async function loadCalendar(){
+ const current=++calendarSequence,familyId=props.familyId;calendarLoading.value=true;calendarError.value='';
+ try{
+  const rows:Item[]=[];let nextPage=1,totalRows=Infinity;
+  while(rows.length<totalRows){
+   const params=new URLSearchParams({familyId,page:String(nextPage),pageSize:'50',status:'active',categoryKey:'all',q:''});
+   const result=await request<PageResult<Item>>(`subscriptions?${params}`);
+   if(current!==calendarSequence||familyId!==props.familyId)return;
+   rows.push(...result.items);totalRows=result.total;nextPage++;
+   if(!result.items.length)break;
+  }
+  calendarItems.value=rows;
+ }catch(e){if(current===calendarSequence)calendarError.value=e instanceof Error?e.message:'读取订阅日历失败';}
+ finally{if(current===calendarSequence)calendarLoading.value=false;}
+}
+function locateSubscription(item:Item){segment.value='list';highlightedId.value=item.id;resettingFilters=true;filter.value='active';category.value='all';search.value=item.name;resettingFilters=false;resetList();}
 
 function clearPreview(){if(preview.value)URL.revokeObjectURL(preview.value);preview.value='';file.value=null;selectedPreset.value='';}
 function edit(item:Item|null){logoSearch.value='';customCurrency.value=false;editing.value=item;form.value=item?{categoryKey:item.categoryKey||'other',autoRenew:Boolean(item.autoRenew),isTrial:Boolean(item.isTrial),trialEndsOn:item.trialEndsOn||'',reminderDays:item.reminderDays??'',name:item.name,amount:(item.amountCents/100).toFixed(2),currency:item.currency,cycle:item.cycle,nextPaymentDate:item.nextPaymentDate||'',platformUrl:item.platformUrl,cancelUrl:item.cancelUrl,notes:item.notes,status:item.status,removeLogo:false}:empty();clearPreview();error.value='';initial=JSON.stringify(form.value);open.value=true;}
@@ -77,10 +116,14 @@ async function action(item:Item,kind:'renew'|'delete'){if(busy.value)return;
  busy.value=true;error.value='';const current=generation;
  try{await request(`subscriptions/${item.id}${kind==='renew'?'/renew':''}`,{method:kind==='renew'?'POST':'DELETE',body:JSON.stringify({version:item.version})});if(current!==generation)return;await reload();emit('changed');showToast(kind==='renew'?'续费与付款已记录':'订阅已删除');}catch(e){if(current===generation)error.value=e instanceof Error?e.message:'操作失败';}finally{busy.value=false;}}
 watch(()=>props.familyId,()=>{
- generation++;listSequence++;handledEditRequest='';editLoadingId.value='';items.value=[];totals.value=[];open.value=false;editing.value=null;clearPreview();
- resettingFilters=true;filter.value='active';category.value='all';search.value='';resettingFilters=false;resetList();
+ generation++;listSequence++;calendarSequence++;handledEditRequest='';editLoadingId.value='';items.value=[];totals.value=[];calendarItems.value=[];calendarError.value='';highlightedId.value='';open.value=false;editing.value=null;clearPreview();
+ resettingFilters=true;filter.value='active';category.value='all';search.value='';resettingFilters=false;resetList();void loadCalendar();
 },{immediate:true,flush:'sync'});
 watch([filter,category],()=>{if(!resettingFilters)resetList();},{flush:'sync'});
+// Search-as-you-type: no separate 搜索 button to squeeze the input.
+let searchTimer:ReturnType<typeof setTimeout>|undefined;
+watch(search,()=>{if(resettingFilters)return;clearTimeout(searchTimer);searchTimer=setTimeout(()=>resetList(),300);});
+onBeforeUnmount(()=>clearTimeout(searchTimer));
 watch(()=>props.createRequested,requested=>{if(!requested)return;if(props.canManage)edit(null);emit('createHandled');},{immediate:true});
 watch([()=>props.editRequested,items,loading,()=>props.canManage,open,busy,logoLoading,editLoadingId],async()=>{
  const id=props.editRequested||'';
@@ -97,27 +140,44 @@ watch([()=>props.editRequested,items,loading,()=>props.canManage,open,busy,logoL
  if(current!==generation||props.editRequested!==id||item?.familyId!==familyId)return;
  edit(item);emit('editHandled');
 },{immediate:true});
-async function reload(){await load();await insights.value?.refresh?.();}
-defineExpose({refresh:async()=>{await load(1);await insights.value?.refresh?.();}});
-onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
+async function reload(){await load();await loadCalendar();await insights.value?.refresh?.();}
+defineExpose({refresh:async()=>{await load(1);await loadCalendar();await insights.value?.refresh?.();}});
+onBeforeUnmount(()=>{generation++;listSequence++;calendarSequence++;clearPreview();});
 </script>
 <template>
  <section class="subscriptions-page" aria-label="订阅与会员管理">
   <header class="subscription-heading">
    <p class="subscription-total" title="按付费周期折算，各币种分别统计"><span>月均费用</span><strong>{{monthlyTotals||'—'}}</strong></p>
-   <div class="subscription-toolbar"><RouterLink class="secondary-action" to="/expenses"><BarChart3 :size="16"/>费用统计</RouterLink><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button><FormSelect v-model="filter" :disabled="busy" aria-label="订阅状态" :options="[{value:'active',label:'使用中'},{value:'cancelled',label:'已取消'},{value:'all',label:'全部'}]"/></div>
+   <div class="subscription-toolbar"><RouterLink class="subscription-stats-link" to="/expenses"><BarChart3 :size="15"/>费用统计</RouterLink><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button><FormSelect v-model="filter" :disabled="busy" aria-label="订阅状态" :options="[{value:'active',label:'使用中'},{value:'cancelled',label:'已取消'},{value:'all',label:'全部'}]"/></div>
   </header>
+  <SubscriptionCalendar v-if="calendarItems.length||calendarLoading||calendarError" :items="calendarItems" :loading="calendarLoading" :error="calendarError" @select-item="locateSubscription" @retry="loadCalendar"/>
+  <nav class="subscription-entries" aria-label="订阅快捷入口">
+   <button type="button" :aria-pressed="segment==='list'" :class="{active:segment==='list'}" @click="segment='list'"><LayoutList :size="20" :stroke-width="1.8"/><span>全部订阅</span></button>
+   <button type="button" :aria-pressed="segment==='analysis'" :class="{active:segment==='analysis'}" @click="segment='analysis'"><BarChart3 :size="20" :stroke-width="1.8"/><span>费用分析</span></button>
+   <button type="button" @click="insights?.showHistory?.()"><ReceiptText :size="20" :stroke-width="1.8"/><span>付款记录</span></button>
+   <button v-if="canManage" type="button" :disabled="busy" @click="edit(null)"><Plus :size="20" :stroke-width="1.8"/><span>新增订阅</span></button>
+  </nav>
+  <div id="subscription-analysis-panel" class="subscription-panel" :class="{'panel-active':segment==='analysis'}" role="region" aria-label="费用分析">
   <SubscriptionInsights ref="insights" :family-id="familyId" :can-manage="canManage" @category="category=$event" @changed="load();emit('changed')"/>
-  <div class="subscription-filters"><FormSelect v-model="category" aria-label="订阅分类筛选" :options="[{value:'all',label:'全部分类'},...subscriptionCategories]"/><label class="subscription-search"><Search :size="15"/><input v-model="search" type="search" aria-label="搜索订阅" placeholder="搜索名称或备注" @keydown.enter.prevent="resetList"/><button type="button" @click="resetList">搜索</button></label></div>
+  </div>
+  <div id="subscription-list-panel" class="subscription-panel" :class="{'panel-active':segment==='list'}" role="region" aria-label="订阅列表">
+  <div class="subscription-filters">
+   <label class="subscription-search"><Search :size="16" :stroke-width="1.8"/><input v-model="search" type="search" aria-label="搜索订阅"/><button v-if="search" type="button" aria-label="清除搜索" @click="search=''"><X :size="15" :stroke-width="1.8"/></button></label>
+   <div class="subscription-chips" role="group" aria-label="订阅分类筛选">
+    <button type="button" :aria-pressed="category==='all'" :class="{active:category==='all'}" @click="category='all'">全部</button>
+    <button v-for="option in subscriptionCategories" :key="option.value" type="button" :aria-pressed="category===option.value" :class="{active:category===option.value}" @click="category=option.value">{{option.label}}</button>
+   </div>
+  </div>
   <p v-if="error&&!open" class="form-error" role="alert">{{error}} <button type="button" class="secondary-action" @click="load()">刷新</button></p>
   <p v-if="!canManage" class="muted">你可以查看订阅；修改信息请联系家庭管理员。</p>
   <p v-if="loading&&!items.length" class="subscription-empty" role="status">正在读取订阅…</p>
-  <div v-else-if="items.length" class="subscription-list"><SubscriptionCard v-for="item in items" :key="item.id" :item="item" detailed :can-manage="canManage" :busy="busy" @record="insights?.record($event)" @history="insights?.showHistory($event)" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div><div v-else-if="!error" class="subscription-empty" role="status">
+  <template v-else-if="items.length"><section v-for="group in groupedItems" :key="group.key" class="subscription-group"><h3 v-if="group.label">{{group.label}}<span>{{group.items.length}}</span></h3><div class="subscription-list"><SubscriptionCard v-for="(item,index) in group.items" :key="item.id" :item="item" detailed :class="{'subscription-highlight':item.id===highlightedId}" :style="{'--stagger':Math.min(index,8)}" :can-manage="canManage" :busy="busy" @record="insights?.record($event)" @history="insights?.showHistory($event)" @edit="edit" @renew="action($event,'renew')" @delete="action($event,'delete')" /></div></section></template><div v-else-if="!error" class="subscription-empty" role="status">
    <p>{{filter==='cancelled'?'暂无已取消的订阅':'暂无订阅记录'}}</p>
    <button v-if="filter==='cancelled'" type="button" class="secondary-action" @click="filter='active'">查看使用中的订阅</button>
    <button v-else-if="canManage" type="button" class="secondary-action" :disabled="busy" @click="edit(null)">新增订阅</button>
   </div>
   <ListPagination :error="error" label="订阅分页" :page="page" :total="total" :page-size="pageSize" :pending="loading||busy" @update:page="next=>load(next,next===page+1)" />
+  </div>
   <ModalFrame :open="open" :busy="busy||logoLoading" :title="editing?'编辑订阅':'新增订阅或会员'" description="记下费用和续费日期，提前留意每次扣费" panel-class="stock-form-modal subscription-modal" @close="close">
    <form class="subscription-form stock-modal-form" @submit.prevent="save">
     <div class="subscription-form-content stock-modal-content">
@@ -163,16 +223,17 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 </template>
 <style scoped>
 .subscriptions-page{min-width:0}
-.subscription-push-link{color:var(--green);font-size:12px}.subscription-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.subscription-filters>.form-select{width:175px;height:var(--filter-control-height)}.subscription-filters :deep(.form-select-trigger){height:var(--filter-control-height);min-height:var(--filter-control-height);box-sizing:border-box}.subscription-search{display:flex;align-items:center;gap:6px;flex:1;min-width:160px;box-sizing:border-box;height:var(--filter-control-height);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0 9px;color:var(--muted)}.subscription-search input{width:100%;min-width:0;border:0;outline:0;padding:9px 0;background:transparent;font-size:13px;color:var(--text)}.subscription-search button{border:0;background:transparent;color:var(--green);font-size:12px;white-space:nowrap}.subscription-flags{display:grid;gap:10px;padding:12px;border:1px dashed var(--line);border-radius:8px}.subscription-flags label{display:flex;align-items:center;gap:7px;font-size:13px}.subscription-flags input{accent-color:var(--green)}.subscription-flags small{font-size:11px;color:var(--muted);line-height:1.6}
+.subscription-push-link{color:var(--green);font-size:12px}.subscription-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px}.subscription-filters>.form-select{width:175px;height:var(--filter-control-height)}.subscription-filters :deep(.form-select-trigger){height:var(--filter-control-height);min-height:var(--filter-control-height);box-sizing:border-box}.subscription-search{display:flex;align-items:center;gap:6px;flex:1;min-width:160px;box-sizing:border-box;height:var(--filter-control-height);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0 9px;color:var(--muted)}.subscription-search input{width:100%;min-width:0;border:0;outline:0;padding:9px 0;background:transparent;font-size:13px;color:var(--text)}.subscription-search button{border:0;background:transparent;color:var(--green);font-size:12px;white-space:nowrap}.subscription-flags{display:grid;gap:10px;padding:12px;border:1px dashed var(--line);border-radius:8px}.subscription-flags label{display:flex;align-items:center;gap:7px;font-size:13px}.subscription-flags input{accent-color:var(--green)}.subscription-flags small{font-size:11px;color:var(--muted);line-height:1.6}
 
-.subscription-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;min-width:0}
+.subscription-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;min-width:0}
 .subscription-heading button{flex-shrink:0;display:flex;align-items:center;gap:6px}
 .subscription-total{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;flex:1;min-width:0;margin:0;font-size:14px;line-height:1.6}.subscription-total>span{font-size:12px;color:var(--muted);white-space:nowrap}.subscription-total>strong{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.muted{font-size:12px;line-height:1.6;color:var(--muted);margin:4px 0}
 .subscription-toolbar{display:flex;align-items:center;gap:8px;flex:none}.subscription-toolbar>.form-select{width:112px;height:var(--filter-control-height)}
 .subscription-toolbar :is(.secondary-action,.primary-button){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:var(--filter-control-height);min-height:var(--filter-control-height)}
 .subscription-toolbar :deep(.form-select-trigger){box-sizing:border-box;height:var(--filter-control-height);min-height:var(--filter-control-height)}
 
-.subscription-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px}
+.subscription-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:10px}
+@media(max-width:760px){.subscription-list{grid-template-columns:minmax(0,1fr);gap:8px}}
 .subscription-empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:36px 16px;text-align:center;color:var(--muted);font-size:13px}
 .subscription-form-content{display:grid;gap:16px;align-content:start}
 .subscription-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -201,13 +262,13 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 .subscription-logo-presets summary,.subscription-extra summary{cursor:pointer;color:var(--text);font-size:12px;font-weight:600;line-height:1.6}
 .subscription-logo-presets summary>span,.subscription-extra summary>span{margin-left:7px;color:var(--muted);font-size:var(--type-caption);font-weight:400}
 .subscription-preset-search{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 10px;margin-top:10px;color:var(--muted)}
-.subscription-preset-search:focus-within{border-color:#88aa96;box-shadow:0 0 0 3px rgb(47 107 79 / 8%)}
+.subscription-preset-search:focus-within{border-color:#b9b9b4;box-shadow:0 0 0 3px rgb(20 83 45 / 8%)}
 .subscription-preset-search input{flex:1;min-width:0;width:100%;height:36px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:13px}
 .subscription-preset-empty{margin:12px 0 2px;color:var(--muted);font-size:12px;line-height:1.6}
 .subscription-preset-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;max-height:222px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px;align-content:start}
 .subscription-preset-grid button{position:relative;display:grid;justify-items:center;gap:6px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 3px;color:var(--text);font-size:var(--type-caption);line-height:1.3}
 .subscription-preset-grid button[aria-pressed=true]{border-color:var(--green);background:var(--green-soft);color:var(--green)}
-.subscription-preset-grid button:hover:not(:disabled){border-color:#88aa96}
+.subscription-preset-grid button:hover:not(:disabled){border-color:#b9b9b4}
 .subscription-preset-grid img{width:28px;height:28px;object-fit:contain;border-radius:6px}.preset-check{position:absolute;right:4px;top:4px;color:var(--green)}
 .subscription-checkbox{margin-top:10px}
 .subscription-checkbox input{accent-color:var(--green);width:15px;height:15px;flex-shrink:0}
@@ -238,4 +299,84 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 .subscription-logo-presets summary>span,.subscription-extra summary>span{font-size:var(--type-caption)}
 }
 @media(max-width:359px){.subscription-schedule{grid-template-columns:minmax(0,1fr)}}
+.subscription-group{margin-bottom:28px}
+.subscription-group>h3{display:flex;align-items:baseline;gap:7px;margin:2px 0 14px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.04em}
+.subscription-group>h3>span{font-size:11px;font-weight:400}
+.subscription-list>*{animation:subscription-card-in .32s ease both;animation-delay:calc(var(--stagger,0)*35ms)}
+@keyframes subscription-card-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.subscription-highlight{outline:2px solid var(--green);outline-offset:2px;animation:subscription-highlight-pulse 1.2s ease}
+@keyframes subscription-highlight-pulse{0%{box-shadow:0 0 0 0 var(--green-soft)}100%{box-shadow:0 0 0 10px transparent}}
+@media(prefers-reduced-motion:reduce){.subscription-list>*,.subscription-highlight{animation:none}}
+/* Button hierarchy: 新增订阅 is the only boxed primary action in the header;
+   费用统计 is a quiet text link, filters stay neutral controls. */
+.subscription-stats-link{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 6px;border:0;background:none;color:var(--muted);font-size:12px;text-decoration:none;white-space:nowrap}
+.subscription-stats-link:hover{color:var(--green)}
+@media(max-width:600px){
+ .subscription-heading{flex-wrap:wrap}
+ .subscription-toolbar{margin-left:auto}
+}
+/* Mobile dedicated entry buttons （全部订阅 / 费用分析 / 付款记录 / 新增订阅）.
+   Desktop keeps the stacked full-width layout: the entry row is hidden and
+   both panels always show. */
+.subscription-entries{display:none}
+@media(max-width:1023px){
+ .subscription-entries{display:flex;gap:10px;margin:6px 0 20px}
+ .subscription-entries button{flex:1;display:grid;justify-items:center;gap:7px;min-width:0;padding:14px 4px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;transition:border-color .18s ease,color .18s ease,background-color .18s ease}
+ .subscription-entries button span{white-space:nowrap}
+ .subscription-entries button.active{border-color:color-mix(in srgb,var(--text) 55%,transparent);background:var(--surface-soft);color:var(--text);font-weight:600}
+ .subscription-entries button:active{transform:scale(.98)}
+ .subscription-entries button:focus-visible{outline:2px solid color-mix(in srgb,var(--green) 55%,transparent);outline-offset:2px}
+ .subscription-panel :deep(.subscription-insights){margin-top:0}
+ .subscription-panel{display:none}
+ .subscription-panel.panel-active{display:block;animation:subscription-panel-in .22s ease both}
+ @keyframes subscription-panel-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+}
+@media(prefers-reduced-motion:reduce){.subscription-entries button{transition:none}.subscription-panel.panel-active{animation:none}}
+
+/* --- Detail audit polish: one control language, calmer hierarchy. ---
+   Radius scale: calendar 24 / containers 16 / controls 12 / tiles 10.
+   Spacing on 4/8 steps; shadow belongs to the calendar only. */
+.subscription-filters{display:grid;gap:12px;margin-bottom:20px}
+.subscription-search{height:44px;gap:8px;border-radius:12px;padding:0 8px 0 12px;background:var(--surface)}
+.subscription-search:focus-within{border-color:var(--line-strong);box-shadow:0 0 0 3px rgb(20 83 45 / 8%)}
+.subscription-search input{padding:0;font-size:14px}
+.subscription-search input::placeholder{color:color-mix(in srgb,var(--muted) 78%,transparent)}
+.subscription-search>button{display:grid;place-items:center;width:32px;height:32px;flex:none;border:0;border-radius:50%;background:var(--surface-soft);color:var(--muted);cursor:pointer}
+.subscription-chips{display:flex;gap:8px;overflow-x:auto;padding:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch;mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.subscription-chips::-webkit-scrollbar{display:none}
+.subscription-chips button{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.subscription-chips button:hover{color:var(--text);border-color:var(--line-strong)}
+.subscription-chips button.active{background:var(--surface-soft);border-color:var(--line-strong);color:var(--text);font-weight:600}
+.subscription-chips button:focus-visible{outline:2px solid color-mix(in srgb,var(--green) 55%,transparent);outline-offset:2px}
+/* Grouped rows share one container; hairlines separate, no floating boxes. */
+.subscription-group{margin-bottom:24px}
+.subscription-group>h3{margin:0 4px 10px}
+.subscription-list{gap:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.subscription-list>*{border:0;border-radius:0}
+.subscription-list>*+*{border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.subscription-highlight{outline:none;box-shadow:inset 0 0 0 2px var(--green)}
+@media(min-width:761px){
+ .subscription-filters{grid-template-columns:minmax(0,360px) minmax(0,1fr);align-items:center}
+ .subscription-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .subscription-list>*+*{border-top:0}
+ .subscription-list>*:nth-child(n+3){border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+ .subscription-list>*:nth-child(even){border-left:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+}
+@media(max-width:760px){
+ .subscription-stats-link{display:none}
+ .subscription-heading{margin-bottom:14px}
+ .subscription-toolbar>.form-select{width:104px}
+ .subscription-search{height:44px}
+ .subscription-chips{margin-inline:-16px;padding-inline:16px}
+}
+@media(max-width:1023px){
+ /* Entry buttons: one container, hairline dividers, quiet selected state. */
+ .subscription-entries{gap:0;margin:4px 0 20px;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+ .subscription-entries button{border:0;border-radius:0;background:transparent;padding:14px 4px 12px;color:var(--muted)}
+ .subscription-entries button+button{border-left:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+ .subscription-entries button.active{background:var(--surface-soft);color:var(--text)}
+ .subscription-entries button svg{color:inherit}
+}
+.subscription-entries,.subscription-filters,.subscription-group{scroll-margin-top:76px}
+@media(prefers-reduced-motion:reduce){.subscription-chips button{transition:none}}
 </style>
