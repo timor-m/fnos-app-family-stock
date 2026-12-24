@@ -187,5 +187,5 @@ async function commit(){
 .preset-row button:last-child{width:40px;color:var(--red)}
 .bulk-row{cursor:pointer;padding:8px 0;border-bottom:1px solid var(--line)}
 .bulk-row input{flex:none;width:18px;height:18px;min-height:0;accent-color:var(--green)}
-.modal-footer .bulk-danger{background:var(--danger-button,#a34343);color:white}
+.modal-footer .bulk-danger{background:var(--danger-button,#9e3d3d);color:white}
 </style>

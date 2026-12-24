@@ -7,6 +7,13 @@ export const cycleLabels: Record<string, string> = {
   lifetime: '买断 / 终身'
 };
 
+const currencySymbols: Record<string, string> = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€', JPY: '¥', GBP: '£', TWD: 'NT$' };
+/** Compact money: ¥25.00 instead of repeating CNY on every row. */
+export function formatMoney(currency: string, amountCents: number) {
+  const symbol = currencySymbols[currency];
+  return symbol ? `${symbol}${(amountCents / 100).toFixed(2)}` : `${currency} ${(amountCents / 100).toFixed(2)}`;
+}
+
 export function subscriptionDays(date: string | null, today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })) {
   const value = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000;
   return Number.isFinite(value) ? Math.round(value) : null;

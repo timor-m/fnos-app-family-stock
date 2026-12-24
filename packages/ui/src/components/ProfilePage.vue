@@ -103,10 +103,12 @@ function locationInventoryCount(locationId: string) {
 
     <section class="settings-menu" aria-label="我的配置">
       <p v-if="!isAppAdmin && expandedProfileSection && ['runtime','agent','agentLogs'].includes(expandedProfileSection)" class="form-warning" role="status">仅应用管理员可查看此页面。</p>
-      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','navigation')"><Pencil :size="19"/><div><strong>导航设置</strong><span>自定义触屏底部入口与顺序</span></div><ChevronRight :size="16"/></button></article>
+      <h3 v-if="!expandedProfileSection" class="settings-group-heading">界面与账号</h3>
+      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','navigation')"><Pencil :size="19"/><div><strong>导航设置</strong><span>自定义手机底部入口与顺序，只影响这台设备的显示</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="expandedProfileSection==='navigation'" class="data-section settings-menu-item"><div class="profile-panel"><NavigationSettings :model-value="mobileNavigation" @update:model-value="emit('update:mobileNavigation',$event)"/></div></article>
       <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>
-      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','trash')"><Trash2 :size="19"/><div><strong>回收站</strong><span>恢复误删物品、衣物及衣橱记录</span></div><ChevronRight :size="16"/></button></article>
+      <h3 v-if="!expandedProfileSection" class="settings-group-heading">数据与家庭</h3>
+      <article v-if="!expandedProfileSection" class="data-section settings-menu-item settings-entry-danger"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','trash')"><Trash2 :size="19"/><div><strong>回收站</strong><span>恢复误删物品、衣物及衣橱记录，彻底删除前会再次确认</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="isAppAdmin && (!expandedProfileSection || expandedProfileSection==='backup')" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section','backup')"><Database :size="19" /><div><strong>备份与恢复</strong><span>完整备份、校验、恢复与迁移后权限分配</span></div><ChevronRight :size="16" /></button>
         <div v-if="expandedProfileSection==='backup'" class="profile-panel"><BackupSettingsPanel /></div>
@@ -226,11 +228,12 @@ function locationInventoryCount(locationId: string) {
       <article v-if="!expandedProfileSection || expandedProfileSection === 'barcode'" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" type="button" class="profile-entry" @click="emit('toggle-profile-section','barcode')">
           <ScanBarcode :size="19" />
-          <div><strong>商品数据源</strong><span>条码联网查询与 API Key</span></div>
+          <div><strong>商品数据源</strong><span>扫码时联网查商品信息，API Key 只保存在本机</span></div>
           <ChevronRight :size="16" />
         </button>
         <div v-else class="profile-panel"><BarcodeSettings /></div>
       </article>
+      <h3 v-if="!expandedProfileSection && (canManageFamily || isAppAdmin)" class="settings-group-heading">提醒与智能</h3>
       <article v-if="canManageFamily && (!expandedProfileSection || expandedProfileSection === 'push')" class="data-section settings-menu-item">
         <button
           class="profile-entry"
@@ -309,6 +312,7 @@ function locationInventoryCount(locationId: string) {
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section', 'agent')"><Bot :size="19"/><div><strong>Agent 接入</strong><span>MCP 授权、库存变更确认与调用记录</span></div><ChevronRight :size="16"/></button>
         <div v-if="expandedProfileSection === 'agent'" class="profile-panel"><AgentAccessPanel :families="families" :selected-family-id="selectedFamilyId"/></div>
       </article>
+      <h3 v-if="!expandedProfileSection" class="settings-group-heading">支持与关于</h3>
       <article v-if="!expandedProfileSection || expandedProfileSection === 'feedback'" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section', 'feedback')"><MessageSquare :size="19" /><div><strong>反馈与进度</strong><span>提交问题、查看回复与处理进度</span></div><ChevronRight :size="16" /></button>
         <div v-if="expandedProfileSection === 'feedback'" class="profile-panel"><FeedbackPanel /></div>

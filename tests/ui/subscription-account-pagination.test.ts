@@ -18,15 +18,15 @@ const accounts=(rows=[account()],extra={})=>({accounts:rows,families:[],total:11
 const options={global:{stubs:{Teleport:true,RouterLink:true,SubscriptionInsights:true}}};
 function query(){return new URL('http://localhost/'+vi.mocked(request).mock.calls.at(-1)![0]).searchParams;}
 it('loads subscription pages and keeps total monthly costs independent of the current page',async()=>{
- vi.mocked(request).mockResolvedValueOnce(subscriptions());const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
- expect(w.text()).toContain('CNY 21.00');expect(query().get('pageSize')).toBe('20');
+ vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50}));const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
+ expect(w.text()).toContain('¥21.00');expect(new URL('http://localhost/'+vi.mocked(request).mock.calls[0][0]).searchParams.get('pageSize')).toBe('20');
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('last','末页会员')],{page:2}));await loadNext(w);await flushPromises();
- expect(query().get('page')).toBe('2');expect(w.text()).toContain('末页会员');expect(w.text()).toContain('第一页会员');expect(w.text()).toContain('CNY 21.00');
- vi.mocked(request).mockResolvedValueOnce({ok:true}).mockResolvedValueOnce(subscriptions([item()],{total:20,page:1}));await w.get('[aria-label="删除订阅 末页会员"]').trigger('click');await flushPromises();
+ expect(query().get('page')).toBe('2');expect(w.text()).toContain('末页会员');expect(w.text()).toContain('第一页会员');expect(w.text()).toContain('¥21.00');
+ vi.mocked(request).mockResolvedValueOnce({ok:true}).mockResolvedValueOnce(subscriptions([item()],{total:20,page:1})).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50}));await w.get('[aria-label="删除订阅 末页会员"]').trigger('click');await flushPromises();
  expect(w.findComponent(ListPagination).props('page')).toBe(1);expect(w.text()).toContain('第一页会员');
 });
 it('resets subscription status to page one and ignores an older page response',async()=>{
- vi.mocked(request).mockResolvedValueOnce(subscriptions());const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
+ vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50}));const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
  let resolve!:(value:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));await loadNext(w);
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','all');await flushPromises();
  expect(query().get('page')).toBe('1');expect(query().get('status')).toBe('all');expect(w.find('[aria-label="搜索订阅"]').exists()).toBe(true);resolve(subscriptions([item('old','过期响应')],{page:2}));await flushPromises();
@@ -34,9 +34,9 @@ it('resets subscription status to page one and ignores an older page response',a
  vi.mocked(request).mockResolvedValueOnce(subscriptions([],{total:0,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','cancelled');await flushPromises();expect(query().get('status')).toBe('cancelled');expect(query().get('page')).toBe('1');
 });
 it('opens an authorized external edit request even when its subscription is outside the current page',async()=>{
- vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(item('off-page','另一页的会员'));
+ vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50})).mockResolvedValueOnce(item('off-page','另一页的会员'));
  const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true,editRequested:'off-page'}});wrappers.push(w);await flushPromises();
- expect(vi.mocked(request).mock.calls[1][0]).toBe('subscriptions/off-page');expect((w.get('[aria-label="订阅名称"]').element as HTMLInputElement).value).toBe('另一页的会员');expect(w.emitted('editHandled')).toHaveLength(1);
+ expect(vi.mocked(request).mock.calls[2][0]).toBe('subscriptions/off-page');expect((w.get('[aria-label="订阅名称"]').element as HTMLInputElement).value).toBe('另一页的会员');expect(w.emitted('editHandled')).toHaveLength(1);
 });
 it('loads account pages on the server and applies the canonical page after deleting the last row',async()=>{
  vi.mocked(request).mockResolvedValueOnce(accounts());const w=mount(LocalAccountsManager,options);wrappers.push(w);await flushPromises();
@@ -55,12 +55,12 @@ it('filters account records before pagination and rejects delayed page results',
 
 it('appends mobile subscriptions and clears accumulated rows on refresh or status changes',async()=>{
  vi.spyOn(window,'matchMedia').mockReturnValue({matches:true} as MediaQueryList);
- vi.mocked(request).mockResolvedValueOnce(subscriptions());
+ vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50}));
  const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('last','末页会员')],{page:2}));
  w.findComponent(ListPagination).vm.$emit('update:page',2);await flushPromises();
  expect(w.text()).toContain('第一页会员');expect(w.text()).toContain('末页会员');
- vi.mocked(request).mockResolvedValueOnce(subscriptions());
+ vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(subscriptions([item()],{total:1,pageSize:50}));
  await (w.vm as unknown as {refresh:()=>Promise<void>}).refresh();await flushPromises();
  expect(query().get('page')).toBe('1');expect(w.text()).not.toContain('末页会员');
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1}));

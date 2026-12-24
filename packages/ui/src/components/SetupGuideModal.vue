@@ -398,7 +398,7 @@ export default { name: "SetupGuideModal" };
 .setup-guide-intro article strong { color: var(--text); font-size: 14px; }
 .setup-guide-intro article span { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .setup-guide-status { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; }
-.setup-guide-status.ok { background: #e6f4ec; color: var(--green); }
+.setup-guide-status.ok { background: #eeeeec; color: var(--green); }
 .setup-guide-status.busy { background: var(--green-soft); color: var(--green); }
 .setup-guide-log { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-soft); color: var(--muted); font-size: 12px; line-height: 1.6; max-height: 120px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
 .setup-guide-tutorial { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--text); font-size: 13.5px; line-height: 1.7; }

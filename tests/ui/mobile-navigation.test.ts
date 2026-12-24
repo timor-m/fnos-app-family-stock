@@ -51,7 +51,7 @@ it('keeps My limited to settings regardless of selected bottom navigation',async
  const w=mount(ProfilePage,{props:{mobileNavigation:[...defaultNavigation],profileName:'测试',profileUid:'u',profileRoleLabel:'成员',session:null,currentFamily:null,families:[],familyMembers:{},canManageFamily:false,expandedProfileSection:null,expandedFamilyTreeId:'',selectedFamilyId:'',dashboard:null,refreshing:false,ocrStatus:null,aiStatus:null,systemStatus:null}});wrappers.push(w);
  const entries=()=>w.findAll('.settings-menu > template button, .settings-menu .profile-entry').map(b=>b.text());
  const initial=entries();
- expect(initial).toContain('导航设置自定义触屏底部入口与顺序');
+ expect(initial).toContain('导航设置自定义手机底部入口与顺序，只影响这台设备的显示');
  for(const label of ['衣橱','订阅与会员','录入任务','消息通知'])expect(initial).not.toContain(label);
  expect(initial).not.toContain('概览');expect(initial).not.toContain('库存');expect(initial).not.toContain('临期');
  expect(w.text()).not.toContain('全部功能');
