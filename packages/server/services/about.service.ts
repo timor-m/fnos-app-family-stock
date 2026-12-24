@@ -8,5 +8,5 @@ export function getAboutSummary() {
 }
 export function feedbackEnvironment() {
   const about=getAboutSummary();
-  return {app:{version:about.appVersion},deployment:{type:process.env.NODE_ENV!=='production'?'development':process.env.FNOS_SOCKET_PATH?'fnos':'unknown',accessMode:about.accessMode},server:{platform:about.runtime.platform,arch:about.runtime.arch,nodeVersion:about.runtime.node},database:{schemaVersion}};
+  return {app:{version:about.appVersion},deployment:{type:process.env.APP_DEPLOYMENT==='docker'?'docker':process.env.FNOS_SOCKET_PATH?'fnos':process.env.NODE_ENV!=='production'?'development':'standalone',accessMode:about.accessMode},server:{platform:about.runtime.platform,arch:about.runtime.arch,nodeVersion:about.runtime.node},database:{schemaVersion}};
 }

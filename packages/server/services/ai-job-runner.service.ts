@@ -671,6 +671,11 @@ function completeJob(
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!db.prepare(`
+      SELECT 1 FROM processing_jobs j JOIN intake_drafts d ON d.id=j.intake_id
+      WHERE j.id=? AND j.status='processing' AND d.status NOT IN ('completed','cancelled')
+    `).get(job.id)) { db.exec("COMMIT"); return; }
+
     db.prepare(`
       DELETE FROM field_candidates
       WHERE intake_id = ? AND source = 'ai' AND accepted_at IS NULL AND rejected_at IS NULL
@@ -742,7 +747,7 @@ function completeJob(
       WHERE intake_id = ? AND status IN ('queued', 'processing') AND id != ?
     `).get(job.intakeId, job.id) as { count: number };
     const hasActiveJobs = Number(active.count) > 0;
-    const autoStockResult = hasActiveJobs ? null : tryAutoCompleteIntake(job.intakeId, userValues, fieldVersions);
+    const autoStockResult = hasActiveJobs || userValues.manualFields ? null : tryAutoCompleteIntake(job.intakeId, userValues, fieldVersions);
     if (!autoStockResult) {
       db.prepare(`
         UPDATE intake_drafts
@@ -765,6 +770,11 @@ function failJob(job: AiJob, error: unknown, elapsedMs: number) {
   const db = getDatabase();
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!db.prepare(`
+      SELECT 1 FROM processing_jobs j JOIN intake_drafts d ON d.id=j.intake_id
+      WHERE j.id=? AND j.status='processing' AND d.status NOT IN ('completed','cancelled')
+    `).get(job.id)) { db.exec("COMMIT"); return; }
+
     db.prepare(`
       UPDATE processing_jobs
       SET status = 'failed', stage = 'failed', locked_at = NULL, lease_expires_at = NULL,
@@ -870,7 +880,7 @@ class AiJobRunner {
       SELECT
         SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+        SUM(CASE WHEN status = 'failed' AND finished_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS failed
       FROM processing_jobs WHERE job_type = 'ai'
     `).get() as { queued: number | null; processing: number | null; failed: number | null };
     return {

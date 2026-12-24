@@ -29,6 +29,7 @@ try {
  assert.equal((await api('agent/settings','PUT',{enabled:true,publicUrl:endpoint,listenPort:listenerPort})).status,200);
  const owner=await grant('实例测试助手'),client=await connect(owner.token);
  db=new DatabaseSync(join(storage,'db/family-stock.sqlite'));
+ db.exec('PRAGMA busy_timeout = 5000');
  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
  assert.equal(JSON.stringify(db.prepare('SELECT * FROM agent_grants').all()).includes(owner.token),false);
  const listed=await client.listTools();assert.equal(listed.tools.length,8);
@@ -43,6 +44,8 @@ try {
  assert.equal(data(await call(client,'prepare_stock_in',input)).operationId,prepared.operationId);
  assert.equal((await call(client,'prepare_stock_in',{...input,quantity:7})).isError,true);
  const first=await approved(prepared);assert.equal(first.status,'completed');assert.equal((await approved(prepared)).result.batchId,first.result.batchId);
+ const completedDecisionLogs=(await api('agent/logs?tool=decide_operation&status=success')).data.items.filter(row=>row.operationId===prepared.operationId);
+ assert.equal(completedDecisionLogs.length,1);assert.ok(completedDecisionLogs[0].elapsedMs>=0);assert.ok(Number.isFinite(Date.parse(completedDecisionLogs[0].createdAt)));
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_transactions').get().n,1);
  const batchId=first.result.batchId,item=data(await call(client,'get_inventory_item',{batchId}));assert.equal(item.quantity,6);
  assert.equal(data(await call(client,'search_inventory',{query:'测试牛奶'})).items.length,1);
@@ -68,6 +71,8 @@ try {
  const failOp=data(await call(client,'prepare_stock_operation',{requestId:'failure-injection',batchId,expectedVersion:beforeFailure.version,operationType:'consume',quantity:1,reason:'test-rollback'}));
  db.exec("CREATE TRIGGER test_abort_transaction BEFORE INSERT ON inventory_transactions WHEN NEW.reason='test-rollback' BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
  assert.equal((await api(`agent/operations/${failOp.operationId}`,'POST',{approve:true})).status,500);
+ const failedDecisionLogs=(await api('agent/logs?tool=decide_operation&status=failed')).data.items.filter(row=>row.operationId===failOp.operationId);
+ assert.equal(failedDecisionLogs.length,1);
  assert.equal(data(await call(client,'get_inventory_item',{batchId})).quantity,6);
  assert.equal(data(await call(client,'get_operation',{operationId:failOp.operationId})).status,'pending');
  db.exec('DROP TRIGGER test_abort_transaction');
@@ -79,6 +84,8 @@ try {
  db.prepare('UPDATE inventory_batches SET current_quantity=5 WHERE id=?').run(batchId);
  assert.ok(db.prepare('SELECT version FROM inventory_batches WHERE id=?').get(batchId).version>item.version);
  assert.equal((await approved(consumeOp)).status,'conflict');assert.equal(data(await call(client,'get_inventory_item',{batchId})).quantity,5);
+ const conflictDecisionLogs=(await api('agent/logs?tool=decide_operation&status=conflict')).data.items.filter(row=>row.operationId===consumeOp.operationId);
+ assert.equal(conflictDecisionLogs.length,1);
  const current=data(await call(client,'get_inventory_item',{batchId}));
  const next=data(await call(client,'prepare_stock_operation',{...consume,requestId:'consume-2',expectedVersion:current.version}));
  assert.equal((await approved(next)).result.currentQuantity,4);await approved(next);assert.equal(data(await call(client,'get_inventory_item',{batchId})).quantity,4);
@@ -108,6 +115,8 @@ try {
  assert.equal((await fetch(`${base}/api/agent/grants`,{method:'POST',headers:{'content-type':'application/json',origin:'https://untrusted.invalid'},body:JSON.stringify({name:'forged',familyId:'default-family'})})).status,403);
  const rejected=data(await call(client,'prepare_stock_in',{...input,requestId:'rejected-stock'}));
  assert.equal((await api(`agent/operations/${rejected.operationId}`,'POST',{approve:false})).data.status,'rejected');
+ const rejectedDecisionLogs=(await api('agent/logs?tool=decide_operation&status=rejected')).data.items.filter(row=>row.operationId===rejected.operationId);
+ assert.equal(rejectedDecisionLogs.length,1);
  assert.equal((await approved(rejected)).status,'rejected');
  assert.equal((await call(client,'prepare_stock_in',{...input,requestId:'rate-limited-stock'})).isError,true);
  db.prepare('UPDATE agent_call_logs SET created_at=? WHERE grant_id=?').run(new Date(Date.now()-61000).toISOString(),owner.id);

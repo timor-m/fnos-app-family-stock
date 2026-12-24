@@ -1,8 +1,11 @@
+import {locationIds,locationPathSql} from './location-tree.service';
+import {removeStoragePhotoFile} from './storage-place-photo.service';
 import { createError } from "h3";
 import { getDatabase } from "../database/client";
 import { requireFamilyAccess, requireFamilyRole } from "../utils/access-control";
 import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
+import {findLocalAccount,localAuthRequired} from './local-auth.service';
 
 type CategoryRow = {
   id: string;
@@ -19,13 +22,7 @@ type FamilyRow = {
   memberCount: number;
 };
 
-type LocationRow = {
-  id: string;
-  familyId: string;
-  name: string;
-  kind: string;
-  isDefault: number;
-};
+
 
 type FamilyMemberRow = {
   userId: string;
@@ -121,51 +118,11 @@ export function listFamiliesForUser(user: RequestUser) {
     ORDER BY f.created_at
   `).all(user.id) as FamilyRow[];
 
-  const locations = db.prepare(`
-    SELECT
-      l.id,
-      l.family_id AS familyId,
-      l.name,
-      l.kind,
-      l.is_default AS isDefault
-    FROM locations l
-    JOIN family_members fm
-      ON fm.family_id = l.family_id AND fm.user_id = ?
-    ORDER BY l.is_default DESC, l.created_at
-  `).all(user.id) as LocationRow[];
-
-  const storagePlaces = db.prepare(`
-    SELECT
-      sp.id,
-      sp.location_id AS locationId,
-      sp.name
-    FROM storage_places sp
-    JOIN locations l ON l.id = sp.location_id
-    JOIN family_members fm
-      ON fm.family_id = l.family_id AND fm.user_id = ?
-    ORDER BY sp.created_at, sp.name
-  `).all(user.id) as Array<{ id: string; locationId: string; name: string }>;
-
-  return families.map((family) => ({
-    id: family.id,
-    name: family.name,
-    role: family.role,
-    memberCount: Number(family.memberCount),
-    locations: locations
-      .filter((location) => location.familyId === family.id)
-      .map((location) => ({
-        id: location.id,
-        name: location.name,
-        kind: location.kind,
-        isDefault: Boolean(location.isDefault),
-        storagePlaces: storagePlaces
-          .filter((place) => place.locationId === location.id)
-          .map((place) => ({
-            id: place.id,
-            name: place.name
-          }))
-      }))
-  }));
+  const locations=db.prepare(`SELECT l.id,l.family_id AS familyId,l.name AS nodeName,${locationPathSql('l')} AS name,l.parent_id AS parentId,l.kind,l.is_default AS isDefault,l.photo_path AS photoPath,l.photo_version AS photoVersion
+    FROM locations l JOIN family_members fm ON fm.family_id=l.family_id AND fm.user_id=? ORDER BY l.created_at,l.name`).all(user.id) as Array<any>;
+  const legacy=db.prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='location.legacy-place-ids'").get() as {value:string}|undefined;
+  const legacyIds=legacy?JSON.parse(legacy.value):{};
+  return families.map(family=>({...family,legacyStoragePlaceIds:Object.fromEntries(Object.entries(legacyIds).filter(([,id])=>locations.some(l=>l.id===id&&l.familyId===family.id))),memberCount:Number(family.memberCount),locations:locations.filter(l=>l.familyId===family.id).map(l=>({id:l.id,name:l.name,nodeName:l.nodeName,parentId:l.parentId,kind:l.kind,isDefault:Boolean(l.isDefault),hasPhoto:Boolean(l.photoPath),photoVersion:l.photoVersion,storagePlaces:[]}))}));
 }
 
 export function listFamilyMembers(user: RequestUser, familyId: string) {
@@ -227,11 +184,17 @@ export function createFamily(user: RequestUser, nameValue: unknown) {
 export function addFamilyMember(user: RequestUser, familyId: string, body: Record<string, unknown>) {
   requireFamilyRole(user, familyId);
   const userId = requiredUserId(body.userId);
-  const displayName = typeof body.displayName === "string" && body.displayName.trim()
+  let displayName = typeof body.displayName === "string" && body.displayName.trim()
     ? requiredName(body.displayName, "成员昵称")
     : userId;
   const role = memberRole(body.role);
   const db = getDatabase();
+
+  if(localAuthRequired()){
+    const account=findLocalAccount(userId);
+    if(!account||account.disabledAt)throw createError({statusCode:400,statusMessage:'请选择已启用的本地账号'});
+    displayName=account.displayName;
+  }
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -293,220 +256,54 @@ export function renameFamily(user: RequestUser, familyId: string, nameValue: unk
   return { familyId, name };
 }
 
-export function createLocation(user: RequestUser, familyId: string, body: Record<string, unknown>) {
-  requireFamilyRole(user, familyId);
-  const name = requiredName(body.name, "地点名称");
-  const kind = typeof body.kind === "string" && body.kind.trim() ? body.kind.trim() : "home";
-  const db = getDatabase();
-  const locationId = createId("location");
-
-  try {
-    db.prepare(`
-      INSERT INTO locations (id, family_id, name, kind, is_default)
-      VALUES (?, ?, ?, ?, 0)
-    `).run(locationId, familyId, name, kind);
-  } catch (error) {
-    throwConflict(error, "当前家庭中已存在同名地点");
-  }
-
-  return {
-    locationId,
-    familyId,
-    name,
-    kind
-  };
+function locationFor(user:RequestUser,id:string){
+ const row=getDatabase().prepare('SELECT * FROM locations WHERE id=?').get(id) as Record<string,any>|undefined;
+ if(!row)throw createError({statusCode:404,statusMessage:'位置不存在'});
+ requireFamilyRole(user,row.family_id);return row;
 }
-
-export function renameLocation(user: RequestUser, locationId: string, nameValue: unknown) {
-  const db = getDatabase();
-  const location = db.prepare(`
-    SELECT family_id AS familyId
-    FROM locations
-    WHERE id = ?
-  `).get(locationId) as { familyId: string } | undefined;
-
-  if (!location) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "地点不存在"
-    });
-  }
-
-  requireFamilyRole(user, location.familyId);
-  const name = requiredName(nameValue, "地点名称");
-
-  try {
-    db.prepare(`
-      UPDATE locations
-      SET name = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(name, locationId);
-  } catch (error) {
-    throwConflict(error, "当前家庭中已存在同名地点");
-  }
-
-  return { locationId, name };
+function checkParent(familyId:string,parentId:string|null,id?:string){
+ if(!parentId)return;
+ const parent=getDatabase().prepare('SELECT family_id AS familyId FROM locations WHERE id=?').get(parentId) as {familyId:string}|undefined;
+ if(!parent||parent.familyId!==familyId)throw createError({statusCode:400,statusMessage:'上级位置不属于当前家庭'});
+ if(id&&locationIds(id).includes(parentId))throw createError({statusCode:400,statusMessage:'不能将自己或下级设为上级位置'});
 }
-
-export function deleteLocation(user: RequestUser, locationId: string) {
-  const db = getDatabase();
-  const location = db.prepare(`
-    SELECT family_id AS familyId, is_default AS isDefault
-    FROM locations
-    WHERE id = ?
-  `).get(locationId) as { familyId: string; isDefault: number } | undefined;
-
-  if (!location) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "地点不存在"
-    });
-  }
-
-  requireFamilyRole(user, location.familyId);
-  const locationCount = db.prepare(`
-    SELECT COUNT(*) AS count
-    FROM locations
-    WHERE family_id = ?
-  `).get(location.familyId) as { count: number };
-  const batchCount = db.prepare(`
-    SELECT COUNT(*) AS count
-    FROM inventory_batches
-    WHERE location_id = ? AND current_quantity > 0
-  `).get(locationId) as { count: number };
-
-  if (Number(locationCount.count) <= 1) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: "家庭至少需要保留一个地点"
-    });
-  }
-  if (Number(batchCount.count) > 0) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: "请先转移或清空该地点的库存"
-    });
-  }
-
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.prepare("DELETE FROM locations WHERE id = ?").run(locationId);
-    if (location.isDefault) {
-      db.prepare(`
-        UPDATE locations
-        SET is_default = 1, updated_at = CURRENT_TIMESTAMP
-        WHERE id = (
-          SELECT id FROM locations WHERE family_id = ? ORDER BY created_at LIMIT 1
-        )
-      `).run(location.familyId);
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-
-  return { locationId };
+function insertLocation(familyId:string,body:Record<string,unknown>){
+ if(body.parentId!=null&&typeof body.parentId!=='string')throw createError({statusCode:400,statusMessage:'上级位置格式无效'});
+ const name=requiredName(body.name,'位置名称'),parentId=typeof body.parentId==='string'&&body.parentId?body.parentId:null;
+ checkParent(familyId,parentId);
+ const id=createId('location'),db=getDatabase();
+ try{db.prepare('INSERT INTO locations(id,family_id,name,parent_id,kind,is_default) VALUES(?,?,?,?,?,?)').run(id,familyId,name,parentId,typeof body.kind==='string'?body.kind:'home',db.prepare('SELECT 1 FROM locations WHERE family_id=?').get(familyId)?0:1);}
+ catch(error){throwConflict(error,'同一上级下已存在同名位置');}
+ return {locationId:id,familyId,name,parentId};
 }
-
-export function createStoragePlace(user: RequestUser, locationId: string, nameValue: unknown) {
-  const db = getDatabase();
-  const location = db.prepare(`
-    SELECT family_id AS familyId
-    FROM locations
-    WHERE id = ?
-  `).get(locationId) as { familyId: string } | undefined;
-
-  if (!location) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "地点不存在"
-    });
-  }
-
-  requireFamilyAccess(user, location.familyId);
-  const name = requiredName(nameValue, "存放位置名称");
-  const storagePlaceId = createId("place");
-
-  try {
-    db.prepare(`
-      INSERT INTO storage_places (id, location_id, name)
-      VALUES (?, ?, ?)
-    `).run(storagePlaceId, locationId, name);
-  } catch (error) {
-    throwConflict(error, "该地点下已存在同名存放位置");
-  }
-
-  return {
-    storagePlaceId,
-    locationId,
-    name
-  };
+export function createLocation(user:RequestUser,familyId:string,body:Record<string,unknown>){requireFamilyRole(user,familyId);return insertLocation(familyId,body);}
+export function renameLocation(user:RequestUser,id:string,nameValue:unknown,parentValue?:unknown){
+ const row=locationFor(user,id),name=requiredName(nameValue,'位置名称');
+ if(parentValue!=null&&typeof parentValue!=='string')throw createError({statusCode:400,statusMessage:'上级位置格式无效'});
+ const parentId=parentValue===undefined?row.parent_id:typeof parentValue==='string'&&parentValue?parentValue:null;
+ checkParent(row.family_id,parentId,id);
+ try{getDatabase().prepare('UPDATE locations SET name=?,parent_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(name,parentId,id);}
+ catch(error){throwConflict(error,'同一上级下已存在同名位置');}
+ return {locationId:id,name,parentId};
 }
-
-export function renameStoragePlace(user: RequestUser, storagePlaceId: string, nameValue: unknown) {
-  const db = getDatabase();
-  const place = db.prepare(`
-    SELECT sp.id, sp.location_id AS locationId, l.family_id AS familyId
-    FROM storage_places sp
-    JOIN locations l ON l.id = sp.location_id
-    WHERE sp.id = ?
-  `).get(storagePlaceId) as { id: string; locationId: string; familyId: string } | undefined;
-
-  if (!place) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "存放位置不存在"
-    });
-  }
-
-  requireFamilyRole(user, place.familyId);
-  const name = requiredName(nameValue, "存放位置名称");
-
-  try {
-    db.prepare(`
-      UPDATE storage_places
-      SET name = ?
-      WHERE id = ?
-    `).run(name, storagePlaceId);
-  } catch (error) {
-    throwConflict(error, "该地点下已存在同名存放位置");
-  }
-
-  return { storagePlaceId, locationId: place.locationId, name };
+export function deleteLocation(user:RequestUser,id:string){
+ const row=locationFor(user,id),db=getDatabase();
+ if(db.prepare('SELECT 1 FROM locations WHERE parent_id=?').get(id))throw createError({statusCode:409,statusMessage:'请先移动或删除下级位置'});
+ if((db.prepare('SELECT COUNT(*) AS n FROM locations WHERE family_id=?').get(row.family_id) as {n:number}).n<=1)throw createError({statusCode:409,statusMessage:'家庭至少需要保留一个位置'});
+ if(db.prepare('SELECT 1 FROM inventory_batches WHERE location_id=?').get(id)||db.prepare('SELECT 1 FROM inventory_transactions WHERE from_location_id=? OR to_location_id=?').get(id,id)||db.prepare('SELECT 1 FROM intake_drafts WHERE location_id=?').get(id)||db.prepare('SELECT 1 FROM wardrobe_items WHERE location_id=?').get(id))throw createError({statusCode:409,statusMessage:'该位置仍有关联库存、衣物、回收站、草稿或历史记录，暂不能删除'});
+ db.exec('BEGIN IMMEDIATE');
+ try{
+ db.prepare('DELETE FROM locations WHERE id=?').run(id);
+ if(row.is_default)db.prepare('UPDATE locations SET is_default=1 WHERE id=(SELECT id FROM locations WHERE family_id=? ORDER BY created_at,id LIMIT 1)').run(row.family_id);
+ db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}
+ removeStoragePhotoFile(row.photo_path);return {locationId:id};
 }
-
-export function deleteStoragePlace(user: RequestUser, storagePlaceId: string) {
-  const db = getDatabase();
-  const place = db.prepare(`
-    SELECT sp.id, sp.location_id AS locationId, l.family_id AS familyId
-    FROM storage_places sp
-    JOIN locations l ON l.id = sp.location_id
-    WHERE sp.id = ?
-  `).get(storagePlaceId) as { id: string; locationId: string; familyId: string } | undefined;
-
-  if (!place) {
-    throw createError({
-      statusCode: 404,
-      statusMessage: "存放位置不存在"
-    });
-  }
-
-  requireFamilyRole(user, place.familyId);
-
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.prepare(`
-      UPDATE inventory_batches
-      SET storage_place_id = NULL, updated_at = CURRENT_TIMESTAMP
-      WHERE storage_place_id = ?
-    `).run(storagePlaceId);
-    db.prepare("DELETE FROM storage_places WHERE id = ?").run(storagePlaceId);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-
-  return { storagePlaceId, locationId: place.locationId };
+export function createStoragePlace(user:RequestUser,parentId:string,name:unknown){
+ const db=getDatabase(),parent=db.prepare('SELECT family_id AS familyId FROM locations WHERE id=?').get(parentId) as {familyId:string}|undefined;
+ if(!parent)throw createError({statusCode:404,statusMessage:'上级位置不存在'});
+ requireFamilyAccess(user,parent.familyId);
+ const result=insertLocation(parent.familyId,{name,parentId});
+ return {storagePlaceId:result.locationId,locationId:parentId,name:result.name};
 }
+export function renameStoragePlace(user:RequestUser,id:string,name:unknown){return renameLocation(user,id,name);}
+export function deleteStoragePlace(user:RequestUser,id:string){return deleteLocation(user,id);}

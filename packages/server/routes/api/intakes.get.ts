@@ -9,5 +9,11 @@ export default defineEventHandler((event) => {
   if (!familyId) {
     throw createError({ statusCode: 400, statusMessage: "familyId 不能为空" });
   }
-  return ok(listIntakeDrafts(getRequestUser(event), familyId));
+  const user = getRequestUser(event);
+  return ok(query.page !== undefined
+    ? listIntakeDrafts(user, familyId, {
+        page: Number(query.page), pageSize: Number(query.pageSize),
+        q: typeof query.q === "string" ? query.q : "", status: typeof query.status === "string" ? query.status : "all"
+      })
+    : listIntakeDrafts(user, familyId));
 });

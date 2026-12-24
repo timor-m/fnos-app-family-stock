@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import BarcodeLookup from "./BarcodeLookup.vue";
+import AssetFields from "./AssetFields.vue";
+import {emptyAssetInput} from "../../../shared/assets";
+import {useConfirm} from "../composables/useConfirm";
 import MedicineIntakeFields from "./MedicineIntakeFields.vue";
 import {emptyMedicineProfile,type MedicineProfile} from "../../../shared/medicine";
 import { ref as overlayRef, toRef } from "vue";
 import { useOverlay } from "../composables/useOverlay";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   Camera,
   Check,
@@ -28,13 +32,14 @@ import UnitField from "./form/UnitField.vue";
 import QuantityInput from "./QuantityInput.vue";
 import { apiUrl, request } from "../utils/api";
 
-type StoragePlace = { id: string; name: string };
+import type {StoragePlace} from "../types/api";
 type Location = { id: string; name: string; isDefault: boolean; storagePlaces?: StoragePlace[] };
 type Family = { id: string; name: string; locations: Location[] };
 type Category = {
+  key?: string;
   id: string;
   name: string;
-  fields: { enabled: string[]; defaultUnit: string; expirationEnabled: boolean };
+  fields: { enabled: string[]; required?:string[]; defaultUnit: string; expirationEnabled: boolean };
 };
 type Candidate = {
   id: string;
@@ -97,6 +102,8 @@ type UploadState = {
   error: string;
 };
 const props = defineProps<{
+  startScan?:boolean;
+  preset?:Record<string,unknown>;
   open: boolean;
   family: Family | null;
   categories: Category[];
@@ -111,10 +118,13 @@ const emit = defineEmits<{
   "next-saved": [];
 }>();
 
+const {askConfirm}=useConfirm();
+let detailSequence=0;
 const today = new Date().toISOString().slice(0, 10);
 const loading = ref(false);
 const submitting = ref(false);
 const savingDraft = ref(false);
+const pendingSave=ref(false);
 const reextractingAi = ref(false);
 const rerunningOcr = ref(false);
 const error = ref("");
@@ -135,9 +145,10 @@ let savePromise: Promise<boolean> | null = null;
 let leavingDraft = false;
 
 const form = ref({
+  asset:emptyAssetInput(),
   medicine:emptyMedicineProfile(),
   medicineBatchNumber:"",
-  name: "",
+  name: "", barcode:"", productId:"",
   brand: "",
   categoryId: "",
   locationId: "",
@@ -190,21 +201,21 @@ const hasUploading = computed(() =>
   Object.values(uploads.value).some((item) => item.state === "uploading")
 );
 const canReview = computed(() =>
-  detail.value && ["needs_review", "failed"].includes(detail.value.status)
+  !loading.value && (!draftId.value || !!detail.value) && !["completed", "cancelled"].includes(detail.value?.status || "")
 );
 const statusInfo = computed(() => {
   const stage = detail.value?.processingStage || "draft";
   const map: Record<string, { label: string; tone: string }> = {
     draft: { label: "等待上传", tone: "neutral" },
-    queued: { label: "已保存，排队中", tone: "notice" },
-    waiting_runtime: { label: "等待 OCR 环境", tone: "warning" },
-    ocr_processing: { label: "OCR 识别中", tone: "notice" },
-    rule_parsing: { label: "规则解析中", tone: "notice" },
-    ai_queued: { label: "等待 AI 整理", tone: "notice" },
-    ai_processing: { label: "AI 正在整理字段", tone: "notice" },
+    queued: { label: "已保存，等待识别", tone: "notice" },
+    waiting_runtime: { label: "未装 OCR · 可手动入库", tone: "warning" },
+    ocr_processing: { label: "正在识别照片文字", tone: "notice" },
+    rule_parsing: { label: "正在整理识别结果", tone: "notice" },
+    ai_queued: { label: "等待 AI 帮忙填表", tone: "notice" },
+    ai_processing: { label: "AI 正在帮忙填表", tone: "notice" },
     retry_wait: { label: "等待自动重试", tone: "warning" },
-    needs_review: { label: "待确认", tone: "success" },
-    failed: { label: "部分识别失败", tone: "danger" },
+    needs_review: { label: "请核对后入库", tone: "success" },
+    failed: { label: "识别失败，可手动填写", tone: "danger" },
     completed: { label: "已完成入库", tone: "success" }
   };
   return map[stage] || map[detail.value?.status || "draft"] || { label: stage, tone: "neutral" };
@@ -226,6 +237,17 @@ function onPurchaseExtraToggle(event: Event) {
 }
 const manualReviewPanel=ref<HTMLElement|null>(null);
 function focusManualReview(){manualReviewPanel.value?.scrollIntoView({block:'start',behavior:'smooth'});manualReviewPanel.value?.focus({preventScroll:true});}
+
+/* 未安装 OCR 时上传完成后自动定位到手动填写区（每草稿一次），少一步寻找 */
+const autoReviewedDrafts = new Set<string>();
+watch(() => detail.value?.processingStage, async (stage) => {
+  if (stage !== 'waiting_runtime' || !canReview.value) return;
+  const id = draftId.value || detail.value?.id || '';
+  if (!id || autoReviewedDrafts.has(id)) return;
+  autoReviewedDrafts.add(id);
+  await nextTick();
+  focusManualReview();
+});
 const canReextractAi = computed(() =>
   Boolean(
     draftId.value &&
@@ -251,7 +273,57 @@ const canRerunOcr = computed(() =>
   )
 );
 
+const manualFields = new Set<string>();
+let applyingDetail = false;
+const hasFailedUpload = computed(() => Object.values(uploads.value).some(item => item.state === "failed"));
+function discardUpload(role: ImageRole) {
+  const item = uploads.value[role];
+  if (item.preview.startsWith("blob:")) URL.revokeObjectURL(item.preview);
+  uploads.value[role] = {file:null,preview:"",progress:0,state:"idle",error:""};
+}
+function draftFields() {
+  return {...form.value, matchedFields, manualFields:manualFields.size ? [...manualFields] : undefined};
+}
+watch(() => JSON.stringify(form.value), (next, previous) => {
+  if (applyingDetail || !props.open || !canReview.value) return;
+  const before=JSON.parse(previous), after=JSON.parse(next);
+  const first = !manualFields.size;
+  for (const key of Object.keys(after)) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+      const field=key.startsWith("shelfLife") ? "shelfLife" : key;
+      manualFields.add(field);
+    }
+  }
+  if (first && draftId.value && manualFields.size) void saveDraftValues();
+}, {flush:"sync"});
+
+type ProductFields = Pick<typeof form.value, "name"|"brand"|"specification"|"categoryId"|"unit"|"productId">;
+let matchedFields:Partial<ProductFields> = {};
+function applyBarcode(values:Partial<ProductFields>, fillOnly=false) {
+  for (const key of Object.keys(values) as (keyof ProductFields)[]) {
+    if (fillOnly && (manualFields.has(key) || form.value[key])) continue;
+    if (typeof values[key] !== "string") continue;
+    matchedFields[key]=values[key];
+    form.value[key]=values[key];
+  }
+}
+function changeBarcode(code:string) {
+  if (code===form.value.barcode) return;
+  form.value.barcode=code;
+  form.value.productId="";
+  for(const key of Object.keys(matchedFields) as (keyof ProductFields)[]){
+    if(form.value[key]===matchedFields[key])form.value[key]=key==="unit"?"件":"";
+  }
+  matchedFields={};
+}
+const expiryError=ref(false);
+watch(()=>[form.value.categoryId,form.value.expirationDate],()=>expiryError.value=false);
 function reset() {
+  matchedFields={};
+  expiryError.value=false;
+  pendingSave.value=false;
+  manualFields.clear();
+  detailSequence++;
   saveError.value = '';
   for (const item of Object.values(uploads.value)) {
     if (item.preview.startsWith("blob:")) URL.revokeObjectURL(item.preview);
@@ -266,10 +338,12 @@ function reset() {
   recognitionOpen.value = false;
   purchaseExtraOpen.value = false;
   captureMode.value = "quick";
+  applyingDetail=true;
   form.value = {
+    asset:emptyAssetInput(),
     medicine:emptyMedicineProfile(),
     medicineBatchNumber:"",
-    name: "",
+    name: "", barcode:"", productId:"",
     brand: "",
     categoryId: "",
     locationId:
@@ -291,6 +365,7 @@ function reset() {
     channel: "",
     lowStockThreshold: ""
   };
+  applyingDetail=false;
   uploads.value = {
     product: { file: null, preview: "", progress: 0, state: "idle", error: "" },
     label: { file: null, preview: "", progress: 0, state: "idle", error: "" },
@@ -303,6 +378,7 @@ function mediaUrl(mediaId: string) {
 }
 
 function setFromValues(values: Record<string, unknown>) {
+  if(values.asset && typeof values.asset==='object')form.value.asset={...emptyAssetInput(),...values.asset};
   if (values.medicine && typeof values.medicine === "object") form.value.medicine={...emptyMedicineProfile(),...values.medicine as MedicineProfile};
   const keys = Object.keys(form.value) as Array<keyof typeof form.value>;
   for (const key of keys) {
@@ -381,17 +457,42 @@ function toggleCandidate(candidate: Candidate) {
 }
 
 function hydrateDetail(data: IntakeDetail) {
+  // Retract removed recognition values only when the user has not edited them.
+  const previousCandidates = detail.value?.id === data.id ? detail.value.candidates : [];
+  const currentIds = new Set(data.candidates.map(candidate => candidate.id));
+  for (const candidate of previousCandidates) {
+    if (currentIds.has(candidate.id)) continue;
+    if (!manualFields.has(candidate.fieldKey) && JSON.stringify(currentFieldValue(candidate.fieldKey)) === JSON.stringify(candidate.value)) {
+      if (candidate.fieldKey === "shelfLife") {
+        form.value.shelfLifeValue = ""; form.value.shelfLifeUnit = "month";
+      } else if (candidate.fieldKey in form.value) {
+        (form.value[candidate.fieldKey as keyof typeof form.value] as unknown) = "";
+      }
+    }
+    acceptedCandidateIds.value.delete(candidate.id);
+    seenCandidateIds.value.delete(candidate.id);
+    preApplyValues.value.delete(candidate.id);
+  }
+
   if (hydratedDraftId.value !== data.id) {
+    if (Array.isArray(data.userValues?.manualFields)) for (const key of data.userValues.manualFields) manualFields.add(key);
     setFromValues(data.userValues || {});
+    const stored=data.userValues?.matchedFields;
+    if(stored && typeof stored==="object") {
+      for(const key of ["name","brand","specification","categoryId","unit","productId"] as const){
+        const value=(stored as Record<string,unknown>)[key];
+        if(typeof value==="string")matchedFields[key]=value;
+      }
+    }
     hydratedDraftId.value = data.id;
   }
   if (data.media.some((item) => item.imageRole !== "product")) {
     captureMode.value = "detailed";
   }
-  if (!form.value.categoryId && data.categoryId) form.value.categoryId = data.categoryId;
-  if (!form.value.locationId && data.locationId) form.value.locationId = data.locationId;
+  if (!manualFields.has("categoryId") && !form.value.categoryId && data.categoryId) form.value.categoryId = data.categoryId;
+  if (!manualFields.has("locationId") && !form.value.locationId && data.locationId) form.value.locationId = data.locationId;
   for (const candidate of data.candidates) {
-    if (seenCandidateIds.value.has(candidate.id)) continue;
+    if (manualFields.has(candidate.fieldKey) || seenCandidateIds.value.has(candidate.id)) continue;
     const current = form.value[candidate.fieldKey as keyof typeof form.value];
     if ((candidate.basedOnVersion === undefined || candidate.basedOnVersion === data.version) && (current === "" || current === undefined)) {
       applyCandidate(candidate);
@@ -402,21 +503,26 @@ function hydrateDetail(data: IntakeDetail) {
 
 async function loadDetail(showLoader = false) {
   if (!draftId.value) return;
+  const id=draftId.value,current=++detailSequence;
   if (showLoader) loading.value = true;
   try {
     const previousStatus = detail.value?.status;
-    const data = await request<IntakeDetail>(`intakes/${draftId.value}`);
+    const data = await request<IntakeDetail>(`intakes/${id}`);
+    if(current!==detailSequence || id!==draftId.value || !props.open)return;
+    applyingDetail=true;
+    try { hydrateDetail(data); } finally { applyingDetail=false; }
     detail.value = data;
-    hydrateDetail(data);
     if (previousStatus && previousStatus !== "completed" && data.status === "completed") {
+      if (manualFields.size) error.value="后台已先完成入库，请核对库存。当前修改未提交："+[...manualFields].map(key=>fieldLabel(key)+" "+String(currentFieldValue(key)??"")).join("、");
       emit("completed");
     }
     emit("updated");
     schedulePoll();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "草稿加载失败";
+    if (current === detailSequence && id === draftId.value && props.open)
+      error.value = err instanceof Error ? err.message : "草稿加载失败";
   } finally {
-    loading.value = false;
+    if (current === detailSequence) loading.value = false;
   }
 }
 
@@ -446,9 +552,10 @@ async function ensureDraft() {
       familyId: props.family.id,
       locationId: form.value.locationId,
       categoryId: form.value.categoryId,
-      userValues: { ...form.value }
+      userValues: draftFields()
     })
   });
+  hydratedDraftId.value = created.id;
   draftId.value = created.id;
   detail.value = created;
   emit("updated");
@@ -456,11 +563,11 @@ async function ensureDraft() {
 }
 
 function saveDraftValues(): Promise<boolean> {
-  if (!draftId.value || detail.value?.status === "completed") return Promise.resolve(true);
+  if (!draftId.value || ["cancelled","completed"].includes(detail.value?.status||"")) return Promise.resolve(true);
   if (savePromise) return savePromise;
 
   const id = draftId.value;
-  const payload = () => JSON.stringify({ values: { ...form.value, quantity: Number(form.value.quantity) || 1 } });
+  const payload = () => JSON.stringify({ values: { ...draftFields(), quantity: Number(form.value.quantity) || 1 } });
   savingDraft.value = true;
   savePromise = (async () => {
     try {
@@ -469,6 +576,7 @@ function saveDraftValues(): Promise<boolean> {
         body = payload();
         await request(`intakes/${id}`, { method: "PATCH", body });
       } while (draftId.value === id && body !== payload());
+      pendingSave.value=false;
       saveError.value = "";
       return true;
     } catch (err) {
@@ -534,6 +642,7 @@ async function uploadWithProgress(intakeId: string, role: ImageRole, file: File)
       data.append("thumbnail", thumbnail, "cover-120.jpg");
     }
     xhr.open("POST", apiUrl(`intakes/${intakeId}/images`));
+    xhr.setRequestHeader("x-family-stock-request", "1");
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
         uploads.value[role].progress = Math.round((event.loaded / event.total) * 100);
@@ -563,12 +672,23 @@ async function selectImage(role: ImageRole, event: Event) {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-    uploads.value[role].error = "仅支持 JPEG、PNG 和 WebP";
+  await uploadImage(role,file);
+}
+
+async function uploadImage(role:ImageRole,file:File) {
+  if (hasUploading.value || submitting.value || !canReview.value) return;
+  // iPhone 拍照输出 HEIC，部分 WebView 不转码直接交付；按类型或扩展名识别，服务端统一转 JPEG
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+  const heicByName = /\.(heic|heif)$/i.test(file.name) && (!file.type || file.type === "application/octet-stream");
+  if (heicByName) file = new File([file], file.name, {type: /\.heif$/i.test(file.name) ? "image/heif" : "image/heic"});
+  if (!allowedTypes.includes(file.type)) {
+    discardUpload(role);
+    uploads.value[role].error = "仅支持 JPEG、PNG、WebP 和 HEIC 照片";
     uploads.value[role].state = "failed";
     return;
   }
   if (file.size > 12 * 1024 * 1024) {
+    discardUpload(role);
     uploads.value[role].error = "图片不能超过 12 MB";
     uploads.value[role].state = "failed";
     return;
@@ -577,7 +697,7 @@ async function selectImage(role: ImageRole, event: Event) {
   const oldPreview = uploads.value[role].preview;
   if (oldPreview.startsWith("blob:")) URL.revokeObjectURL(oldPreview);
   uploads.value[role] = {
-    file,
+    file:markRaw(file),
     preview: URL.createObjectURL(file),
     progress: 0,
     state: "uploading",
@@ -586,7 +706,11 @@ async function selectImage(role: ImageRole, event: Event) {
   error.value = "";
 
   try {
+    detailSequence++;
+    if (pollTimer) window.clearTimeout(pollTimer);
+    if (saveTimer) window.clearTimeout(saveTimer);
     const intakeId = await ensureDraft();
+    if (!await saveDraftValues()) throw new Error(saveError.value || "草稿尚未保存，请重试");
     await uploadWithProgress(intakeId, role, file);
     uploads.value[role].state = "uploaded";
     uploads.value[role].progress = 100;
@@ -604,9 +728,9 @@ function setFileInput(role: ImageRole, el: Element | null) {
 }
 
 function retryUpload(role: ImageRole) {
-  uploads.value[role].error = "";
-  uploads.value[role].state = "idle";
-  fileInputs[role]?.click();
+  const file=uploads.value[role].file;
+  if (file) void uploadImage(role,file);
+  else fileInputs[role]?.click();
 }
 
 async function retryJobs() {
@@ -661,30 +785,41 @@ async function reextractAi() {
 }
 
 async function completeIntake() {
-  if (!draftId.value) return;
+  if (submitting.value || !canReview.value || hasUploading.value || hasFailedUpload.value) return;
+  if (selectedCategory.value?.fields.required?.includes("expirationDate") && !form.value.expirationDate) {
+    expiryError.value=true;
+    manualReviewPanel.value?.querySelector<HTMLElement>('[aria-label="到期日期"]')?.focus();
+    return;
+  }
+  if (saveTimer) window.clearTimeout(saveTimer);
   submitting.value = true;
   error.value = "";
   try {
+    if (savePromise && !await savePromise) return;
+    if (pollTimer) window.clearTimeout(pollTimer);
+    detailSequence++;
     const allCandidateIds = detail.value?.candidates.map((item) => item.id) || [];
     const accepted = [...acceptedCandidateIds.value];
-    const result=await request<{batchId:string;productId:string}>(`intakes/${draftId.value}/complete`, {
+    const result=await request<{batchId:string;productId:string}>(draftId.value ? `intakes/${draftId.value}/complete` : "inventory/intakes", {
       method: "POST",
-      body: JSON.stringify({
+      body: JSON.stringify(draftId.value ? {
         values: {
           ...form.value,
-          quantity: Number(form.value.quantity) || 1,
+          quantity: Number(form.value.quantity),
           shelfLifeValue: form.value.shelfLifeValue || null,
           shelfLifeUnit: form.value.shelfLifeValue ? form.value.shelfLifeUnit : null
         },
         acceptedCandidateIds: accepted,
         rejectedCandidateIds: allCandidateIds.filter((id) => !accepted.includes(id))
-      })
+      } : {...form.value,familyId:props.family?.id})
     });
     emit("completed",{...result,categoryId:form.value.categoryId,name:form.value.name});
     emit("updated");
     emit("close");
   } catch (err) {
     error.value = err instanceof Error ? err.message : "确认入库失败";
+    if (draftId.value) await loadDetail();
+    overlayPanel.value?.querySelector(".form-error")?.scrollIntoView?.({block:"nearest"});
   } finally {
     submitting.value = false;
   }
@@ -692,10 +827,12 @@ async function completeIntake() {
 
 async function finishDraft(captureNext: boolean) {
   if (leavingDraft || hasUploading.value || submitting.value) return;
+  if (hasFailedUpload.value && !await askConfirm({title:"仍有图片上传失败",message:"未上传的照片将丢失，已上传的照片会保留。",confirmText:"继续"})) return;
+  if (!draftId.value && manualFields.size && !await askConfirm({title:'放弃未保存的内容？',message:'表单尚未入库，关闭后将丢失。',confirmText:'放弃填写'})) return;
   leavingDraft = true;
   try {
     if (saveTimer) window.clearTimeout(saveTimer);
-    if (!await saveDraftValues()) return;
+    if (detail.value && !await saveDraftValues()) return;
     if (!captureNext) {
       emit("close");
       return;
@@ -705,12 +842,39 @@ async function finishDraft(captureNext: boolean) {
     emit("updated");
     emit("next-saved");
     reset();
+    applyingDetail=true;
     form.value.locationId = locationId;
     form.value.storagePlaceId = storagePlaceId;
+    applyingDetail=false;
     captureMode.value = keptMode;
   } finally {
     leavingDraft = false;
   }
+}
+
+async function replaceItem() {
+  if (hasUploading.value || submitting.value || leavingDraft) return;
+  if (!await askConfirm({title:"换一件物品？",message:"将取消当前草稿及识别任务，清空照片和识别信息，沿用数量及存放位置。",confirmText:"换一件"})) return;
+  submitting.value=true;
+  try {
+    detailSequence++;
+    if (pollTimer) window.clearTimeout(pollTimer);
+    if (saveTimer) window.clearTimeout(saveTimer);
+    if (savePromise && !await savePromise) return;
+    if (draftId.value) await request(`intakes/${draftId.value}/cancel`,{method:"POST"});
+    const {quantity,locationId,storagePlaceId}=form.value;
+    const keptMode=captureMode.value;
+    reset();
+    applyingDetail=true;
+    form.value.quantity=quantity;
+    form.value.locationId=locationId;
+    form.value.storagePlaceId=storagePlaceId;
+    applyingDetail=false;
+    captureMode.value=keptMode;
+    emit("updated");
+  } catch(err) {
+    error.value=err instanceof Error?err.message:"无法更换物品，请重试";
+  } finally {submitting.value=false;}
 }
 
 function close() {
@@ -773,6 +937,7 @@ watch(
     if (pollTimer) window.clearTimeout(pollTimer);
     if (!open) return;
     reset();
+    if (props.preset && !props.intakeId) setFromValues(props.preset);
     if (props.intakeId) {
       draftId.value = props.intakeId;
       await loadDetail(true);
@@ -783,8 +948,9 @@ watch(
 watch(
   form,
   () => {
-    if (!props.open || !draftId.value || detail.value?.status === "completed") return;
+    if (!props.open || submitting.value || !draftId.value || !canReview.value || !manualFields.size) return;
     if (saveTimer) window.clearTimeout(saveTimer);
+    pendingSave.value=true;
     saveTimer = window.setTimeout(() => void saveDraftValues(), 800);
   },
   { deep: true }
@@ -798,7 +964,7 @@ watch(
   () => form.value.categoryId,
   () => {
     if (!selectedCategory.value) return;
-    if (!form.value.unit || form.value.unit === "件") {
+    if (!manualFields.has("unit") && (!form.value.unit || form.value.unit === "件")) {
       form.value.unit = selectedCategory.value.fields.defaultUnit;
     }
     if (!selectedCategory.value.fields.expirationEnabled) {
@@ -806,7 +972,7 @@ watch(
       form.value.shelfLifeValue = "";
       form.value.expirationDate = "";
     }
-  }
+  },{flush:"sync"}
 );
 
 onBeforeUnmount(() => {
@@ -828,8 +994,9 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
       <span class="sheet-grabber" aria-hidden="true"></span>
       <header class="modal-header">
         <div>
-          <h2 id="photo-intake-title">{{ draftId ? "拍照录入草稿" : "拍照录入" }}</h2>
-          <p>图片保存后可关闭，识别会在后台继续</p>
+          <h2 id="photo-intake-title">{{ draftId ? "拍照录入草稿" : startScan ? "扫码录入" : "拍照录入" }}</h2>
+          <p v-if="draftId && canReview" role="status">{{hasUploading?'图片上传中…':hasFailedUpload?'有图片未上传，请重试或移除':saveError?'修改尚未保存':savingDraft||pendingSave?'正在保存草稿…':'草稿已保存，可在消息中继续'}}</p>
+          <p v-else-if="canReview">{{startScan ? '扫描商品条码或二维码，也可直接输入编码' : '未保存，关闭前请确认入库'}}</p>
         </div>
         <button class="icon-button" type="button" aria-label="关闭" :disabled="hasUploading" @click="close">
           <X :size="20" />
@@ -924,12 +1091,14 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </div>
         </section>
 
+        <template v-if="canReview">
         <div class="capture-mode-bar" role="tablist" aria-label="拍照模式">
           <button
             type="button"
             role="tab"
             :class="{ active: captureMode === 'quick' }"
             :aria-selected="captureMode === 'quick'"
+            :disabled="hasUploading || uploads.label.state==='failed' || uploads.date.state==='failed'"
             @click="captureMode = 'quick'"
           >
             单图快拍
@@ -945,6 +1114,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </button>
         </div>
 
+        <div v-if="draftId && detail?.status!=='completed'" class="photo-replace-item">
+          <span>重拍用于当前物品，换另一件请先清空本次识别。</span>
+          <button type="button" class="secondary-action" :disabled="hasUploading || submitting" @click="replaceItem">换一件物品</button>
+        </div>
         <section class="photo-steps" :class="{ 'quick-single': captureMode === 'quick' }" aria-label="商品图片">
           <article v-for="role in visibleRoles" :key="role.key" class="photo-step">
             <div class="step-heading">
@@ -964,15 +1137,15 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               </div>
               <span class="image-action">
                 <ImagePlus :size="16" />
-                <span>{{ detail?.media.some((item) => item.imageRole === role.key) ? "重新上传" : "选择图片" }}</span>
+                <span>{{ detail?.media.some((item) => item.imageRole === role.key) ? "重拍当前物品" : "选择图片" }}</span>
               </span>
               <input
                 :ref="(el) => setFileInput(role.key, el as Element | null)"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 capture="environment"
                 :aria-label="`选择${role.title}图片`"
-                :disabled="uploads[role.key].state === 'uploading'"
+                :disabled="hasUploading || submitting"
                 @change="selectImage(role.key, $event)"
               />
             </label>
@@ -982,14 +1155,16 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             </div>
             <div v-if="uploads[role.key].error" class="upload-error-row">
               <p class="upload-error">{{ uploads[role.key].error }}</p>
-              <button type="button" class="upload-retry" @click="retryUpload(role.key)">
+              <button type="button" class="upload-retry" :disabled="hasUploading || submitting" @click="retryUpload(role.key)">
                 <RefreshCw :size="13" />重试
               </button>
+              <button type="button" class="upload-retry" :disabled="hasUploading || submitting" @click="discardUpload(role.key)">移除</button>
             </div>
           </article>
         </section>
 
-        <div v-if="detail" :class="['pipeline-state', statusInfo.tone]">
+        </template>
+        <div v-if="detail" role="status" :class="['pipeline-state', statusInfo.tone]">
           <LoaderCircle v-if="['ocr_processing', 'queued', 'retry_wait', 'ai_queued', 'ai_processing'].includes(detail.processingStage || '')" class="spin" :size="18" />
           <Clock3 v-else-if="detail.processingStage === 'waiting_runtime'" :size="18" />
           <CheckCircle2 v-else-if="detail.status === 'needs_review' || detail.status === 'completed'" :size="18" />
@@ -997,12 +1172,13 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           <FileSearch v-else :size="18" />
           <div>
             <strong>{{ statusInfo.label }}</strong>
-            <span v-if="detail.processingStage === 'waiting_runtime'">图片和任务已保存，安装 OCR 环境后可重试</span>
+            <span v-if="detail.processingStage === 'waiting_runtime'">照片已保存，OCR 尚未就绪，可直接填写</span>
             <span v-else-if="detail.processingStage === 'ai_processing' || detail.processingStage === 'ai_queued'">OCR 已完成，AI 将补充不确定字段</span>
-            <span v-else-if="detail.status === 'completed'">AI 信息完整，已自动入库成功</span>
+            <span v-else-if="detail.status === 'completed'">这件物品已入库</span>
+            <span v-else-if="detail.status === 'failed'">未识别出商品信息，照片已保留</span>
             <span v-else>已上传 {{ detail.media.length }} 张，完成 {{ detail.jobs.filter((job) => job.jobType === 'ocr' && job.status === 'completed').length }} 个 OCR 任务</span>
           </div>
-          <button v-if="detail.status==='failed' && canReview" type="button" @click="focusManualReview">直接手动确认入库</button>
+          <button v-if="(detail.status==='failed' || detail.processingStage==='waiting_runtime') && canReview" type="button" @click="focusManualReview">直接手动确认入库</button>
           <details v-if="detail.status === 'failed' || detail.processingStage === 'waiting_runtime' || canRerunOcr || canReextractAi"><summary>识别与重试选项</summary><div class="pipeline-actions">
             <button v-if="canRerunOcr" type="button" :disabled="rerunningOcr" @click="rerunOcr">
               <LoaderCircle v-if="rerunningOcr" class="spin" :size="15" />
@@ -1021,43 +1197,13 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           </details>
         </div>
 
-        <section class="purchase-section">
-          <header><h3>数量和位置</h3></header>
-          <div class="form-grid purchase-fields">
-            <label class="field">
-              <span>数量 <em>*</em><small v-if="form.unit">（{{ form.unit }}）</small></span>
-              <QuantityInput v-model="form.quantity" required :min="0.01" />
-            </label>
-            <WhereField
-              :locations="family?.locations || []"
-              :location-id="form.locationId"
-              :place-id="form.storagePlaceId"
-              @update:location-id="form.locationId = $event"
-              @update:place-id="form.storagePlaceId = $event"
-              @created="emit('storage-place-created')"
-            />
-            <UnitField v-model="form.unit" class="photo-unit-field" required />
-            <details class="extra-fields" :open="purchaseExtraOpen" @toggle="onPurchaseExtraToggle">
-              <summary>{{ purchaseExtraOpen ? "收起价格和渠道" : "补充价格和渠道（可跳过）" }}</summary>
-              <div class="form-grid">
-                <label class="field">
-                  <span>购买价格</span>
-                  <PriceInput v-model="form.unitPrice" placeholder="单件价格" />
-                </label>
-                <label class="field purchase-date-field"><span>购买日期</span><DateField v-model="form.purchasedAt" aria-label="购买日期" /></label>
-                <ChannelField v-model="form.channel" span />
-              </div>
-            </details>
-          </div>
-        </section>
-
         <section v-if="canReview" ref="manualReviewPanel" tabindex="-1" class="review-section">
           <header>
             <div>
-              <h3>确认识别结果</h3>
-              <p>可以直接改，再入库</p>
+              <h3>商品信息</h3>
+              <p v-if="draftId">可直接填写，确认后停止本次识别</p>
             </div>
-            <span>{{ detail?.candidates.length || 0 }} 个候选字段</span>
+            <span v-if="detail?.candidates.length">{{ detail.candidates.length }} 个候选字段</span>
           </header>
 
           <div v-if="detail?.candidates.length" class="candidate-list">
@@ -1091,6 +1237,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
                 aria-label="品类"
               />
             </div>
+            <BarcodeLookup v-if="family" :class="{ 'scan-first':startScan }" :model-value="form.barcode" :family-id="family.id" :start="startScan"
+              @update:model-value="changeBarcode"
+              @suggest="s=>applyBarcode(s,true)"
+              @select="({productId,name,brand,specification,unit,categoryId})=>applyBarcode({productId,name,brand,specification,unit,categoryId})"/>
             <label class="field"><span>品牌</span><input v-model.trim="form.brand" maxlength="50" /></label>
             <label class="field"><span>规格</span><input v-model.trim="form.specification" maxlength="40" /></label>
             <label v-if="selectedCategory?.fields.enabled.includes('ingredients')" class="field span-2">
@@ -1108,19 +1258,56 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             <ExpiryDateField
               v-if="selectedCategory?.fields.expirationEnabled"
               v-model="form.expirationDate"
+              :required="selectedCategory.fields.required?.includes('expirationDate')"
+              :error="expiryError ? '请填写到期日期' : ''"
               :base-date="form.productionDate || form.purchasedAt"
               span
             />
           </div>
         </section>
 
-        <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
+        <template v-if="canReview">
+        <AssetFields v-model="form.asset" :category-key="selectedCategory?.key" :quantity="Number(form.quantity)" />
+        <section class="purchase-section">
+          <header><h3>数量和位置</h3></header>
+          <div class="form-grid purchase-fields">
+            <label class="field">
+              <span>数量 <em>*</em><small v-if="form.unit">（{{ form.unit }}）</small></span>
+              <QuantityInput v-model="form.quantity" required :min="0.01" />
+            </label>
+            <WhereField
+              :locations="family?.locations || []"
+              :location-id="form.locationId"
+              :place-id="form.storagePlaceId"
+              @update:location-id="form.locationId = $event"
+              @update:place-id="form.storagePlaceId = $event"
+              @created="emit('storage-place-created')"
+            />
+            <UnitField v-model="form.unit" class="photo-unit-field" required />
+            <details class="extra-fields" :open="purchaseExtraOpen" @toggle="onPurchaseExtraToggle">
+              <summary>{{ purchaseExtraOpen ? "收起价格和渠道" : "补充价格和渠道（可跳过）" }}</summary>
+              <div class="form-grid">
+                <label class="field">
+                  <span>购买价格</span>
+                  <PriceInput v-model="form.unitPrice" placeholder="单件价格" />
+                </label>
+                <label class="field purchase-date-field"><span>购买日期</span><DateField v-model="form.purchasedAt" aria-label="购买日期" /></label>
+                <ChannelField v-model="form.channel" span />
+              </div>
+            </details>
+          </div>
+        </section>
+
+        </template>
+        <p v-if="error" class="form-error" role="alert"><TriangleAlert :size="16" />{{ error }}
+          <button v-if="draftId && !detail" type="button" class="secondary-action" @click="loadDetail(true)">重新加载</button>
+        </p>
         </div>
 
         <footer class="modal-footer">
           <p v-if="saveError" role="alert">{{ saveError }} · 本次修改尚未保存 <button type="button" :disabled="savingDraft" @click="saveDraftValues">重试保存</button></p>
           <button
-            v-if="draftId && detail?.status !== 'completed'"
+            v-if="draftId && canReview"
             class="secondary-action"
             type="button"
             :disabled="hasUploading || submitting"
@@ -1132,7 +1319,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
           <button class="cancel-button" type="button" :disabled="hasUploading || submitting" @click="close">
             {{ draftId ? "关闭" : "取消" }}
           </button>
-          <button v-if="detail?.status !== 'completed'" class="primary-button" type="submit" :disabled="!canReview || submitting || !form.categoryId || !form.locationId" :title="!canReview ? '选择图片并完成识别后，即可确认入库' : undefined">
+          <button v-if="canReview" class="primary-button" type="submit" :disabled="!canReview || hasUploading || hasFailedUpload || submitting || !form.categoryId || !form.locationId" :title="!canReview ? '当前草稿不可修改' : undefined">
             <LoaderCircle v-if="submitting" class="spin" :size="18" />
             <CheckCircle2 v-else :size="18" />
             {{ submitting ? "正在入库" : "确认并入库" }}
@@ -1145,6 +1332,9 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 </template>
 
 <style scoped>
+.scan-first {order:-1}
+.photo-replace-item{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;color:var(--muted);font-size:12px;line-height:1.5}.photo-replace-item button{flex-shrink:0;min-height:36px}
+
 .photo-intake-modal { width: min(920px, 100%); }
 .recognition-section {
   margin-bottom: 14px;
@@ -1171,14 +1361,14 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .recognition-toggle small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .recognition-toggle em {
   border-radius: 999px;
   background: var(--surface);
   color: var(--green);
   padding: 4px 8px;
-  font-size: 10px;
+  font-size:var(--type-caption);
   font-style: normal;
   font-weight: 800;
 }
@@ -1218,7 +1408,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   background: var(--green);
   color: white;
   padding: 0 10px;
-  font-size: 11px;
+  font-size:var(--type-caption);
   font-weight: 800;
 }
 .recognition-actions button.secondary {
@@ -1246,12 +1436,12 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 }
 .recognized-fields dt {
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
 }
 .recognized-fields dd {
   overflow-wrap: anywhere;
   margin: 3px 0 0;
-  font-size: 11px;
+  font-size:var(--type-caption);
 }
 .recognized-candidates {
   display: grid;
@@ -1275,12 +1465,12 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .recognized-candidates span { display: block; }
 .recognized-candidates strong {
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size:var(--type-caption);
 }
 .recognized-candidates small,
 .recognized-candidates span {
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
 }
 .recognized-candidates span {
   overflow: hidden;
@@ -1302,10 +1492,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   justify-content: space-between;
   gap: 10px;
 }
-.ocr-line-groups header strong { font-size: 11px; }
+.ocr-line-groups header strong { font-size:var(--type-caption); }
 .ocr-line-groups header small {
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
 }
 .ocr-line-groups ol {
   display: grid;
@@ -1316,13 +1506,13 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .ocr-line-groups li {
   min-width: 0;
   color: var(--text);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .ocr-line-groups li span { overflow-wrap: anywhere; }
 .ocr-line-groups li em {
   margin-left: 6px;
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
   font-style: normal;
 }
 .empty-recognition {
@@ -1332,7 +1522,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   min-height: 100px;
   margin: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .pipeline-state {
   display: grid;
@@ -1365,7 +1555,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .pipeline-state span {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .pipeline-state.notice { background: var(--blue-soft); color: var(--blue); }
 .pipeline-state.warning { background: var(--amber-soft); color: var(--amber); }
@@ -1381,7 +1571,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   background: transparent;
   color: inherit;
   padding: 0 9px;
-  font-size: 11px;
+  font-size:var(--type-caption);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1457,7 +1647,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border-radius: 50%;
   background: var(--green-soft);
   color: var(--green);
-  font-size: 11px;
+  font-size:var(--type-caption);
   font-weight: 800;
 }
 .step-heading strong,
@@ -1468,7 +1658,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .step-heading small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
   line-height: 1.4;
 }
 .step-heading > svg { color: var(--green); }
@@ -1495,7 +1685,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   place-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .image-action {
   position: absolute;
@@ -1507,10 +1697,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   gap: 5px;
   border: 1px solid var(--line-strong);
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--surface);
   color: var(--text);
   padding: 0 8px;
-  font-size: 10px;
+  font-size:var(--type-caption);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1542,7 +1732,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   gap: 4px;
   margin-top: 5px;
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
 }
 .upload-error-row {
   display: flex;
@@ -1554,7 +1744,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .upload-error {
   margin: 0;
   color: var(--red);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .upload-retry {
   display: inline-flex;
@@ -1567,7 +1757,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   background: transparent;
   color: var(--red);
   padding: 0 8px;
-  font-size: 10px;
+  font-size:var(--type-caption);
   font-weight: 700;
 }
 .review-section {
@@ -1580,7 +1770,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   border-top: 1px solid var(--line);
   padding-top: 17px;
 }
-.purchase-section h3 { margin: 0; font-size: 14px; }
+.purchase-section h3 { margin: 0; font-size: var(--type-section); }
 .purchase-fields {
   grid-template-columns: minmax(168px, 0.8fr) minmax(0, 1.4fr);
   gap: 12px;
@@ -1610,18 +1800,18 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 }
 .review-section h3,
 .review-section p { margin: 0; }
-.review-section h3 { font-size: 15px; }
+.review-section h3 { font-size: var(--type-section); }
 .review-section p {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .review-section > header > span {
   border-radius: 5px;
   background: var(--green-soft);
   color: var(--green);
   padding: 4px 7px;
-  font-size: 10px;
+  font-size:var(--type-caption);
   font-weight: 700;
 }
 .candidate-list {
@@ -1665,7 +1855,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 .candidate-list small { display: block; }
 .candidate-list strong {
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size:var(--type-caption);
 }
 .candidate-list small {
   margin-top: 3px;
@@ -1673,11 +1863,11 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size:var(--type-caption);
 }
 .candidate-list em {
   color: var(--muted);
-  font-size: 9px;
+  font-size:var(--type-caption);
   font-style: normal;
 }
 .candidate-list em.applied-tag {
@@ -1693,7 +1883,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   gap: 6px;
   margin: 0;
   color: var(--red);
-  font-size: 10px;
+  font-size:var(--type-caption);
 }
 .modal-footer > p button {
   flex-shrink: 0;
@@ -1719,7 +1909,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   .capture-mode-bar button,
   .step-heading strong,
   .recognition-toggle strong,
-  .pipeline-state strong { font-size: 14px; }
+  .pipeline-state strong { font-size: var(--type-body); }
   .step-heading small,
   .image-placeholder,
   .recognition-toggle small,
@@ -1759,8 +1949,8 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 @media (max-width: 760px) {
   .photo-intake-content { display: flex; flex-direction: column; }
   .recognition-section,
-  .pipeline-state { order: 1; }
-  .review-section { order: 2; }
+
+
   .capture-mode-bar {
     display: inline-grid;
     align-self: flex-start;
@@ -1787,7 +1977,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+    padding: 8px 12px max(8px, var(--keyboard-bottom));
   }
   .photo-intake-body .modal-footer > button {
     flex: 1 1 0;
@@ -1819,6 +2009,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
     border-color: var(--line);
     border-radius: 8px;
     background: var(--surface);
+    color: var(--green);
     padding-inline: 12px;
     font-weight: 500;
   }
@@ -1869,9 +2060,9 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   .photo-step .image-picker:has(img) .image-action {
     inset: auto 0 0;
     border-radius: 0;
-    background: rgba(255, 255, 255, 0.94);
+    background: var(--surface);
   }
-  .quick-single .image-picker:has(img) .image-action { min-height: 24px; font-size: 11px; }
+  .quick-single .image-picker:has(img) .image-action { min-height: 24px; font-size:var(--type-caption); }
   .quick-single .upload-progress,
   .quick-single .upload-error-row { grid-column: 1 / -1; }
   .photo-steps:not(.quick-single) .photo-step {
@@ -1890,13 +2081,13 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
   .photo-steps:not(.quick-single) .step-heading small { display: none; }
   .photo-steps:not(.quick-single) .step-heading strong { font-size: 12px; line-height: 18px; }
   .photo-steps:not(.quick-single) .image-picker { height: 64px; aspect-ratio: auto; }
-  .photo-steps:not(.quick-single) .image-action { flex-direction: column; gap: 3px; padding: 4px; font-size: 11px; }
+  .photo-steps:not(.quick-single) .image-action { flex-direction: column; gap: 3px; padding: 4px; font-size:var(--type-caption); }
   .photo-steps:not(.quick-single) .image-picker:has(img) .image-action {
     min-height: 22px;
     flex-direction: row;
     gap: 2px;
     padding: 2px;
-    font-size: 10px;
+    font-size:var(--type-caption);
   }
   .photo-steps:not(.quick-single) .image-picker:has(img) .image-action svg { width: 12px; height: 12px; }
   .photo-steps:not(.quick-single) .photo-step:has(.step-heading > svg) .image-picker { border-style: solid; border-color: #8fb19c; }

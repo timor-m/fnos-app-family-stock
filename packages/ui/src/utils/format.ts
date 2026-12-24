@@ -56,3 +56,20 @@ export function computeQuickExpiryDate(baseDate: string | null | undefined, addM
   const dd = String(clampedDay).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
 }
+
+// Keep the distinguishing model suffix on narrow cards. The original name stays
+// available in the accessible label and the full detail view.
+export function compactName(name: string, limit = 26) {
+  const chars = Array.from(name);
+  const width = (char: string) => char.codePointAt(0)! < 128 ? 0.6 : 1;
+  if (chars.reduce((total,c) => total + width(c),0) <= limit) return name;
+  const end = chars.slice(-6);
+  let remaining = limit - 1 - end.reduce((total,c) => total + width(c),0);
+  let start = "";
+  for (const char of chars) {
+    remaining -= width(char);
+    if (remaining < 0) break;
+    start += char;
+  }
+  return start.trimEnd() + "…" + end.join("").trimStart();
+}

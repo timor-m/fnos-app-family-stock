@@ -16,7 +16,7 @@ import ChoiceChips from "./form/ChoiceChips.vue";
 import ModalFrame from "./form/ModalFrame.vue";
 import WhereField from "./form/WhereField.vue";
 import QuantityInput from "./QuantityInput.vue";
-import { formatQuantity } from "../utils/format";
+import { expiryLabel, formatQuantity } from "../utils/format";
 import type { InventoryItem, Location } from "../types/api";
 
 type OperationType = "consume" | "discard" | "transfer" | "adjust";
@@ -44,6 +44,9 @@ const emit = defineEmits<{
   (event: "select-operation", type: OperationType): void;
   (event: "edit-info"): void;
   (event: "restock"): void;
+  (event: "delete"): void;
+  (event: "asset"): void;
+  (event: "manage-locations"): void;
   (event: "storage-place-created"): void;
 }>();
 
@@ -65,7 +68,7 @@ watch(
   () => props.form.toLocationId,
   () => {
     if (
-      props.form.toStoragePlaceId &&
+      props.operationType === "transfer" && props.form.toStoragePlaceId &&
       !targetStoragePlaces.value.some((place) => place.id === props.form.toStoragePlaceId)
     ) {
       props.form.toStoragePlaceId = "";
@@ -73,6 +76,7 @@ watch(
   }
 );
 
+const missingTarget = computed(() => props.operationType === "transfer" && !props.availableTransferLocations.length);
 const submitDisabled = computed(() => {
   return props.submitting ||
     (props.operationType === "transfer" && (!props.availableTransferLocations.length || !props.form.toLocationId));
@@ -159,6 +163,10 @@ function clearStock() {
           </button>
         </div>
 
+        <div v-if="missingTarget" class="transfer-help">
+          <span>转移需要另一个房屋地点</span>
+          <button type="button" class="secondary-action" @click="emit('manage-locations')"><MapPin :size="15" />管理地点</button>
+        </div>
         <div class="operation-summary">
           <div class="item-symbol">
             <img v-if="item.coverImageUrl" :src="item.coverImageUrl" :alt="item.name" loading="lazy" />
@@ -170,8 +178,12 @@ function clearStock() {
               {{ item.storagePlaceName ? `${item.locationName}·${item.storagePlaceName}` : item.locationName }} · {{ item.categoryName }}
             </span>
           </div>
-          <strong>{{ formatQuantity(item.quantity) }} {{ item.unit }}</strong>
+          <strong>{{ formatQuantity(item.quantity) }} {{ item.unit }}
+            <small v-if="item.daysRemaining != null && item.daysRemaining <= 30" class="status-chip"
+              :class="item.daysRemaining < 0 ? 'danger' : 'warning'">{{ expiryLabel(item.daysRemaining) }}</small>
+          </strong>
           <div class="operation-summary-actions">
+            <button v-if="['digital','tool'].includes(item.categoryKey)" class="edit-info-button" type="button" :disabled="submitting" @click="emit('asset')">设备与保修</button>
             <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('restock')">
               <PackagePlus :size="15" />
               同款补货
@@ -180,17 +192,21 @@ function clearStock() {
               <Pencil :size="15" />
               编辑信息
             </button>
+            <details v-if="!['digital','tool'].includes(item.categoryKey)" class="operation-more">
+              <summary>更多</summary>
+              <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('asset')">设备与保修</button>
+            </details>
           </div>
         </div>
 
-        <div class="form-grid operation-fields">
+        <div v-if="!missingTarget" class="form-grid operation-fields">
           <div v-if="operationType !== 'adjust'" class="field span-2">
             <span>操作数量 <em>*</em></span>
             <QuantityInput v-model="form.quantity" required :min="0.01" :max="item.quantity" />
-            <div class="choice-chips">
+            <div v-if="item.quantity > 1" class="choice-chips">
               <button type="button" :class="{ active: form.quantity === 1 }" @click="setQuantity(1)">1{{ item.unit }}</button>
               <button
-                v-if="item.quantity > 1"
+                v-if="halfQuantity !== 1 && halfQuantity !== item.quantity"
                 type="button"
                 :class="{ active: form.quantity === halfQuantity }"
                 @click="setQuantity(halfQuantity)"
@@ -244,9 +260,7 @@ function clearStock() {
           </div>
         </div>
 
-        <p v-if="operationType === 'transfer' && !availableTransferLocations.length" class="form-warning">
-          <MapPin :size="16" />请先在“我的”中新增另一个房屋地点
-        </p>
+        <button v-if="!missingTarget" type="button" class="secondary-action operation-delete-action" :disabled="submitting" @click="emit('delete')"><Trash2 :size="16" />删除物品</button>
         <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>
 
       </div>
@@ -263,3 +277,27 @@ function clearStock() {
       </form>
   </ModalFrame>
 </template>
+
+
+<style scoped>
+.operation-delete-action {
+  display: flex;
+  margin-left: auto;
+  color: var(--red);
+  border-color: var(--red);
+}
+.operation-delete-action:hover {
+  background: var(--red-soft);
+}
+</style>
+
+<style scoped>
+.transfer-help {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 10px;background:var(--amber-soft);color:var(--amber);border-radius:8px;font-size:var(--type-label)}
+.operation-more summary {cursor:pointer;display:flex;align-items:center;min-height:36px;padding:0 6px;color:var(--green);font-size:var(--type-label)}
+.operation-more[open] {flex-basis:100%}
+.operation-summary>strong {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+@media(max-width:760px){
+ .operation-summary .operation-summary-actions{grid-column:1/-1;gap:6px;align-items:center}
+ .operation-summary .edit-info-button{padding-inline:6px}
+}
+</style>

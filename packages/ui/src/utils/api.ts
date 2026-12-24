@@ -3,6 +3,8 @@ const appBasePath = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 
 const apiBase = new URL("api/", new URL(appBasePath, window.location.origin));
+let sessionGeneration=0;
+window.addEventListener('family-stock-session-changing',()=>{sessionGeneration++;});
 
 export function apiUrl(path: string) {
   return new URL(path.replace(/^\//, ""), apiBase).toString();
@@ -36,13 +38,14 @@ function fallbackStatusMessage(status: number) {
 }
 
 export async function request<T>(path: string, init?: RequestInit) {
+  const generation=sessionGeneration;
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
       ...init,
       headers: {
         ...(init?.body instanceof FormData ? {} : { "content-type": "application/json" }),
-        ...(["agent/", "backups", "feedback/"].some(prefix=>path.replace(/^\//, "").startsWith(prefix)) && init?.method && !["GET", "HEAD"].includes(init.method.toUpperCase()) ? { "x-family-stock-request": "1" } : {}),
+        ...(init?.method && !["GET", "HEAD"].includes(init.method.toUpperCase()) ? { "x-family-stock-request": "1" } : {}),
         ...init?.headers
       }
     });
@@ -51,6 +54,7 @@ export async function request<T>(path: string, init?: RequestInit) {
   }
 
   const text = await response.text();
+  if(generation!==sessionGeneration)throw new Error('登录账号已切换，请重新加载');
   let payload: ApiEnvelope<T> | null = null;
   if (text.trim()) {
     try {
@@ -62,6 +66,7 @@ export async function request<T>(path: string, init?: RequestInit) {
   }
 
   if (!response.ok || payload?.ok === false) {
+    if (response.status===401 && !/^auth\/(login|status|setup)$/.test(path.replace(/^\//,''))) window.dispatchEvent(new Event('family-stock-session-expired'));
     throw new Error(errorText(payload, response.status));
   }
   if (!payload || !("data" in payload)) {

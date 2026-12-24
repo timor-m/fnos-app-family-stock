@@ -34,8 +34,15 @@ export function useOverlay(open: Readonly<Ref<boolean>>, panel: Ref<HTMLElement 
       event.preventDefault(); event.stopImmediatePropagation(); close(); return;
     }
     if (event.key !== "Tab") return;
-    const controls = [...panel.value.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')]
-      .filter(el => !el.closest('[hidden], [inert]') && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden");
+    const controls = [...panel.value.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
+      .filter(el => {
+        if (el.closest('[hidden], [inert]') || el.getAttribute('tabindex') === '-1') return false;
+        for (let node: HTMLElement | null = el; node && node !== panel.value; node = node.parentElement) {
+          if (node.parentElement?.matches('details:not([open])') && node.tagName !== 'SUMMARY') return false;
+          if (getComputedStyle(node).display === 'none') return false;
+        }
+        return getComputedStyle(el).visibility !== 'hidden';
+      });
     const first = controls[0], last = controls.at(-1);
     if (!first || !last) { event.preventDefault(); panel.value.focus(); return; }
     const inside = controls.includes(document.activeElement as HTMLElement);

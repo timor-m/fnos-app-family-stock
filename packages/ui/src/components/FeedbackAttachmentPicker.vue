@@ -61,7 +61,7 @@ function saveEditedImage(file:File){
 <style scoped>
 .attachment-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .attachment-heading > span { font-size: 12px; color: var(--muted); }
-.attachment-section p { font-size: 11px; }
+.attachment-section p { font-size:var(--type-caption); }
 .attachment-input { display: none; }
 .attachment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .attachment-tile { position: relative; min-width: 0; }
@@ -72,10 +72,10 @@ function saveEditedImage(file:File){
 .attachment-expanded { display: grid; justify-items: center; gap: 10px; margin-bottom: 12px; }
 .attachment-expanded img { max-width: 100%; max-height: 50vh; max-height: 50dvh; object-fit: contain; border-radius: 8px; }
 .attachment-section .attachment-error { color: var(--danger); }
-.attachment-edit { position: absolute; bottom: 5px; left: 5px; right: 5px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); min-height: 30px; font-size: 11px; cursor: pointer; }
+.attachment-edit { position: absolute; bottom: 5px; left: 5px; right: 5px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); min-height: 30px; font-size:var(--type-caption); cursor: pointer; }
 .attachment-section .attachment-grid { grid-template-columns: repeat(3, minmax(0, 120px)); gap: 8px; margin: 8px 0; }
 .attachment-section h4 { margin: 0; font-size: 12px; }
-.optional { font-size: 11px; font-weight: 400; color: var(--muted); }
+.optional { font-size:var(--type-caption); font-weight: 400; color: var(--muted); }
 .feedback-secondary { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--surface); color: var(--ink); }
 .pdf-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 8px; height: 100%; box-sizing: border-box; color: var(--brand-strong); }
 .pdf-card span { max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 12px; }

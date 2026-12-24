@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import importlib
 import sys
 import time
 import traceback
@@ -12,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-ENGINE_NAME = "rapidocr-openvino"
+ENGINE_NAME = "rapidocr-onnxruntime" if os.environ.get("OCR_ENGINE") == "onnxruntime" else "rapidocr-openvino"
 MODEL_VERSION = "PP-OCRv4-mobile"
 
 
@@ -21,23 +23,23 @@ def emit(payload: dict[str, Any]) -> None:
 
 
 def load_engine():
-    from rapidocr_openvino import RapidOCR
-
-    return RapidOCR()
+    module = importlib.import_module(ENGINE_NAME.replace("-", "_"))
+    return module.RapidOCR()
 
 
 def runtime_check() -> int:
     try:
-        import openvino
-        import rapidocr_openvino
+        runtime = importlib.import_module("onnxruntime" if ENGINE_NAME == "rapidocr-onnxruntime" else "openvino")
+        engine = importlib.import_module(ENGINE_NAME.replace("-", "_"))
 
         emit(
             {
                 "ok": True,
                 "engine": ENGINE_NAME,
                 "modelVersion": MODEL_VERSION,
-                "rapidocrVersion": getattr(rapidocr_openvino, "__version__", "unknown"),
-                "openvinoVersion": getattr(openvino, "__version__", "unknown"),
+                "rapidocrVersion": getattr(engine, "__version__", "unknown"),
+                "runtimeVersion": getattr(runtime, "__version__", "unknown"),
+                "openvinoVersion": getattr(runtime, "__version__", "unknown") if ENGINE_NAME == "rapidocr-openvino" else None,
                 "pythonVersion": sys.version.split()[0],
             }
         )

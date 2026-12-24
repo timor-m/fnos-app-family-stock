@@ -1,0 +1,38 @@
+/* Shared type roles. Keep metric values, icons and calendar grids independent. */
+:root {
+  --type-caption: .75rem;
+  --type-label: .8125rem;
+  --type-body: .875rem;
+  --type-section: 1rem;
+  --type-title: 1.125rem;
+  --type-page: 1.25rem;
+}
+body { font-size:var(--type-body); line-height:1.5; }
+body :is(input,textarea,select,button) { font-family:inherit; }
+body :is(input,textarea)::placeholder {color:var(--muted);opacity:1}
+body :is(.page-heading h1,.subpage-header h1) {font-size:var(--type-page);line-height:1.35}
+body .modal .modal-header h2 {font-size:var(--type-title);line-height:1.4}
+body :is(.section-heading h2,.modal h3,.profile-main strong,.review-section h3,.purchase-section h3) {
+  font-size:var(--type-section);line-height:1.45;font-weight:650;
+}
+body .modal :is(.field,.field > span,.field > label,.extra-fields summary,.lookup label,.receipt label.field) {
+  font-size:var(--type-label);line-height:1.5;
+}
+body :is(.modal-header p,.section-heading p,.where-note,.modal small,.review-section p,.review-section > header > span,.photo-step small,.messages-summary,.status-chip,.item-facts dt,.profile-entry span,.mobile-nav button span) {
+  font-size:var(--type-caption);line-height:1.5;
+}
+body .modal :is(.where-note,.modal-header p,.review-section p,.photo-step small) {color:var(--muted);font-weight:400}
+body .modal .field > span {color:var(--text);font-weight:600}
+body .modal :is(.inline-field-error,.form-error) {font-size:var(--type-label);color:var(--red);line-height:1.5;overflow-wrap:anywhere}
+body .modal :is(.field.lookup label,.field input,.field textarea,.field select,.date-field-trigger,.form-select-trigger,.quantity-input input,.choice-chips button,.intake-mode-switch button,.capture-mode-bar button,.receipt .upload,.lookup label,.modal-footer button,.secondary-action),
+body :is(.primary-button,.secondary-photo-button,.page-heading button,.item-main strong,.task-main strong) {
+  font-size:var(--type-body);line-height:1.45;
+}
+body .modal .modal-footer button {min-height:38px}
+body .modal .modal-footer small:not(.inline-field-error) {color:var(--muted)}
+body :is(.modal,.content) :focus-visible {outline:2px solid var(--green);outline-offset:2px}
+@media(max-width:760px),(pointer:coarse) {
+  body :is(.page-heading h1,.subpage-header h1){font-size:var(--type-title)}
+  body .modal .modal-footer button{min-height:40px}
+  body .modal :is(.choice-chips button,.lookup button,.lookup label,.receipt .upload){min-height:36px}
+}

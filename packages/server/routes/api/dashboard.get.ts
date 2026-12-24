@@ -19,6 +19,7 @@ export default defineEventHandler((event) => {
     inventoryOffset,
     search,
     storagePlaceId,
+    includeChildren:query.includeChildren!=='false',
     stock,
     productId:typeof query.productId==='string'?query.productId:undefined,
     unit:typeof query.unit==='string'?query.unit:undefined

@@ -7,6 +7,8 @@ const props = withDefaults(defineProps<{
   modelValue: string;
   baseDate?: string;
   span?: boolean;
+  required?:boolean;
+  error?:string;
 }>(), {
   baseDate: "",
   span: false
@@ -35,7 +37,7 @@ function apply(months: number) {
 
 <template>
   <div class="field" :class="{ 'span-2': span }">
-    <span>到期日期</span>
+    <span>到期日期 <em v-if="required">*</em></span>
     <div class="expiry-quick-presets expiry-quick-presets-first">
       <button
         v-for="preset in presets"
@@ -48,5 +50,6 @@ function apply(months: number) {
       </button>
     </div>
     <DateField :model-value="modelValue" aria-label="到期日期" @update:model-value="emit('update:modelValue', $event)" />
+    <small v-if="error" class="inline-field-error" role="alert">{{error}}</small>
   </div>
 </template>

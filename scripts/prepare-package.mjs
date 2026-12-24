@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const rootDir = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const packageDir = join(rootDir, ".fnos-build", "package");
@@ -18,14 +18,15 @@ const distDir = join(rootDir, "dist");
 const outputDir = join(rootDir, ".server-dist");
 const template = JSON.parse(readFileSync(join(rootDir, "template.config.json"), "utf8"));
 const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = packageJson.version || "1.0.0";
-const subVersion = `${version}.0`;
+const version = (packageJson.version || "1.0.0").replace(/^(\d+\.\d+\.\d+)-beta\.(\d+)$/, "$1-$2");
+const subVersion = version.includes("-") ? version.replace("-", ".") : `${version}.0`;
 const releaseSummary = String(template.releaseNotes?.summary || template.appDescription || "").replace(/\s+/g, " ").trim();
 const releaseHighlights = Array.isArray(template.releaseNotes?.highlights) ? template.releaseNotes.highlights : [];
 const changelog = releaseHighlights
   .map((item) => String(item).replace(/\s+/g, " ").trim())
   .filter(Boolean)
-  .join("；");
+  .map((item) => `• ${item}`)
+  .join("<br>");
 
 function assertConfig(condition, message) {
   if (!condition) {
@@ -69,7 +70,12 @@ for (const dir of [appServer, appUiImages, appOcrWorker, cmdDir, configDir, wiza
 }
 
 cpSync(outputDir, appServer, { recursive: true });
-cpSync(join(rootDir, "packages", "ocr-worker"), appOcrWorker, { recursive: true });
+// 仅复制 OCR 运行文件，不把本地 Python 缓存、测试和开发说明带入 FPK。
+cpSync(join(rootDir, "packages", "ocr-worker"), appOcrWorker, {
+  recursive: true,
+  filter: (source) => !["__pycache__", ".DS_Store", "README.md", "requirements-docker.txt"].includes(basename(source))
+    && !/^test_.*\.py$/.test(basename(source)) && !/\.py[co]$/.test(source)
+});
 chmodSync(join(appOcrWorker, "worker.py"), 0o755);
 chmodSync(join(appOcrWorker, "setup-runtime.sh"), 0o755);
 

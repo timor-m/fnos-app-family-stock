@@ -14,6 +14,7 @@ export function prepareRestoredDatabase(path:string,mode:RestoreMode,admin:Reque
       const users=db.prepare('SELECT id,display_name AS name FROM users').all() as Array<{id:string;name:string}>;
       const aliases=new Map((db.prepare('SELECT historical_id,source_id FROM restored_users').all() as Array<{historical_id:string;source_id:string}>).map(row=>[row.historical_id,row.source_id]));
       const families=db.prepare('SELECT id,owner_user_id AS owner FROM families').all() as Array<{id:string;owner:string}>;
+      const wardrobeProfileIds=(db.prepare('SELECT id FROM wardrobe_profiles').all() as Array<{id:string}>).map(row=>row.id);
       const memberships=db.prepare('SELECT family_id AS familyId,user_id AS userId,role FROM family_members').all() as Array<{familyId:string;userId:string;role:string}>;
       for(const family of families)if(!memberships.some(row=>row.familyId===family.id&&row.userId===family.owner))memberships.push({familyId:family.id,userId:family.owner,role:'owner'});
       const mapping=new Map(users.map(row=>[row.id,`historical-${restoreId}-${createHash('sha256').update(row.id).digest('hex').slice(0,24)}`]));
@@ -28,11 +29,13 @@ export function prepareRestoredDatabase(path:string,mode:RestoreMode,admin:Reque
       }
       for(const row of memberships)db.prepare('INSERT INTO restored_memberships(restore_id,family_id,historical_id,role) VALUES(?,?,?,?)').run(restoreId,row.familyId,mapping.get(row.userId)!,row.role);
       db.prepare('DELETE FROM family_members').run();
+      // Imported accounts and memberships require fresh consent before sharing personal archives.
+      db.prepare('DELETE FROM wardrobe_profile_shares').run();
       db.prepare('INSERT INTO users(id,display_name) VALUES(?,?)').run(admin.id,admin.displayName);
       db.prepare('UPDATE families SET owner_user_id=?').run(admin.id);
       for(const family of families)db.prepare("INSERT INTO family_members(family_id,user_id,role) VALUES(?,?,'owner')").run(family.id,admin.id);
       db.prepare(`INSERT INTO app_settings(setting_key,value_json) VALUES('restore.access-managed',?) ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json`)
-        .run(JSON.stringify({restoreId,restoredAt:new Date().toISOString(),restoredBy:admin.id,familyIds:families.map(row=>row.id)}));
+        .run(JSON.stringify({restoreId,restoredAt:new Date().toISOString(),restoredBy:admin.id,familyIds:families.map(row=>row.id),wardrobeProfileIds}));
       db.prepare("DELETE FROM app_settings WHERE setting_key='x-client-id'").run();
     }else{
       db.prepare('INSERT INTO users(id,display_name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name').run(admin.id,admin.displayName);

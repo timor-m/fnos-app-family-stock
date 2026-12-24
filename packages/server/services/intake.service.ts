@@ -1,9 +1,12 @@
+import {pageWindow} from "../utils/pagination";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, normalize, resolve } from "node:path";
 import { createError } from "h3";
 import { Jimp, JimpMime } from "jimp";
+import "./heic-dirname-shim";
+import decodeHeic from "heic-decode";
 import { getDatabase } from "../database/client";
 import { requireFamilyAccess } from "../utils/access-control";
 import { createId } from "../utils/identifier";
@@ -16,8 +19,11 @@ const allowedImageRoles = new Set(["product", "label", "date"]);
 const allowedMimeTypes: Record<string, string> = {
   "image/jpeg": ".jpg",
   "image/png": ".png",
-  "image/webp": ".webp"
+  "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heif"
 };
+const heicMimeTypes = new Set(["image/heic", "image/heif"]);
 const maxImageBytes = 12 * 1024 * 1024;
 const maxThumbnailBytes = 512 * 1024;
 const pipelineVersion = "ocr-v1";
@@ -160,9 +166,30 @@ export function createIntakeDraft(user: RequestUser, body: Record<string, unknow
   return getIntakeDetail(user, intakeId);
 }
 
-export function listIntakeDrafts(user: RequestUser, familyId: string) {
+type IntakePageOptions = { page?: number; pageSize?: number; q?: string; status?: string };
+type IntakeListItem = ReturnType<typeof mapDraft> & { imageCount: number; completedJobCount: number; failedJobCount: number };
+type IntakePage = { items: IntakeListItem[]; total: number; page: number; pageSize: number; meta: { pendingCount: number; actionCount: number; processingCount: number } };
+export function listIntakeDrafts(user: RequestUser, familyId: string, options: IntakePageOptions): IntakePage;
+export function listIntakeDrafts(user: RequestUser, familyId: string): IntakeListItem[];
+export function listIntakeDrafts(user: RequestUser, familyId: string, options?: IntakePageOptions): IntakePage | IntakeListItem[] {
   requireFamilyAccess(user, familyId);
-  const rows = getDatabase().prepare(`
+  const db = getDatabase();
+  const filters = ["d.family_id = ?", "d.status != 'cancelled'"];
+  const params: Array<string | number> = [familyId];
+  const needsAction = "(d.status IN ('draft','uploading','needs_review','failed') OR COALESCE(d.processing_stage,'') IN ('waiting_runtime','needs_review','failed'))";
+  if (options?.status === 'pending') filters.push("d.status != 'completed'");
+  else if (options?.status === 'review') filters.push("d.status != 'completed'", needsAction);
+  else if (options?.status === 'processing') filters.push("d.status != 'completed'", "NOT " + needsAction);
+  else if (options?.status === 'completed') filters.push("d.status = 'completed'");
+  const q = options?.q?.trim().toLowerCase().slice(0, 200);
+  if (q) {
+    filters.push("(INSTR(LOWER(COALESCE(json_extract(d.user_values_json, '$.name'), '')), ?) > 0 OR INSTR(LOWER(COALESCE(c.name, '')), ?) > 0)");
+    params.push(q, q);
+  }
+  const from = `FROM intake_drafts d LEFT JOIN category_templates c ON c.id = d.category_id WHERE ${filters.join(" AND ")}`;
+  const total = options ? Number((db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...params) as { total: number }).total) : 0;
+  const { offset, ...pagination } = pageWindow(total, options?.page, options?.pageSize);
+  const rows = db.prepare(`
     SELECT
       d.id,
       d.version,
@@ -176,17 +203,14 @@ export function listIntakeDrafts(user: RequestUser, familyId: string) {
       d.review_required AS reviewRequired,
       d.created_at AS createdAt,
       d.updated_at AS updatedAt
-    FROM intake_drafts d
-    LEFT JOIN category_templates c ON c.id = d.category_id
-    WHERE d.family_id = ?
-      AND d.status != 'cancelled'
+    ${from}
     ORDER BY
       CASE WHEN d.status IN ('needs_review', 'failed') THEN 0 ELSE 1 END,
-      d.updated_at DESC
-    LIMIT 30
-  `).all(familyId) as DraftRow[];
+      d.updated_at DESC, d.id DESC
+    LIMIT ? OFFSET ?
+  `).all(...params, options ? pagination.pageSize : 30, options ? offset : 0) as DraftRow[];
 
-  return rows.map((row) => {
+  const items = rows.map((row) => {
     const counts = getDatabase().prepare(`
       SELECT
         COUNT(*) AS imageCount,
@@ -203,6 +227,11 @@ export function listIntakeDrafts(user: RequestUser, familyId: string) {
       failedJobCount: Number(counts.failedJobCount || 0)
     };
   });
+  if (!options) return items;
+  const counts = db.prepare(`SELECT COUNT(*) AS pendingCount, COALESCE(SUM(CASE WHEN ${needsAction} THEN 1 ELSE 0 END), 0) AS actionCount
+    FROM intake_drafts d WHERE d.family_id = ? AND d.status NOT IN ('completed','cancelled')`).get(familyId) as { pendingCount: number; actionCount: number };
+  const pendingCount = Number(counts.pendingCount), actionCount = Number(counts.actionCount);
+  return { items, ...pagination, meta: { pendingCount, actionCount, processingCount: pendingCount - actionCount } };
 }
 
 export function getIntakeDetail(user: RequestUser, intakeId: string) {
@@ -359,13 +388,37 @@ export async function saveIntakeImage(input: {
   if (!allowedImageRoles.has(input.imageRole)) {
     throw createError({ statusCode: 400, statusMessage: "图片类型无效" });
   }
-  const extension = allowedMimeTypes[input.mimeType];
-  if (!extension) {
-    throw createError({ statusCode: 415, statusMessage: "仅支持 JPEG、PNG 和 WebP 图片" });
+  if (!allowedMimeTypes[input.mimeType]) {
+    throw createError({ statusCode: 415, statusMessage: "仅支持 JPEG、PNG、WebP 和 HEIC 图片" });
   }
   if (!input.data.length || input.data.length > maxImageBytes) {
     throw createError({ statusCode: 413, statusMessage: "图片大小必须在 12 MB 以内" });
   }
+
+  // iPhone 拍照输出 HEIC/HEIF，旧 WebView 不会在交付时转码；在这里统一解码重编码为 JPEG，
+  // 后续缩略图、预览与 OCR 流程无需感知差异。
+  let data = input.data;
+  let mimeType = input.mimeType;
+  let thumbnail = input.thumbnail;
+  if (heicMimeTypes.has(mimeType)) {
+    try {
+      const decoded = await decodeHeic(data);
+      const image = new Jimp({
+        width: decoded.width,
+        height: decoded.height,
+        data: Buffer.from(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength)
+      });
+      data = await image.getBuffer(JimpMime.jpeg, { quality: 90 });
+      thumbnail = {
+        mimeType: "image/jpeg",
+        data: await image.clone().cover({ w: 120, h: 120 }).getBuffer(JimpMime.jpeg, { quality: 78 })
+      };
+      mimeType = "image/jpeg";
+    } catch {
+      throw createError({ statusCode: 400, statusMessage: "HEIC 照片解码失败，请改用 JPG 或 PNG 图片" });
+    }
+  }
+  const extension = allowedMimeTypes[mimeType];
 
   const config = getAppConfig();
   const intakeDirectory = join(config.storageDir, "images", input.intakeId);
@@ -375,21 +428,21 @@ export async function saveIntakeImage(input: {
   const relativePath = join(input.intakeId, filename);
   const finalPath = join(config.storageDir, "images", relativePath);
   const temporaryPath = `${finalPath}.uploading`;
-  const thumbnailExtension = input.thumbnail ? allowedMimeTypes[input.thumbnail.mimeType] : null;
+  const thumbnailExtension = thumbnail ? allowedMimeTypes[thumbnail.mimeType] : null;
   const shouldSaveThumbnail = Boolean(
-    input.thumbnail &&
+    thumbnail &&
     thumbnailExtension &&
-    input.thumbnail.data.length > 0 &&
-    input.thumbnail.data.length <= maxThumbnailBytes
+    thumbnail.data.length > 0 &&
+    thumbnail.data.length <= maxThumbnailBytes
   );
   const thumbnailRelativePath = shouldSaveThumbnail ? join(input.intakeId, `${imageId}-thumb${thumbnailExtension}`) : null;
   const thumbnailFinalPath = thumbnailRelativePath ? join(config.storageDir, "images", thumbnailRelativePath) : null;
   const thumbnailTemporaryPath = thumbnailFinalPath ? `${thumbnailFinalPath}.uploading` : null;
-  const sha256 = createHash("sha256").update(input.data).digest("hex");
-  await writeFile(temporaryPath, input.data, { flag: "wx" });
+  const sha256 = createHash("sha256").update(data).digest("hex");
+  await writeFile(temporaryPath, data, { flag: "wx" });
   await rename(temporaryPath, finalPath);
-  if (input.thumbnail && thumbnailFinalPath && thumbnailTemporaryPath) {
-    await writeFile(thumbnailTemporaryPath, input.thumbnail.data, { flag: "wx" });
+  if (thumbnail && thumbnailFinalPath && thumbnailTemporaryPath) {
+    await writeFile(thumbnailTemporaryPath, thumbnail.data, { flag: "wx" });
     await rename(thumbnailTemporaryPath, thumbnailFinalPath);
   }
 
@@ -404,20 +457,40 @@ export async function saveIntakeImage(input: {
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    const currentDraft = requireDraft(input.user, input.intakeId);
+    if (["completed", "cancelled"].includes(currentDraft.status)) {
+      throw createError({statusCode:409,statusMessage:"该草稿不能继续上传图片"});
+    }
+    const obsolete = db.prepare(`
+      SELECT field_key AS key,value_json AS valueJson FROM field_candidates
+      WHERE intake_id=? AND (source='ai' OR source='computed'
+        OR json_extract(evidence_json,'$.imageId')=?)
+    `).all(input.intakeId,previous?.id || "") as Array<{key:string;valueJson:string}>;
+    const values = parseJson<Record<string,unknown>>(currentDraft.userValuesJson,{});
+    for (const candidate of obsolete) {
+      if (Array.isArray(values.manualFields) && values.manualFields.includes(candidate.key)) continue;
+      const value = parseJson<unknown>(candidate.valueJson,null);
+      if (JSON.stringify(values[candidate.key]) === JSON.stringify(value)) delete values[candidate.key];
+      if (candidate.key === "shelfLife" && value && typeof value === "object") {
+        const shelf = value as {value:number;unit:string};
+        if (Number(values.shelfLifeValue) === shelf.value && values.shelfLifeUnit === shelf.unit) {
+          delete values.shelfLifeValue; delete values.shelfLifeUnit;
+        }
+      }
+    }
+    db.prepare("UPDATE intake_drafts SET user_values_json=? WHERE id=?").run(JSON.stringify(values),input.intakeId);
     db.prepare(`
-      UPDATE processing_jobs
-      SET status = 'cancelled', stage = 'superseded', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND job_type = 'ai' AND status IN ('queued', 'failed')
+      UPDATE processing_jobs SET status='cancelled',stage='superseded',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND (job_type='ai' OR image_id=?) AND status IN ('queued','processing','failed')
+    `).run(input.intakeId,previous?.id || "");
+    db.prepare(`
+      UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')
     `).run(input.intakeId);
     db.prepare(`
-      UPDATE ai_extraction_runs
-      SET status = 'cancelled', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND status IN ('queued', 'failed')
-    `).run(input.intakeId);
-    db.prepare(`
-      DELETE FROM field_candidates
-      WHERE intake_id = ? AND source = 'ai' AND accepted_at IS NULL
-    `).run(input.intakeId);
+      DELETE FROM field_candidates WHERE intake_id=? AND
+      (source='ai' OR source='computed' OR json_extract(evidence_json,'$.imageId')=?)
+    `).run(input.intakeId,previous?.id || "");
     if (previous) {
       db.prepare("DELETE FROM media_assets WHERE id = ?").run(previous.id);
     }
@@ -432,8 +505,8 @@ export async function saveIntakeImage(input: {
       input.imageRole,
       relativePath,
       thumbnailRelativePath,
-      input.mimeType,
-      input.data.length,
+      mimeType,
+      data.length,
       sha256
     );
     db.prepare(`
@@ -651,7 +724,11 @@ export function cancelIntake(user: RequestUser, intakeId: string) {
     db.prepare(`
       UPDATE processing_jobs
       SET status = 'cancelled', stage = 'cancelled', finished_at = CURRENT_TIMESTAMP
-      WHERE intake_id = ? AND status IN ('queued', 'failed')
+      WHERE intake_id = ? AND status IN ('queued', 'processing', 'failed')
+    `).run(intakeId);
+    db.prepare(`
+      UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')
     `).run(intakeId);
     db.prepare(`
       UPDATE intake_drafts
@@ -682,10 +759,6 @@ export function completeIntake(
   if (draft.status === "cancelled") {
     throw createError({ statusCode: 409, statusMessage: "该草稿已取消" });
   }
-  if (!["needs_review", "failed"].includes(draft.status)) {
-    throw createError({ statusCode: 409, statusMessage: "识别任务尚未完成，暂不能确认入库" });
-  }
-
   const existingValues = parseJson<Record<string, unknown>>(draft.userValuesJson, {});
   const submittedValues =
     body.values && typeof body.values === "object" && !Array.isArray(body.values) ? body.values : {};
@@ -716,6 +789,16 @@ export function completeIntake(
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    const active = db.prepare(`
+      UPDATE intake_drafts SET review_required=0
+      WHERE id=? AND version=? AND status NOT IN ('completed','cancelled')
+    `).run(intakeId,draft.version);
+    if (!active.changes) throw createError({statusCode:409,statusMessage:"草稿已更新，请重新核对"});
+    db.prepare(`UPDATE processing_jobs SET status='cancelled',stage='superseded',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=? AND status IN ('queued','processing','failed')`).run(intakeId);
+    db.prepare(`UPDATE ai_extraction_runs SET status='cancelled',finished_at=CURRENT_TIMESTAMP
+      WHERE intake_id=?
+      AND status IN ('queued','processing')`).run(intakeId);
     stockResult = createManualStockIn(input, user, { manageTransaction: false });
     if (acceptedIds.length) {
       const accept = db.prepare(`
@@ -745,7 +828,7 @@ export function completeIntake(
         version = version + 1,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(input.locationId, input.categoryId, JSON.stringify(values), intakeId);
+    `).run(input.locationId, input.categoryId, JSON.stringify({...values,stockResult}), intakeId);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

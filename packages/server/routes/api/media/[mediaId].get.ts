@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
   const variant = typeof query.variant === "string" ? query.variant : undefined;
   const asset = await getMediaAsset(getRequestUser(event), getRouterParam(event, "mediaId") || "", { variant });
   setResponseHeader(event, "content-type", asset.mimeType);
-  setResponseHeader(event, "cache-control", "private, max-age=3600");
+  setResponseHeader(event, "cache-control", "private, no-store");
   setResponseHeader(event, "x-content-type-options", "nosniff");
   return sendStream(event, createReadStream(asset.filePath));
 });

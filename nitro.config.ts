@@ -2,7 +2,7 @@ import templateConfig from "./template.config.json" with { type: "json" };
 
 export default defineNitroConfig({
   preset: "node-middleware",
-  baseURL: `${templateConfig.gatewayPrefix}/`,
+  baseURL: process.env.APP_DEPLOYMENT === "docker" ? "/" : `${templateConfig.gatewayPrefix}/`,
   serverDir: "packages/server",
   output: {
     dir: ".server-dist"

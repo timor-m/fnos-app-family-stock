@@ -220,7 +220,7 @@ export function getAiStatistics() {
       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failedCalls,
       SUM(COALESCE(total_tokens, 0)) AS totalTokens
     FROM ai_extraction_runs
-    WHERE created_at >= datetime('now', 'start of month')
+    WHERE created_at >= datetime('now', '+8 hours', 'start of month', '-8 hours')
   `).get() as {
     totalCalls: number;
     successfulCalls: number | null;

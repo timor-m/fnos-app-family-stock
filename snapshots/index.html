@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家藏 1.0.9 · 应用海报</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 4vw 50px;max-width:1500px;color:#183b30;background:#f6f7f2;font:15px/1.6 system-ui,"PingFang SC",sans-serif}
+header,nav,.bar,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header,.bar{justify-content:space-between}header{padding-bottom:24px;border-bottom:1px solid #dbe0d9}
+h1{font:900 34px/1.4 "Songti SC",serif;margin:0}small,p{color:#597064;font-size:13px;margin:0}p{margin-top:6px}
+button,a{font:inherit;cursor:pointer;color:inherit;text-decoration:none}
+a:hover{text-decoration:underline}button{border:0;background:transparent;border-radius:8px}
+button:focus-visible,a:focus-visible{outline:3px solid #6d947f;outline-offset:3px}
+.download{background:#205a43;padding:10px 18px;color:white;border-radius:10px;font-size:14px}
+.bar{margin:20px 0}nav{gap:3px;background:#e7ece5;border-radius:11px;padding:4px}
+nav button{padding:6px 20px;font-weight:500;font-size:14px}
+nav button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #14342318}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 20px}
+main.mobile{grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+article{min-width:0}article button{width:100%;display:block;padding:0;cursor:zoom-in}
+article img{display:block;width:100%;border-radius:12px;box-shadow:0 4px 18px #183b3010,0 0 0 1px #183b3010}
+article img:hover{box-shadow:0 4px 20px #183b3020}
+.actions{margin-top:11px;justify-content:space-between;font-size:14px;gap:6px}
+.actions b{font-weight:600}.actions a{font-size:13px;color:#32664d}
+dialog{background:#f6f7f2;color:inherit;border:0;border-radius:14px;padding:12px;max-width:98vw;max-height:98dvh}
+dialog::backdrop{background:#102619bd}dialog img{display:block;max-width:92vw;max-height:81dvh;object-fit:contain;margin:auto}
+dialog .actions{margin:0 0 8px;justify-content:center}
+dialog button,dialog a{padding:6px 10px;font-size:14px;border-radius:7px;background:#e6ece4}
+@media(max-width:730px){body{padding:22px 15px}h1{font-size:28px}main{grid-template-columns:1fr}.mobile article{max-width:390px;margin:auto}.actions{font-size:13px}nav button{padding:7px 18px}.bar{gap:8px}.download{padding:9px 12px}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>家藏 · 应用海报</h1><p>v1.0.9　／　2026.12.12　／　虚构家庭数据</p></div>
+ <a class="download" href="family-stock-1.0.9-posters.zip" download>下载全部 15 张 PNG ↓</a>
+</header>
+<div class="bar">
+ <nav aria-label="设备类型">
+  <button data-device="pc">桌面</button><button data-device="mobile">手机</button><button data-device="tablet">平板</button>
+ </nav>
+ <small aria-live="polite"></small>
+</div>
+<main></main>
+<dialog aria-label="海报大图">
+ <div class="actions"><button id="prev">上一张</button><button id="next">下一张</button><a target="_blank" rel="noopener">原图</a><button id="close">关闭</button></div>
+ <img alt="">
+</dialog>
+<script>
+const topics=['库存概览','按位置找物','临期管理','拍照录入','订阅与会员']
+const files=['01-overview','02-inventory','03-expiry','04-intake','05-subscriptions']
+const sizes={pc:'1920 × 1080',mobile:'750 × 1624',tablet:'1600 × 1200'}
+const gallery=document.querySelector('main'),dialog=document.querySelector('dialog')
+const controls=[...document.querySelectorAll('nav button')]
+let selected=0
+function zoom(index){
+ selected=(index+files.length)%files.length
+ const img=gallery.querySelectorAll('img')[selected]
+ dialog.querySelector('img').src=dialog.querySelector('a').href=img.src
+ dialog.querySelector('img').alt=img.alt
+ if(!dialog.open)dialog.showModal()
+}
+function show(device){
+ const current=controls.find(b=>b.dataset.device===device)||controls[0]
+ const key=current.dataset.device
+ controls.forEach(b=>b.setAttribute('aria-pressed',String(b===current)))
+ gallery.className=key
+ document.querySelector('small').textContent=sizes[key]+' px　·　点击海报可放大'
+ gallery.replaceChildren(...files.map((file,i)=>{
+  const card=document.createElement('article')
+  const url=key+'/'+file+'.png'
+  card.innerHTML='<button><img src="'+url+'" alt="'+current.textContent+' · '+topics[i]+'"></button><div class="actions"><b>0'+(i+1)+'　'+topics[i]+'</b><a href="'+url+'" download="'+key+'-'+file+'.png">下载 PNG ↓</a></div>'
+  card.querySelector('button').onclick=()=>zoom(i)
+  return card
+ }))
+}
+controls.forEach(b=>b.onclick=()=>{location.hash=b.dataset.device})
+window.onhashchange=()=>show(location.hash.slice(1))
+document.querySelector('#prev').onclick=()=>zoom(selected-1)
+document.querySelector('#next').onclick=()=>zoom(selected+1)
+document.querySelector('#close').onclick=()=>dialog.close()
+dialog.onkeydown=e=>{if(e.key==='ArrowRight')zoom(selected+1);if(e.key==='ArrowLeft')zoom(selected-1)}
+show(location.hash.slice(1)|| (innerWidth<730?'mobile':'pc'))
+</script>
+</body>
+</html>

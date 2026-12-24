@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocationTreePicker from "./form/LocationTreePicker.vue";
 import {computed,nextTick,ref,watch} from 'vue';
 import {useUnsavedChanges} from '../composables/useUnsavedChanges';
 import ModalFrame from './form/ModalFrame.vue';
@@ -7,7 +8,7 @@ import {formatDateTime,formatQuantity} from '../utils/format';
 import type {Location} from '../types/api';
 import {emptyMedicineProfile,type MedicineLifecycle,type MedicineProfile} from '../../../shared/medicine';
 const props=defineProps<{open:boolean;batchId:string;name:string;locations:Location[]}>();
-const emit=defineEmits<{close:[];changed:[];edit:[];navigate:[batchId:string]}>();
+const emit=defineEmits<{close:[];changed:[];edit:[];navigate:[batchId:string];delete:[]}>();
 const data=ref<MedicineLifecycle|null>(null);
 const loading=ref(false); const busy=ref(false); const error=ref('');
 const selectedId=ref(''); const mode=ref('use'); const quantity=ref<number|string>(1);
@@ -132,9 +133,9 @@ watch(opening,value=>{if(value&&!openedAt.value)openedAt.value=new Date().toLoca
                 <label class="field"><span>开封后期限（天）</span><input v-model="openedDays" type="number" min="1" max="100000" step="1" placeholder="依据说明书确认，可留空" :disabled="busy" /></label>
               </div>
               <label v-if="mode==='use'&&needsConfirmation" class="medicine-check"><input v-model="confirmed" type="checkbox" required :disabled="busy" />已核对包装状态及说明书，确认记录的是实际用量。缺失信息继续标记为待核对。</label>
-              <template v-if="mode==='move'"><label class="field"><span>目标地点</span><select v-model="destination" required :disabled="busy"><option value="" disabled>选择地点</option><option v-for="location in destinations" :key="location.id" :value="location.id">{{ location.name }}</option></select></label><label v-if="destinationPlaces.length" class="field"><span>存放位置</span><select v-model="place" :disabled="busy"><option value="">未细分</option><option v-for="position in destinationPlaces" :key="position.id" :value="position.id">{{ position.name }}</option></select></label></template>
+              <template v-if="mode==='move'"><div class="field"><span>目标位置</span><LocationTreePicker v-model="destination" :locations="locations" :disabled-ids="data?[data.batch.locationId]:[]" aria-label="移动包装的目标位置" :disabled="busy"/></div><label v-if="destinationPlaces.length" class="field"><span>存放位置</span><select v-model="place" :disabled="busy"><option value="">未细分</option><option v-for="position in destinationPlaces" :key="position.id" :value="position.id">{{ position.name }}</option></select></label></template>
               <label class="field"><span>{{ mode==='discard'||(mode==='open'&&selected.sealState==='opened')?'原因（必填）':'备注（选填）' }}</span><textarea v-model.trim="reason" maxlength="200" rows="2" :required="mode==='discard'||(mode==='open'&&selected.sealState==='opened')" :disabled="busy" /></label>
-              <button class="primary-button" type="submit" :disabled="busy || (mode==='use'&&selected.expiryState==='expired')">{{ busy?'正在保存':mode==='use'?'记录使用':mode==='discard'?'确认丢弃':mode==='move'?'移动此包装':'保存包装记录' }}</button>
+              <button class="primary-button" type="submit" :disabled="busy || (mode==='use'&&selected.expiryState==='expired') || (mode==='move'&&!destination)">{{ busy?'正在保存':mode==='use'?'记录使用':mode==='discard'?'确认丢弃':mode==='move'?'移动此包装':'保存包装记录' }}</button>
             </form>
             <details v-if="selected.status==='active'" class="medicine-more"><summary>包装管理与更多操作</summary><div class="medicine-action-buttons">
               <button type="button" class="secondary-action" :disabled="busy" @click="mode='use'">记录使用</button>
@@ -157,6 +158,7 @@ watch(opening,value=>{if(value&&!openedAt.value)openedAt.value=new Date().toLoca
             <label class="field span-2"><span>家庭备注</span><textarea v-model="profile.notes" maxlength="2000" rows="2" :disabled="busy" /></label>
           </div><button type="submit" class="secondary-action" :disabled="busy">保存药品资料</button></form>
         </details>
+        <button type="button" class="secondary-action" :disabled="busy" @click="leave(()=>emit('delete'))">删除物品</button>
         <details class="medicine-history"><summary>生命周期记录（{{ data.events.length }}）</summary>
           <p v-if="!data.events.length">尚未记录药品操作。</p>
           <article v-for="event in data.events" :key="event.id"><strong>{{ eventLabels[event.type]||event.type }}</strong><span v-if="event.packageLabel"> · {{ event.packageLabel }}</span> · {{ event.operatorName }} · {{ formatDateTime(event.occurredAt) }}<p v-if="event.detail.quantity">{{ event.detail.quantity }}{{ event.detail.unit||data.lot?.baseUnit }}</p><p v-if="event.detail.openedAt">开封日期 {{ event.detail.openedAt }} · {{ event.detail.openedDays ? `${event.detail.openedDays} 天` : '期限待核对' }}</p><p v-if="event.detail.fromLocationName">来自：{{ event.detail.fromLocationName }}</p><p v-if="event.detail.toLocationName">移至：{{ event.detail.toLocationName }} <button type="button" class="secondary-action" :disabled="busy" @click="leave(()=>emit('navigate',String(event.detail.toBatchId)))">查看移动后的包装</button></p><p v-if="event.detail.reason">{{ event.detail.reason }}</p></article>

@@ -1,3 +1,4 @@
+import {locationPathSql} from './location-tree.service';
 import {createError} from 'h3';
 import {getDatabase} from '../database/client';
 import {createId} from '../utils/identifier';
@@ -30,10 +31,10 @@ function date(value:unknown) {
 }
 function batchFor(user:RequestUser, batchId:string):Batch {
   const result = getDatabase().prepare(`SELECT b.id,p.id AS productId,p.specification,p.brand,p.family_id AS familyId,b.current_quantity AS quantity,b.unit,
-    b.expiration_date AS expirationDate,b.medicine_batch_number AS batchNumber,b.status,b.location_id AS locationId,l.name AS locationName,s.name AS storagePlaceName,p.cover_image_id AS coverImageId
+    b.expiration_date AS expirationDate,b.medicine_batch_number AS batchNumber,b.status,b.location_id AS locationId,${locationPathSql('l')} AS locationName,NULL AS storagePlaceName,p.cover_image_id AS coverImageId
     FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id
     JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=? JOIN locations l ON l.id=b.location_id
-    LEFT JOIN storage_places s ON s.id=b.storage_place_id
+
     WHERE b.id=? AND c.system_key='medicine' AND p.deleted_at IS NULL`).get(user.id,batchId) as Batch|undefined;
   if (!result) return fail('药品批次不存在',404);
   return result;

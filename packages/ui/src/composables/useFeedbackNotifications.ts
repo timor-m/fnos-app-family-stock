@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 import { feedbackHasUnseenUpdate, requestFeedback, type FeedbackTicket } from '../utils/feedback-service';
 
-const seenKey = 'family-stock.feedback-seen';
+let seenKey = 'family-stock.feedback-seen';
 function readSeen(): Record<string, number> {
   try {
     const value = JSON.parse(localStorage.getItem(seenKey) || '{}');
@@ -10,6 +10,12 @@ function readSeen(): Record<string, number> {
 }
 const seen = ref(readSeen());
 const tickets = ref<FeedbackTicket[]>([]);
+window.addEventListener('family-stock-session-changing',()=>{tickets.value=[];seen.value={};});
+window.addEventListener('family-stock-session-changed',event=>{
+  const scope=(event as CustomEvent).detail?.feedbackScope;
+  seenKey='family-stock.feedback-seen'+(typeof scope==='string'&&/^[a-f0-9]{64}$/.test(scope)?'.'+scope:'');
+  tickets.value=[];seen.value=readSeen();
+});
 function hasUnreadFeedback(ticket: FeedbackTicket) {
   const version = seen.value[ticket.number];
   return feedbackHasUnseenUpdate(ticket.version, Number.isSafeInteger(version) ? version : undefined);

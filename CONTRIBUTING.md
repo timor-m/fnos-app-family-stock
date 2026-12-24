@@ -1,27 +1,14 @@
-# Contributing
+# 参与开发
 
-欢迎参与家藏的开发。
+欢迎参与家藏的开发。环境、命令和项目结构见本地开发文档，所有专题文档由文档索引统一导航。
 
-## Development
+[本地开发与测试](docs/DEVELOPMENT.md) · [完整文档索引](docs/README.md)
 
-```bash
-npm ci
-npm run dev
-```
+## 提交约定
 
-## Build
+- fnOS 元数据优先修改 `template.config.json`，版本号以 `package.json` 为准，打包时自动同步到 manifest。
+- 业务变更同步更新开发计划，并运行与改动相关的验证。
+- 修改打包逻辑后执行 `npm run pack:app`，确认包结构校验通过。
+- 完成设计或实现后进行消融检查，去掉不必要的抽象和重复设计。
 
-```bash
-npm run build
-npm run pack:app
-npm run pack:fpk
-```
-
-## Notes
-
-- fnOS 元数据请优先修改 `template.config.json`
-- 版本号以 `package.json` 为主
-- `prepare-package` 会自动同步版本到 `manifest`
-- 变更打包逻辑后必须执行 `npm run pack:app`，确保包结构校验通过
-- fnOS 规范和设备测试清单见 `docs/FNOS_DEVELOPMENT.md`
-- 业务变更应同步更新 `家庭物品管理应用-TODO.md`
+[开发计划](家庭物品管理应用-TODO.md) · [fnOS 开发规范](docs/FNOS_DEVELOPMENT.md) · [打包与签名](docs/FPK_SIGNING.md)

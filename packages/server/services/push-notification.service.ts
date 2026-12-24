@@ -1,3 +1,7 @@
+import {locationPathSql} from './location-tree.service';
+import {pendingMaintenancePushes,markMaintenancePushesSent} from './maintenance.service';
+import {pendingWarrantyPushes,markWarrantyPushesSent} from "./asset.service";
+import {subscriptionReminders} from "./subscription.service";
 import {maintenanceOperation} from "./data-maintenance";
 import {getMedicineSummary,medicineAvailableStock} from "./medicine-summary.service";
 import { createError } from "h3";
@@ -23,6 +27,10 @@ export type PushSettingsView = {
   channel: PushChannel;
   webhookConfigured: boolean;
   webhookUrlMask: string;
+  ntfyServerUrl: string;
+  ntfyTopic: string;
+  ntfyTokenConfigured: boolean;
+  ntfyConfigured: boolean;
   schedule: PushSchedule;
   weekday: number;
   sendHour: number;
@@ -39,6 +47,9 @@ type StoredPushSettings = {
   enabled?: boolean;
   channel?: PushChannel;
   webhookUrlEncrypted?: string;
+  ntfyServerUrl?: string;
+  ntfyTopic?: string;
+  ntfyTokenEncrypted?: string;
   schedule?: PushSchedule;
   weekday?: number;
   sendHour?: number;
@@ -53,7 +64,7 @@ type StoredPushSettings = {
 };
 
 const settingKey = "push_notification_settings";
-const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook"]);
+const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook", "ntfy"]);
 const validSchedules = new Set<PushSchedule>(["weekly", "daily"]);
 
 function parseStoredSettings(): StoredPushSettings {
@@ -125,6 +136,26 @@ function validateWebhookUrl(raw: string) {
   return parsed.toString();
 }
 
+function resolveNtfySettings(stored: StoredPushSettings, input: Record<string, unknown> = {}) {
+  const serverUrl = input.ntfyServerUrl ?? stored.ntfyServerUrl ?? 'https://ntfy.sh/';
+  const topic = input.ntfyTopic ?? stored.ntfyTopic ?? '';
+  if (typeof serverUrl !== 'string' || typeof topic !== 'string') throw createError({ statusCode: 400, statusMessage: '请填写有效的 ntfy 服务地址和 Topic' });
+  const url = new URL(validateWebhookUrl(serverUrl.trim()));
+  if (url.username || url.password || url.search || url.hash) throw createError({ statusCode: 400, statusMessage: 'ntfy 服务地址不能包含账号、密码、查询参数或片段' });
+  url.pathname = url.pathname.replace(/\/*$/, '/');
+  const normalizedTopic = topic.trim();
+  if (normalizedTopic && !/^[A-Za-z0-9_-]{1,64}$/.test(normalizedTopic)) throw createError({ statusCode: 400, statusMessage: 'ntfy Topic 只能包含 1–64 位字母、数字、下划线或连字符' });
+  if (input.ntfyToken !== undefined && typeof input.ntfyToken !== 'string') throw createError({ statusCode: 400, statusMessage: 'ntfy Token 格式无效' });
+  const newToken = typeof input.ntfyToken === 'string' ? input.ntfyToken.trim() : '';
+  if (newToken && !/^[\x21-\x7e]{1,4096}$/.test(newToken)) throw createError({ statusCode: 400, statusMessage: 'ntfy Token 格式无效' });
+  // Reusing a saved token for a different server would disclose it to that server.
+  if (stored.ntfyTokenEncrypted && stored.ntfyServerUrl !== url.toString() && !newToken && input.clearNtfyToken !== true) {
+    throw createError({ statusCode: 400, statusMessage: '更换 ntfy 服务地址后，请重新填写 Token 或勾选清除 Token' });
+  }
+  const token = input.clearNtfyToken === true ? '' : newToken || (stored.ntfyTokenEncrypted ? decryptAiSecret(stored.ntfyTokenEncrypted) : '');
+  return { serverUrl: url.toString(), topic: normalizedTopic, token };
+}
+
 export function getPushSettings(): PushSettingsView {
   const stored = parseStoredSettings();
   const decryptedUrl = decryptWebhookUrl(stored.webhookUrlEncrypted);
@@ -133,6 +164,10 @@ export function getPushSettings(): PushSettingsView {
     channel: normalizeChannel(stored.channel),
     webhookConfigured: Boolean(decryptedUrl),
     webhookUrlMask: maskWebhookUrl(decryptedUrl),
+    ntfyServerUrl: stored.ntfyServerUrl || 'https://ntfy.sh/',
+    ntfyTopic: stored.ntfyTopic || '',
+    ntfyTokenConfigured: Boolean(stored.ntfyTokenEncrypted),
+    ntfyConfigured: Boolean(stored.ntfyServerUrl && stored.ntfyTopic),
     schedule: normalizeSchedule(stored.schedule),
     weekday: clampInteger(stored.weekday, 1, 0, 6),
     sendHour: clampInteger(stored.sendHour, 9, 0, 23),
@@ -168,7 +203,14 @@ export function updatePushSettings(body: Record<string, unknown>): PushSettingsV
     next.webhookUrlEncrypted = encryptAiSecret(validated);
   }
 
-  if (next.enabled && !next.webhookUrlEncrypted) {
+  if (next.channel === 'ntfy') {
+    const ntfy = resolveNtfySettings(current, body);
+    next.ntfyServerUrl = ntfy.serverUrl;
+    next.ntfyTopic = ntfy.topic;
+    if (body.clearNtfyToken === true) next.ntfyTokenEncrypted = '';
+    else if (typeof body.ntfyToken === 'string' && body.ntfyToken.trim()) next.ntfyTokenEncrypted = encryptAiSecret(ntfy.token);
+    if (next.enabled && !ntfy.topic) throw createError({ statusCode: 400, statusMessage: '启用 ntfy 推送前请先填写 Topic' });
+  } else if (next.enabled && !next.webhookUrlEncrypted) {
     throw createError({
       statusCode: 400,
       statusMessage: "启用推送前请先填写 Webhook 地址"
@@ -198,8 +240,8 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     SELECT
       b.id AS batchId, c.system_key AS categoryKey,
       f.name AS familyName,
-      l.name AS locationName,
-      sp.name AS storagePlaceName,
+      ${locationPathSql('l')} AS locationName,
+      NULL AS storagePlaceName,
       p.name AS name,
       b.current_quantity AS quantity,
       b.unit AS unit,
@@ -210,7 +252,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     JOIN families f ON f.id = p.family_id
     JOIN category_templates c ON c.id=p.category_id
     JOIN locations l ON l.id = b.location_id
-    LEFT JOIN storage_places sp ON sp.id = b.storage_place_id
+
     WHERE p.deleted_at IS NULL
       AND b.status = 'active'
       AND b.current_quantity > 0
@@ -255,9 +297,12 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     }).filter(row=>row.quantity<=row.threshold).sort((a,b)=>a.quantity-b.quantity).slice(0,20)
     : [];
 
-  const totalCount = expired.length + expiring.length + lowStock.length;
+  const subscriptions=subscriptionReminders(scopedFamilyIds,days);
+  const warranties=pendingWarrantyPushes(scopedFamilyIds);
+  const maintenance=pendingMaintenancePushes(scopedFamilyIds);
+  const totalCount = expired.length + expiring.length + lowStock.length + subscriptions.length + warranties.length + maintenance.length;
   const title = totalCount
-    ? `家藏提醒：${expired.length} 已过期 / ${expiring.length} 临期 / ${lowStock.length} 低库存`
+    ? `家藏提醒：${expired.length} 已过期 / ${expiring.length} 临期 / ${lowStock.length} 低库存${subscriptions.length?` / ${subscriptions.length} 待续费`:""}${warranties.length?` / ${warranties.length} 保修到期`:""}${maintenance.length?` / ${maintenance.length} 待维护`:""}`
     : "家藏提醒：当前库存状态良好";
 
   const lines: string[] = [];
@@ -286,8 +331,14 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
       );
     }
   }
+  if(subscriptions.length){
+    lines.push(`【订阅 / 会员续费（${subscriptions.length}）】`);
+    for(const item of subscriptions.slice(0,8))lines.push(`- ${item.name}（${item.familyName}）：${item.isTrial?'试用后每期 ':''}${item.currency} ${(item.amountCents/100).toFixed(2)}，${item.nextPaymentDate}${item.isTrial?' 试用结束':''}${item.autoRenew?' · 自动续费':''} ${item.daysRemaining<0?`已逾期 ${Math.abs(item.daysRemaining)} 天`:item.daysRemaining===0?'今天付费':`剩 ${item.daysRemaining} 天`}`);
+  }
+  if(warranties.length){lines.push(`【30天内保修到期（${warranties.length}）】`);for(const item of warranties)lines.push(`- ${item.name}${item.deviceNumber?' '+item.deviceNumber:''}（${item.familyName}/${item.locationName}）：${item.warrantyUntil} 保修截止`);}
+  if(maintenance.length){lines.push(`【设备维护（${maintenance.length}）】`);for(const item of maintenance)lines.push(`- ${item.productName} ${item.deviceNumber}（${item.familyName}/${item.locationName}）：${item.name}，${item.nextDue}${item.daysRemaining<0?' 已逾期':' 到期'}`);}
   if (!lines.length) {
-    lines.push(`未来 ${days} 天内暂无临期物品，也没有触发低库存阈值的商品。`);
+    lines.push(`未来 ${days} 天内暂无临期物品、待续费订阅或低库存商品。`);
   }
 
   const text = `${title}\n${lines.join("\n")}`;
@@ -300,6 +351,9 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
     expiringCount: expiring.length,
     lowStockCount: lowStock.length,
     totalCount,
+    subscriptionCount:subscriptions.length,
+    subscriptions,
+    warranties,warrantyCount:warranties.length,maintenance,maintenanceCount:maintenance.length,
     title,
     markdown,
     text,
@@ -309,21 +363,26 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
   };
 }
 
-async function postPushMessage(channel: PushChannel, webhookUrl: string, digest: PushDigest) {
+async function postPushMessage(channel: PushChannel, webhookUrl: string, digest: PushDigest, ntfy?: ReturnType<typeof resolveNtfySettings>) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(webhookUrl, {
+    const response = await fetch(ntfy ? ntfy.serverUrl : webhookUrl, {
       method: "POST",
-      headers: { "content-type": "application/json; charset=utf-8" },
-      body: JSON.stringify(buildPushPayload(channel, digest)),
+      headers: { "content-type": "application/json; charset=utf-8", ...(ntfy?.token ? { Authorization: `Bearer ${ntfy.token}` } : {}) },
+      body: JSON.stringify(buildPushPayload(channel, digest, ntfy?.topic)),
+      ...(ntfy ? { redirect: 'error' as const } : {}),
       signal: controller.signal
     });
     if (!response.ok) {
+      if (ntfy) { await response.body?.cancel(); throw new Error(`ntfy 服务返回 HTTP ${response.status}`); }
       const bodyText = await response.text().catch(() => "");
       throw new Error(`HTTP ${response.status}${bodyText ? `: ${bodyText.slice(0, 120)}` : ""}`);
     }
     return { statusCode: response.status };
+  } catch (error) {
+    if (ntfy) throw new Error(error instanceof Error && /^ntfy 服务返回 HTTP \d{3}$/.test(error.message) ? error.message : '无法连接 ntfy 服务或请求超时');
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -332,20 +391,26 @@ async function postPushMessage(channel: PushChannel, webhookUrl: string, digest:
 export async function testPushNotification(override?: {
   channel?: unknown;
   webhookUrl?: unknown;
+  ntfyServerUrl?: unknown;
+  ntfyTopic?: unknown;
+  ntfyToken?: unknown;
+  clearNtfyToken?: unknown;
   expiringDays?: unknown;
   includeLowStock?: unknown;
   familyIds?: unknown;
 }) {
   const stored = parseStoredSettings();
   const channel = normalizeChannel(override?.channel ?? stored.channel);
+  const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored, override) : undefined;
   const rawUrl =
-    typeof override?.webhookUrl === "string" && override.webhookUrl.trim()
+    ntfy ? ntfy.serverUrl : typeof override?.webhookUrl === "string" && override.webhookUrl.trim()
       ? validateWebhookUrl(override.webhookUrl.trim())
       : decryptWebhookUrl(stored.webhookUrlEncrypted);
 
   if (!rawUrl) {
     throw createError({ statusCode: 400, statusMessage: "请先填写并保存推送 Webhook 地址" });
   }
+  if (ntfy && !ntfy.topic) throw createError({ statusCode: 400, statusMessage: '请先填写 ntfy Topic' });
 
   const expiringDays = clampInteger(override?.expiringDays ?? stored.expiringDays, 14, 1, 90);
   const includeLowStock = override?.includeLowStock !== undefined
@@ -362,7 +427,7 @@ export async function testPushNotification(override?: {
     markdown: `### 【测试】${digest.title}\n${digest.text.split("\n").slice(1).join("\n")}`
   };
 
-  await postPushMessage(channel, rawUrl, testDigest);
+  await postPushMessage(channel, rawUrl, testDigest, ntfy);
   return {
     ok: true,
     channel,
@@ -370,18 +435,21 @@ export async function testPushNotification(override?: {
     summary: {
       expiredCount: digest.expiredCount,
       expiringCount: digest.expiringCount,
+      subscriptionCount: digest.subscriptionCount,
       lowStockCount: digest.lowStockCount
     }
   };
 }
 
-export async function sendPushDigestNow(options: { scheduled?: boolean; periodKey?: string } = {}) {
+async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string } = {}) {
   const stored = parseStoredSettings();
   const channel = normalizeChannel(stored.channel);
-  const webhookUrl = decryptWebhookUrl(stored.webhookUrlEncrypted);
+  const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored) : undefined;
+  const webhookUrl = ntfy ? ntfy.serverUrl : decryptWebhookUrl(stored.webhookUrlEncrypted);
   if (!webhookUrl) {
     throw createError({ statusCode: 400, statusMessage: "尚未配置推送 Webhook 地址" });
   }
+  if (ntfy && !ntfy.topic) throw createError({ statusCode: 400, statusMessage: '尚未配置 ntfy Topic' });
 
   const expiringDays = clampInteger(stored.expiringDays, 14, 1, 90);
   const includeLowStock = stored.includeLowStock !== false;
@@ -401,7 +469,9 @@ export async function sendPushDigestNow(options: { scheduled?: boolean; periodKe
   }
 
   try {
-    await postPushMessage(channel, webhookUrl, digest);
+    await postPushMessage(channel, webhookUrl, digest, ntfy);
+    markWarrantyPushesSent(digest.warranties||[]);
+    markMaintenancePushesSent(digest.maintenance||[]);
     saveStoredSettings({
       ...stored,
       lastSentAt: new Date().toISOString(),
@@ -420,6 +490,13 @@ export async function sendPushDigestNow(options: { scheduled?: boolean; periodKe
     });
     throw createError({ statusCode: 502, statusMessage: `推送发送失败：${message}` });
   }
+}
+
+let digestSending=false;
+export async function sendPushDigestNow(options:{scheduled?:boolean;periodKey?:string}={}) {
+ if(digestSending)throw createError({statusCode:409,statusMessage:'推送正在发送，请稍后重试'});
+ digestSending=true;
+ try{return await sendPushDigest(options);}finally{digestSending=false;}
 }
 
 class PushNotificationRunner {
@@ -447,7 +524,7 @@ class PushNotificationRunner {
     this.working = true;
     try {
       const stored = parseStoredSettings();
-      if (!stored.enabled || !stored.webhookUrlEncrypted) return;
+      if (!stored.enabled || (stored.channel === 'ntfy' ? !stored.ntfyServerUrl || !stored.ntfyTopic : !stored.webhookUrlEncrypted)) return;
       const schedule = normalizeSchedule(stored.schedule);
       const weekday = clampInteger(stored.weekday, 1, 0, 6);
       const sendHour = clampInteger(stored.sendHour, 9, 0, 23);

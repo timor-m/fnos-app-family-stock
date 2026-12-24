@@ -28,6 +28,7 @@ type RuntimeState = {
   modelVersion: string | null;
   rapidocrVersion: string | null;
   openvinoVersion: string | null;
+  runtimeVersion: string | null;
   pythonVersion: string | null;
   errorCode: string | null;
   errorMessage: string | null;
@@ -47,6 +48,7 @@ const initialState: RuntimeState = {
   modelVersion: null,
   rapidocrVersion: null,
   openvinoVersion: null,
+  runtimeVersion: null,
   pythonVersion: null,
   errorCode: null,
   errorMessage: null
@@ -106,6 +108,7 @@ class OcrProcessManager {
           modelVersion: typeof payload?.modelVersion === "string" ? payload.modelVersion : null,
           rapidocrVersion: typeof payload?.rapidocrVersion === "string" ? payload.rapidocrVersion : null,
           openvinoVersion: typeof payload?.openvinoVersion === "string" ? payload.openvinoVersion : null,
+          runtimeVersion: typeof payload?.runtimeVersion === "string" ? payload.runtimeVersion : null,
           pythonVersion: typeof payload?.pythonVersion === "string" ? payload.pythonVersion : null,
           errorCode:
             ready

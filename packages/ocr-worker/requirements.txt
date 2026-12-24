@@ -1,2 +1,13 @@
+# Install with --no-deps to use headless OpenCV and NumPy compatible with OpenVINO.
 rapidocr-openvino==1.4.4
-openvino>=2022.2,<=2024.0
+openvino==2024.0.0
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+pyclipper==1.3.0.post6
+six==1.17.0
+shapely==2.0.7
+PyYAML==6.0.2
+pillow==11.3.0
+tqdm==4.70.1
+openvino-telemetry==2023.2.1
+packaging==24.2

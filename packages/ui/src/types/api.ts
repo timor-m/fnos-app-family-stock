@@ -1,10 +1,25 @@
+import type {HomePreferences,HomeStats} from '../../../shared/home';
+import type {MaintenanceReminder} from '../../../shared/assets';
+import type {AssetSummary,WarrantyReminder} from "../../../shared/assets";
+import type {WardrobeItem} from '../../../shared/wardrobe';
 import type {MedicineSummary} from "../../../shared/medicine";
+export type PageResult<T> = {items:T[];total:number;page:number;pageSize:number};
+export type AssetEntry = {kind:'physical';item:InventoryItem|InventoryGroup;key:string}|{kind:'subscription';item:Subscription;key:string}|{kind:'depleted';item:LowStockItem;key:string};
+export type AssetSort = 'date-asc'|'date-desc'|'name-asc'|'name-desc'|'created-asc'|'created-desc';
+export type ExpirySort = Exclude<AssetSort,'created-asc'|'created-desc'>;
+export type AssetPage = PageResult<AssetEntry> & {physicalCount:number;subscriptionCount:number};
 export type StoragePlace = {
   id: string;
   name: string;
+  hasPhoto?: boolean;
+  photoVersion?: number;
 };
 
 export type Location = {
+  parentId?: string | null;
+  nodeName?: string;
+  hasPhoto?: boolean;
+  photoVersion?: number;
   id: string;
   name: string;
   kind: string;
@@ -13,6 +28,7 @@ export type Location = {
 };
 
 export type Family = {
+  legacyStoragePlaceIds?: Record<string,string>;
   id: string;
   name: string;
   role: string;
@@ -41,6 +57,7 @@ export type Category = {
 };
 
 export type InventoryItem = {
+  asset?:AssetSummary|null;
   medicineGenericName?:string|null;
   medicine?:MedicineSummary;
   managementExpirationDate?:string|null;
@@ -113,8 +130,37 @@ export type LowStockItem = {
   threshold: number;
 };
 
-export type InventoryGroup={productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type InventoryGroup={completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type AssetType = 'all' | 'physical' | 'subscription';
+export type Subscription = {
+  categoryKey?: string;
+  autoRenew?: boolean;
+  reminderDays?: number | null;
+  isTrial?: boolean;
+  trialEndsOn?: string | null;
+  id: string;
+  familyId: string;
+  name: string;
+  amountCents: number;
+  currency: string;
+  cycle: string;
+  nextPaymentDate: string | null;
+  renewalDate?: string | null;
+  platformUrl: string;
+  cancelUrl: string;
+  notes: string;
+  status: string;
+  hasLogo: boolean;
+  logoVersion: string;
+  version: number;
+};
 export type Dashboard = {
+  homePreferences?:HomePreferences;
+  homeStats?:HomeStats;
+  warrantyReminders?:WarrantyReminder[];
+  maintenanceReminders?:MaintenanceReminder[];
+  subscriptions?: Subscription[];
+  subscriptionReminders?:Array<{id:string;name:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number;isTrial?:boolean;autoRenew?:boolean;categoryKey?:string}>;
   depletedLowStock?: LowStockItem[];
   inventoryGroups?:InventoryGroup[];
   medicineReview?: InventoryItem[];
@@ -150,6 +196,14 @@ export type IntakeDraft = {
   updatedAt: string;
 };
 
+export type OcrInstallSettings = {
+  pipMirror: string;
+  customPipIndexUrl: string;
+  resolvedPipIndexUrl: string;
+  editable: boolean;
+  mirrors: Array<{key: string; label: string; indexUrl: string}>;
+};
+
 export type OcrStatus = {
   worker: {
     state: string;
@@ -160,6 +214,7 @@ export type OcrStatus = {
     modelVersion: string | null;
     rapidocrVersion?: string | null;
     openvinoVersion?: string | null;
+    runtimeVersion?: string | null;
     pythonVersion?: string | null;
     errorCode?: string | null;
     errorMessage: string | null;
@@ -180,12 +235,17 @@ export type OcrStatus = {
     exitCode: number | null;
     errorMessage: string | null;
     logTail: string[];
+    stage?: string;
+    logPath?: string;
+    installSupported?: boolean;
     setupScript: string;
     venvDir: string;
   };
 };
 
 export type SessionUser = {
+  authMode?: 'local'|'gateway'|'development';
+  mustChangePassword?: boolean;
   authenticated: boolean;
   uid: string | null;
   username: string | null;
@@ -231,3 +291,6 @@ export type SystemStatus = {
     model: string;
   };
 };
+
+export type GlobalSearchSelection={kind:'physical';item:InventoryItem}|{kind:'subscription';item:Subscription}|{kind:'wardrobe';item:WardrobeItem};
+export type GlobalSearchResults={physical:AssetPage;subscriptions:PageResult<Subscription>;wardrobe:PageResult<WardrobeItem&{profileName:string}>};

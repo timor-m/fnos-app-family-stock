@@ -1,4 +1,5 @@
-export type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook";
+import type {MaintenanceReminder} from '../../shared/assets';
+export type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy";
 export type PushSchedule = "weekly" | "daily";
 
 export type DigestExpiringRow = {
@@ -20,7 +21,14 @@ export type DigestLowStockRow = {
   unit: string;
 };
 
+export type DigestSubscriptionRow={name:string;familyName:string;amountCents:number;currency:string;nextPaymentDate:string;daysRemaining:number};
 export type PushDigest = {
+  maintenance?:MaintenanceReminder[];
+  maintenanceCount?:number;
+  warrantyCount?:number;
+  warranties?:Array<{batchId:string;deviceNumber:string|null;warrantyUntil:string;name:string;familyName:string;locationName:string}>;
+  subscriptionCount?: number;
+  subscriptions?: DigestSubscriptionRow[];
   generatedAt: string;
   expiringDays: number;
   expiredCount: number;
@@ -48,7 +56,23 @@ export function maskWebhookUrl(url: string) {
   }
 }
 
-export function buildPushPayload(channel: PushChannel, digest: PushDigest) {
+export function buildPushPayload(channel: PushChannel, digest: PushDigest, topic?: string) {
+  if (channel === "ntfy") {
+    let message = digest.text;
+    if (Buffer.byteLength(message) > 4096) {
+      const suffix = '\n…（摘要过长，请在家藏查看完整内容）';
+      const budget = 4096 - Buffer.byteLength(suffix);
+      message = '';
+      let bytes = 0;
+      for (const character of digest.text) {
+        bytes += Buffer.byteLength(character);
+        if (bytes > budget) break;
+        message += character;
+      }
+      message += suffix;
+    }
+    return { topic, title: digest.title, message };
+  }
   if (channel === "wecom") {
     return {
       msgtype: "markdown",
@@ -90,8 +114,12 @@ export function buildPushPayload(channel: PushChannel, digest: PushDigest) {
       expiredCount: digest.expiredCount,
       expiringCount: digest.expiringCount,
       lowStockCount: digest.lowStockCount,
+      warrantyCount:digest.warrantyCount,
+      maintenanceCount:digest.maintenanceCount||0,
       expiringDays: digest.expiringDays
     },
+    warranties:digest.warranties,
+    maintenance:digest.maintenance,
     expired: digest.expired,
     expiring: digest.expiring,
     lowStock: digest.lowStock,

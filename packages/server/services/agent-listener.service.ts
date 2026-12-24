@@ -2,7 +2,7 @@ import {createServer,type Server} from 'node:http';
 import {createApp,toNodeHandler,defineEventHandler} from 'h3';
 import {agentError,agentSettings} from './agent-access.service';
 import {handleAgentMcp} from './agent-mcp.service';
-import {getAppConfig} from '../utils/runtime-config';
+import templateConfig from '../../../template.config.json' with {type:'json'};
 
 let listener:Server|undefined,activeKey='',lastError='';
 let work=Promise.resolve();
@@ -17,7 +17,7 @@ async function synchronize(){
  const app=createApp().use(defineEventHandler(event=>{
   // This listener exposes only MCP. It never forwards browser routes, APIs or gateway identity headers.
   const path=new URL(event.req.url).pathname;
-  if(path!=='/mcp'&&path!==`${getAppConfig().gatewayPrefix}/mcp`)return new Response('Not Found',{status:404});
+  if(path!=='/mcp'&&path!==`${templateConfig.gatewayPrefix}/mcp`)return new Response('Not Found',{status:404});
   return handleAgentMcp(event);
  }));
  const next=createServer(toNodeHandler(app));next.requestTimeout=15000;next.headersTimeout=10000;

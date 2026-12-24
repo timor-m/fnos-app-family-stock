@@ -1,3 +1,8 @@
+import {resolveLocation,locationPathSql} from './location-tree.service';
+import {recordRecycleEvent} from './trash.service';
+import {initializeStockAsset,parseAssetInput} from "./asset.service";
+import type {AssetInput} from "../../shared/assets";
+import {pageWindow} from "../utils/pagination";
 import {parseMedicineProfile} from "./medicine-profile";
 import {isMedicineDate,type MedicineProfile} from "../../shared/medicine";
 import { createError } from "h3";
@@ -7,6 +12,7 @@ import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
 
 export type ManualStockInInput = {
+  asset?: AssetInput;
   medicine?: MedicineProfile;
   medicineBatchNumber?: string | null;
   productId?: string | null;
@@ -33,6 +39,8 @@ export type ManualStockInInput = {
 };
 
 export type InventoryBatchUpdateInput = {
+  locationId?: string;
+  updateProduct?: boolean;
   categoryId: string;
   storagePlaceId?: string | null;
   name: string;
@@ -200,6 +208,7 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   }
 
   return {
+    asset: parseAssetInput(body.asset),
     medicine: categoryId === "category-medicine" && body.medicine !== undefined ? parseMedicineProfile(body.medicine) : undefined,
     medicineBatchNumber: categoryId === "category-medicine" ? optionalText(body.medicineBatchNumber)?.slice(0,200) : null,
     productId: optionalText(body.productId),
@@ -285,7 +294,9 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
   }
 
   return {
+    updateProduct:body.updateProduct!==false,
     categoryId,
+    locationId: optionalText(body.locationId) || undefined,
     storagePlaceId: optionalText(body.storagePlaceId),
     name,
     brand: optionalText(body.brand),
@@ -309,6 +320,7 @@ export function createManualStockIn(
   options: { manageTransaction?: boolean } = {}
 ) {
   const db = getDatabase();
+  input={...input,locationId:resolveLocation(input.locationId,input.storagePlaceId),storagePlaceId:null};
   const manageTransaction = options.manageTransaction !== false;
   const location = db.prepare(`
     SELECT 1
@@ -324,18 +336,6 @@ export function createManualStockIn(
     });
   }
 
-  let storagePlaceId: string | null = input.storagePlaceId ?? null;
-  if (storagePlaceId) {
-    const place = db.prepare(`
-      SELECT 1
-      FROM storage_places
-      WHERE id = ? AND location_id = ?
-    `).get(storagePlaceId, input.locationId);
-    if (!place) {
-      storagePlaceId = null;
-    }
-  }
-
   let existingProductId: string | null = null;
   if (input.productId) {
     const existing = db.prepare(`
@@ -343,6 +343,7 @@ export function createManualStockIn(
       FROM products
       WHERE id = ? AND family_id = ? AND deleted_at IS NULL
     `).get(input.productId, input.familyId) as { id: string } | undefined;
+    if (!existing && input.barcode) throw createError({statusCode:404,statusMessage:"该商品已不可用"});
     if (existing) {
       existingProductId = existing.id;
     }
@@ -360,6 +361,7 @@ export function createManualStockIn(
   if (existingProductId && input.categoryId !== 'category-medicine' && db.prepare('SELECT 1 FROM medicine_lots l JOIN inventory_batches b ON b.id=l.batch_id WHERE b.product_id=?').get(existingProductId)) {
     throw createError({statusCode:409,statusMessage:'此商品已有药品生命周期记录，补货时不能改变品类'});
   }
+  if(existingProductId && input.categoryId==='category-medicine' && db.prepare('SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id WHERE b.product_id=? AND a.managed=1').get(existingProductId)) throw createError({statusCode:409,statusMessage:'已有单件设备档案，不能直接改为药品管理'});
   const productId = existingProductId || createId("product");
   const batchId = createId("batch");
   const transactionId = createId("txn");
@@ -369,31 +371,11 @@ export function createManualStockIn(
   }
   try {
     if (existingProductId) {
-      db.prepare(`
-        UPDATE products
-        SET category_id = ?,
-            name = ?,
-            brand = COALESCE(?, brand),
-            barcode = COALESCE(?, barcode),
-            specification = COALESCE(?, specification),
-            ingredients = COALESCE(?, ingredients),
-            default_unit = ?,
-            low_stock_threshold = COALESCE(?, low_stock_threshold),
-            cover_image_id = COALESCE(?, cover_image_id),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(
-        input.categoryId,
-        input.name,
-        input.brand ?? null,
-        input.barcode ?? null,
-        input.specification ?? null,
-        input.ingredients ?? null,
-        input.unit,
-        input.lowStockThreshold ?? null,
-        input.coverImageId ?? null,
-        productId
-      );
+      const existing=db.prepare("SELECT category_id,name,barcode FROM products WHERE id=? AND family_id=? AND deleted_at IS NULL").get(productId,input.familyId);
+      if (!existing || existing.category_id!==input.categoryId || (input.barcode && (existing.barcode!==input.barcode || existing.name!==input.name))) {
+        throw createError({statusCode:409,statusMessage:"商品信息不一致，请查询条码并选择同款补货"});
+      }
+      if(input.coverImageId) db.prepare("UPDATE products SET cover_image_id=? WHERE id=? AND cover_image_id IS NULL").run(input.coverImageId,productId);
     } else {
       db.prepare(`
         INSERT INTO products (
@@ -418,16 +400,15 @@ export function createManualStockIn(
 
     db.prepare(`
       INSERT INTO inventory_batches (
-        id, product_id, location_id, storage_place_id, current_quantity, unit,
+        id, product_id, location_id, current_quantity, unit,
         purchased_at, production_date, shelf_life_value, shelf_life_unit,
         expiration_date, unit_price, channel
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       batchId,
       productId,
       input.locationId,
-      storagePlaceId,
       input.quantity,
       input.unit,
       input.purchasedAt ?? null,
@@ -463,6 +444,7 @@ export function createManualStockIn(
         db.prepare('INSERT INTO medicine_profiles(product_id,data_json) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data_json=excluded.data_json').run(productId,JSON.stringify(profile));
       }
     }
+    if (input.asset && (input.asset.managed || Object.entries(input.asset).some(([key,value])=>!['managed','status'].includes(key)&&Boolean(value)))) initializeStockAsset(user,batchId,input.asset);
     if (manageTransaction) {
       db.exec("COMMIT");
     }
@@ -518,6 +500,9 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       const original=db.prepare('SELECT b.unit,c.system_key AS category FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=?').get(batchId) as {unit:string;category:string};
       if (input.unit!==original.unit || input.categoryId!=='category-medicine') throw createError({statusCode:409,statusMessage:'已建立药品包装记录，不能直接改变品类或库存单位'});
     }
+    if (input.categoryId==='category-medicine' && db.prepare('SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id WHERE b.product_id=? AND a.managed=1').get(batch.productId)) throw createError({statusCode:409,statusMessage:'已有单件设备档案，不能直接改为药品管理'});
+    const deviceDates=db.prepare('SELECT started_at AS startedAt,ended_at AS endedAt FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId) as {startedAt:string|null;endedAt:string|null}|undefined;
+    if(input.purchasedAt&&deviceDates&&((deviceDates.startedAt&&input.purchasedAt>deviceDates.startedAt)||(deviceDates.endedAt&&input.purchasedAt>deviceDates.endedAt))) throw createError({statusCode:400,statusMessage:'购买日期不能晚于设备启用或结束日期'});
     const category = db.prepare("SELECT 1 FROM category_templates WHERE id = ?").get(input.categoryId);
     if (!category) {
       throw createError({
@@ -526,19 +511,11 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       });
     }
 
-    let storagePlaceId: string | null = input.storagePlaceId ?? null;
-    if (storagePlaceId) {
-      const place = db.prepare(`
-        SELECT 1
-        FROM storage_places
-        WHERE id = ? AND location_id = ?
-      `).get(storagePlaceId, batch.locationId);
-      if (!place) {
-        storagePlaceId = null;
-      }
-    }
+    const locationId=resolveLocation(input.locationId||batch.locationId,input.storagePlaceId);
+    if(!db.prepare('SELECT 1 FROM locations WHERE id=? AND family_id=?').get(locationId,batch.familyId))throw createError({statusCode:404,statusMessage:'位置不存在'});
+    if(deviceDates&&locationId!==batch.locationId)throw createError({statusCode:409,statusMessage:'请在设备详情中移动设备，以保留位置变更记录'});
 
-    db.prepare(`
+    if(input.updateProduct!==false) db.prepare(`
       UPDATE products
       SET category_id = ?,
           name = ?,
@@ -562,7 +539,7 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
 
     db.prepare(`
       UPDATE inventory_batches
-      SET storage_place_id = ?,
+      SET location_id = ?,
           unit = ?,
           purchased_at = ?,
           production_date = ?,
@@ -574,7 +551,7 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
-      storagePlaceId,
+      locationId,
       input.unit,
       input.purchasedAt ?? null,
       input.productionDate ?? null,
@@ -680,7 +657,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         b.product_id AS productId,
         p.family_id AS familyId,
         b.location_id AS locationId,
-        b.storage_place_id AS storagePlaceId,
+        NULL AS storagePlaceId,
         b.current_quantity AS currentQuantity,
         b.unit,
         b.purchased_at AS purchasedAt,
@@ -695,7 +672,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
       JOIN products p ON p.id = b.product_id
       JOIN family_members fm
         ON fm.family_id = p.family_id AND fm.user_id = ?
-      WHERE b.id = ?
+      WHERE b.id = ? AND p.deleted_at IS NULL
     `).get(user.id, batchId) as BatchOperationRow | undefined;
 
     if (!batch) {
@@ -703,6 +680,9 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         statusCode: 404,
         statusMessage: "库存批次不存在"
       });
+    }
+    if (db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId)) {
+      throw createError({statusCode:409,statusMessage:'请在设备详情中逐件变更状态或移动位置'});
     }
     if (!options.medicineLifecycle && db.prepare("SELECT 1 FROM inventory_batches b JOIN products p ON p.id=b.product_id JOIN category_templates c ON c.id=p.category_id WHERE b.id=? AND c.system_key='medicine'").get(batchId)) {
       throw createError({statusCode:409,statusMessage:'请在药品详情中确认实际包装，并记录使用、清理或移动包装'});
@@ -777,7 +757,8 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
       `).run(resultingQuantity, depletedStatus, batch.batchId);
 
       if (input.operationType === "transfer") {
-        if (input.toLocationId === batch.locationId) {
+        const toLocationId=resolveLocation(input.toLocationId,input.toStoragePlaceId);
+        if (toLocationId === batch.locationId) {
           throw createError({
             statusCode: 400,
             statusMessage: "目标地点不能与当前地点相同"
@@ -788,7 +769,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           SELECT 1
           FROM locations
           WHERE id = ? AND family_id = ?
-        `).get(input.toLocationId, batch.familyId);
+        `).get(toLocationId, batch.familyId);
         if (!destination) {
           throw createError({
             statusCode: 404,
@@ -796,31 +777,18 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           });
         }
 
-        let toStoragePlaceId: string | null = input.toStoragePlaceId ?? null;
-        if (toStoragePlaceId) {
-          const place = db.prepare(`
-            SELECT 1
-            FROM storage_places
-            WHERE id = ? AND location_id = ?
-          `).get(toStoragePlaceId, input.toLocationId);
-          if (!place) {
-            toStoragePlaceId = null;
-          }
-        }
-
         destinationBatchId = createId("batch");
         db.prepare(`
           INSERT INTO inventory_batches (
-            id, product_id, location_id, storage_place_id, current_quantity, unit,
+            id, product_id, location_id, current_quantity, unit,
             purchased_at, production_date, shelf_life_value, shelf_life_unit,
             expiration_date, unit_price, channel, status
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
         `).run(
           destinationBatchId,
           batch.productId,
-          input.toLocationId,
-          toStoragePlaceId,
+          toLocationId,
           input.quantity,
           batch.unit,
           batch.purchasedAt,
@@ -832,6 +800,8 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           batch.channel
         );
 
+        db.prepare(`INSERT INTO inventory_assets(batch_id,origin_batch_id,managed,warranty_start,warranty_until,warranty_provider,warranty_notes)
+          SELECT ?,origin_batch_id,0,warranty_start,warranty_until,warranty_provider,warranty_notes FROM inventory_assets WHERE batch_id=? AND managed=0`).run(destinationBatchId,batchId);
         const outTransactionId = createId("txn");
         const inTransactionId = createId("txn");
         db.prepare(`
@@ -848,7 +818,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           input.quantity,
           batch.unit,
           batch.locationId,
-          input.toLocationId,
+          toLocationId,
           input.reason,
           user.id
         );
@@ -866,7 +836,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
           input.quantity,
           batch.unit,
           batch.locationId,
-          input.toLocationId,
+          toLocationId,
           input.reason,
           user.id
         );
@@ -922,12 +892,13 @@ export function undoStockConsumption(batchId: string, transactionId: string, use
       JOIN category_templates c ON c.id=p.category_id
       JOIN family_members fm ON fm.family_id=t.family_id AND fm.user_id=?
       WHERE t.id=? AND t.batch_id=? AND t.operator_user_id=?
-        AND t.transaction_type='consume' AND c.system_key!='medicine'
+        AND p.deleted_at IS NULL AND t.transaction_type='consume' AND c.system_key!='medicine'
     `).get(user.id,transactionId,batchId,user.id) as {
       quantity:number;unit:string;familyId:string;productId:string;currentQuantity:number;
       locationId:string;status:string;transactionOrder:number
     } | undefined;
     if (!row) throw createError({statusCode:404,statusMessage:'可撤销的消耗记录不存在'});
+    if (db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId)) throw createError({statusCode:409,statusMessage:'设备已开启单件管理，请在设备详情中纠正状态'});
     const latest = db.prepare('SELECT rowid AS n FROM inventory_transactions WHERE batch_id=? ORDER BY rowid DESC LIMIT 1').get(batchId) as {n:number};
     if(latest.n!==row.transactionOrder || !['active','depleted'].includes(row.status))
       throw createError({statusCode:409,statusMessage:'库存已有后续操作，无法撤销这次消耗，请刷新后核对'});
@@ -941,14 +912,27 @@ export function undoStockConsumption(batchId: string, transactionId: string, use
   } catch(error) { db.exec('ROLLBACK'); throw error; }
 }
 
-export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string) {
+type HistoryPageOptions = { page?: number; pageSize?: number; q?: string };
+type HistoryPage = { items: InventoryHistoryRow[]; total: number; page: number; pageSize: number };
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId: string | undefined, options: HistoryPageOptions): HistoryPage;
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string): InventoryHistoryRow[];
+export function getInventoryHistory(user: RequestUser, familyId: string, locationId?: string, options?: HistoryPageOptions): HistoryPage | InventoryHistoryRow[] {
   const db = getDatabase();
   if (!getFamilyRole(user, familyId)) {
-    return [];
+    if (!options) return [];
+    const { offset, ...pagination } = pageWindow(0, options.page, options.pageSize);
+    return { items: [], ...pagination };
   }
 
-  const locationFilter = locationId ? "AND b.location_id = ?" : "";
-  const rows = db.prepare(`
+  const params: Array<string | number> = [familyId];
+  const filters: string[] = [];
+  if (locationId) { filters.push("AND b.location_id = ?"); params.push(locationId); }
+  const q = options?.q?.trim().toLowerCase().slice(0, 200);
+  if (q) {
+    filters.push("AND (" + ["p.name", "p.brand", "c.name", "from_location.name", "to_location.name", "operator.display_name", "tx.operator_user_id", "tx.reason"].map(column => `INSTR(LOWER(COALESCE(${column}, '')), ?) > 0`).join(" OR ") + ")");
+    params.push(...Array(8).fill(q));
+  }
+  const query = `
     SELECT
       tx.id AS transactionId,
       tx.transaction_type AS transactionType,
@@ -967,9 +951,9 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
       c.name AS categoryName,
       c.system_key AS categoryKey,
       tx.from_location_id AS fromLocationId,
-      from_location.name AS fromLocationName,
+      ${locationPathSql('from_location')} AS fromLocationName,
       tx.to_location_id AS toLocationId,
-      to_location.name AS toLocationName,
+      ${locationPathSql('to_location')} AS toLocationName,
       b.expiration_date AS expirationDate,
       b.unit_price AS unitPrice,
       b.channel
@@ -982,7 +966,7 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
         FROM inventory_transactions terminal
         WHERE terminal.batch_id = b.id
           AND terminal.transaction_type IN ('consume', 'discard', 'transfer_out', 'adjust')
-        ORDER BY terminal.occurred_at DESC, terminal.created_at DESC
+        ORDER BY terminal.occurred_at DESC, terminal.created_at DESC, terminal.rowid DESC
         LIMIT 1
       )
     LEFT JOIN (
@@ -1002,14 +986,90 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
       AND p.deleted_at IS NULL
       AND b.status IN ('depleted', 'discarded')
       AND tx.id IS NOT NULL
-      ${locationFilter}
-    ORDER BY tx.occurred_at DESC, tx.created_at DESC
-  `).all(...(locationId ? [familyId, locationId] : [familyId])) as InventoryHistoryRow[];
+      ${filters.join(" ")}
+  `;
+  const total = options ? Number((db.prepare(`SELECT COUNT(*) AS total FROM (${query})`).get(...params) as { total: number }).total) : 0;
+  const { offset, ...pagination } = pageWindow(total, options?.page, options?.pageSize);
+  const rows = db.prepare(query + " ORDER BY tx.occurred_at DESC, tx.created_at DESC, tx.rowid DESC" + (options ? " LIMIT ? OFFSET ?" : ""))
+    .all(...params, ...(options ? [pagination.pageSize, offset] : [])) as InventoryHistoryRow[];
 
-  return rows.map((row) => ({
+  const items = rows.map((row) => ({
     ...row,
     initialQuantity: Number(row.initialQuantity),
     currentQuantity: Number(row.currentQuantity),
     unitPrice: row.unitPrice === null ? null : Number(row.unitPrice)
   }));
+  return options ? { items, ...pagination } : items;
+}
+
+
+// Retain batches and media for audit and backups while hiding this product everywhere.
+export function deleteInventoryProduct(batchId: string, user: RequestUser) {
+  const db = getDatabase();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = archiveProduct(batchId, user);
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function archiveProduct(batchId: string, user:RequestUser) {
+    const db = getDatabase();
+    const product = db.prepare(`
+      SELECT p.id, p.family_id AS familyId, b.unit, b.location_id AS locationId
+      FROM inventory_batches b JOIN products p ON p.id=b.product_id
+      JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+      WHERE b.id=?
+    `).get(user.id, batchId) as {id:string;familyId:string;unit:string;locationId:string}|undefined;
+    if (!product) throw createError({statusCode:404,statusMessage:"物品不存在"});
+    const changed = db.prepare("UPDATE products SET deleted_at=CURRENT_TIMESTAMP,deleted_by=?,trash_revision=trash_revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL").run(user.id,product.id).changes;
+    if (changed) {
+      db.prepare(`INSERT INTO inventory_transactions
+        (id,family_id,product_id,batch_id,transaction_type,quantity,unit,from_location_id,reason,operator_user_id)
+        VALUES(?,?,?,?,'adjust',0,?,?,?,?)`)
+        .run(createId("txn"),product.familyId,product.id,batchId,product.unit,product.locationId,"删除误录物品（隐藏全部批次，保留原始记录）",user.id);
+    }
+    const row=db.prepare('SELECT trash_revision revision,name FROM products WHERE id=?').get(product.id) as {revision:number;name:string};
+    if(changed)recordRecycleEvent(user,'inventory',product.id,'delete',{name:row.name,revision:row.revision});
+    return {productId:product.id,trash:{kind:'inventory' as const,id:product.id,revision:row.revision}};
+}
+
+type BatchSelection = {id:string;quantity:unknown;locationId:unknown;unit:unknown;batchCount:unknown};
+export function changeInventoryList(user: RequestUser, familyId:string, items:BatchSelection[], target?:Record<string,unknown>) {
+  const db=getDatabase();
+  const conflict=()=>createError({statusCode:409,statusMessage:'库存已变化或所选范围不完整，请刷新后重选'});
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const item of items) {
+      if (target) {
+        const batch = db.prepare(`SELECT b.current_quantity quantity,b.location_id locationId,b.unit FROM inventory_batches b
+          JOIN products p ON p.id=b.product_id JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+          WHERE b.id=? AND p.family_id=? AND p.deleted_at IS NULL`).get(user.id,item.id,familyId);
+        if (!batch || batch.quantity!==item.quantity || batch.locationId!==item.locationId || batch.unit!==item.unit) throw conflict();
+        const input=parseStockOperationInput({operationType:'transfer',quantity:batch.quantity,reason:'批量转移',
+          toLocationId:target.toLocationId,toStoragePlaceId:target.toStoragePlaceId});
+        applyStockOperation(item.id,input,user,{manageTransaction:false});
+      } else {
+        // A summary row must cover the entire product, including all locations and units.
+        const group=db.prepare(`SELECT MIN(b.id) batchId, COUNT(*) batches, ROUND(SUM(b.current_quantity),9) quantity,
+          MIN(b.unit) unit,COUNT(DISTINCT b.unit) units,MAX(COALESCE(a.managed,0)) managed
+          FROM inventory_batches b JOIN products p ON p.id=b.product_id
+          JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=?
+          JOIN category_templates c ON c.id=p.category_id LEFT JOIN inventory_assets a ON a.batch_id=b.id
+          WHERE p.id=? AND p.family_id=? AND p.deleted_at IS NULL AND c.system_key!='medicine'
+          AND b.status='active' AND b.current_quantity>0`).get(user.id,item.id,familyId);
+        if (!group?.batchId || group.managed || group.units!==1 || group.unit!==item.unit ||
+            group.batches!==item.batchCount || group.quantity!==item.quantity) throw conflict();
+        archiveProduct(String(group.batchId),user);
+      }
+    }
+    db.exec('COMMIT');
+  } catch(error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }

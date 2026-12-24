@@ -160,6 +160,13 @@ class OcrJobRunner {
     let pipelineFinished = false;
     db.exec("BEGIN IMMEDIATE");
     try {
+      const current = db.prepare(`
+        SELECT 1 FROM processing_jobs j JOIN media_assets m ON m.id=j.image_id
+        JOIN intake_drafts d ON d.id=j.intake_id
+        WHERE j.id=? AND j.status='processing' AND m.id=? AND d.status NOT IN ('completed','cancelled')
+      `).get(job.id,job.imageId);
+      if (!current) { db.exec("COMMIT"); return; }
+
       db.prepare(`
         INSERT INTO ocr_results (
           id, job_id, image_id, engine, model_version, lines_json, elapsed_ms, raw_json
@@ -261,6 +268,13 @@ class OcrJobRunner {
     let pipelineFinished = false;
     db.exec("BEGIN IMMEDIATE");
     try {
+      const current = db.prepare(`
+        SELECT 1 FROM processing_jobs j JOIN media_assets m ON m.id=j.image_id
+        JOIN intake_drafts d ON d.id=j.intake_id
+        WHERE j.id=? AND j.status='processing' AND m.id=? AND d.status NOT IN ('completed','cancelled')
+      `).get(job.id,job.imageId);
+      if (!current) { db.exec("COMMIT"); return; }
+
       db.prepare(`
         UPDATE processing_jobs
         SET
@@ -354,7 +368,7 @@ class OcrJobRunner {
       SELECT
         SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
         SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
-        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+        SUM(CASE WHEN status = 'failed' AND finished_at >= datetime('now', '-24 hours') THEN 1 ELSE 0 END) AS failed
       FROM processing_jobs
       WHERE job_type = 'ocr'
     `).get() as { queued: number | null; processing: number | null; failed: number | null };

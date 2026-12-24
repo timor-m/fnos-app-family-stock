@@ -5,7 +5,7 @@ const { db } = vi.hoisted(() => ({ db: { value: null as any } }));
 vi.mock('../../packages/server/database/client', () => ({getDatabase:()=>db.value}));
 vi.mock('../../packages/server/utils/runtime-config', () => ({getAppConfig:()=>({aiProvider:'deepseek',aiEnabled:false,aiTimeoutSeconds:30,aiMaxRetries:1})}));
 vi.mock('../../packages/server/services/ai-secret.service', () => ({encryptAiSecret:(s:string)=>s ? `encrypted:${s}` : '',decryptAiSecret:(s:string)=>s.replace(/^encrypted:/,'')}));
-import { getPublicAiSettings, getResolvedAiSettings, updateAiSettings, listAiModels } from '../../packages/server/services/ai-settings.service';
+import { getPublicAiSettings, getResolvedAiSettings, updateAiSettings, listAiModels, getAiStatistics } from '../../packages/server/services/ai-settings.service';
 beforeEach(()=>{ db.value?.close(); db.value=new DatabaseSync(':memory:'); db.value.exec(`CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,value_json TEXT,updated_at TEXT); CREATE TABLE ai_extraction_runs(status TEXT,total_tokens INTEGER,created_at TEXT);`); });
 const profile=(id:string,model='model')=>({id,name:id,provider:'custom',baseUrl:'https://example.test/v1',model,apiKey:'secret',timeoutSeconds:600,maxRetries:1});
 it('supports same-provider independent connections, encrypted secrets and default selection',()=>{
@@ -68,4 +68,10 @@ it('rejects invalid headers and prevents saved header secrets from following ren
   const fetcher=vi.spyOn(globalThis,'fetch');fetcher.mockClear();
   await expect(listAiModels({...result.profiles[0],baseUrl:'https://another.test/v1'})).rejects.toThrow('需重新填写');
   expect(fetcher).not.toHaveBeenCalled();
+});
+it('uses the Asia/Shanghai month boundary for AI statistics',()=>{
+  db.value.prepare("INSERT INTO ai_extraction_runs(status,total_tokens,created_at) VALUES('completed',100,datetime('now','+8 hours','start of month','-8 hours','-1 second'))").run();
+  db.value.prepare("INSERT INTO ai_extraction_runs(status,total_tokens,created_at) VALUES('completed',200,datetime('now','+8 hours','start of month','-8 hours','+1 second'))").run();
+  db.value.prepare("INSERT INTO ai_extraction_runs(status,total_tokens,created_at) VALUES('failed',300,datetime('now','+8 hours','start of month','-8 hours','+2 seconds'))").run();
+  expect(getAiStatistics()).toEqual({totalCalls:2,successfulCalls:1,failedCalls:1,totalTokens:500});
 });
