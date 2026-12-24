@@ -276,6 +276,11 @@ it('loads members using the managed family role instead of the inventory family 
  expect(calls('families/family-b/members')).toHaveLength(1);
 });
 
+it('keeps the desktop family selector visible on the wardrobe page',async()=>{
+ mockApi();const {wrapper}=await setup('/wardrobe',true);
+ expect(wrapper.get('.family-field').text()).toContain('当前家庭');expect(wrapper.get('.family-field [aria-label="选择家庭"]').exists()).toBe(true);
+});
+
 it('renders the private wardrobe without requiring a family or showing family pages',async()=>{
  mockApi(path=>path==='families'?[]:undefined);const {wrapper}=await setup('/wardrobe');
  expect(wrapper.find('wardrobe-page-stub').exists()).toBe(true);expect(wrapper.text()).not.toContain('请先创建家庭');

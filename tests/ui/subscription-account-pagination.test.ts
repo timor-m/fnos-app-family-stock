@@ -25,13 +25,13 @@ it('loads subscription pages and keeps total monthly costs independent of the cu
  vi.mocked(request).mockResolvedValueOnce({ok:true}).mockResolvedValueOnce(subscriptions([item()],{total:20,page:1}));await w.get('[aria-label="删除订阅 末页会员"]').trigger('click');await flushPromises();
  expect(w.findComponent(ListPagination).props('page')).toBe(1);expect(w.text()).toContain('第一页会员');
 });
-it('resets subscription status to page one and ignores an older page response',async()=>{
+it('resets subscription category to page one and ignores an older page response',async()=>{
  vi.mocked(request).mockResolvedValueOnce(subscriptions());const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
  let resolve!:(value:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));await loadNext(w);
- vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','all');await flushPromises();
- expect(query().get('page')).toBe('1');expect(query().get('status')).toBe('all');expect(w.find('[aria-label="搜索订阅"]').exists()).toBe(true);resolve(subscriptions([item('old','过期响应')],{page:2}));await flushPromises();
+ vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','ai');await flushPromises();
+ expect(query().get('page')).toBe('1');expect(query().get('categoryKey')).toBe('ai');expect(w.find('[aria-label="搜索订阅"]').exists()).toBe(true);resolve(subscriptions([item('old','过期响应')],{page:2}));await flushPromises();
  expect(w.text()).toContain('搜索结果');expect(w.text()).not.toContain('过期响应');
- vi.mocked(request).mockResolvedValueOnce(subscriptions([],{total:0,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','cancelled');await flushPromises();expect(query().get('status')).toBe('cancelled');expect(query().get('page')).toBe('1');
+ vi.mocked(request).mockResolvedValueOnce(subscriptions([],{total:0,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','entertainment');await flushPromises();expect(query().get('categoryKey')).toBe('entertainment');expect(query().get('page')).toBe('1');
 });
 it('opens an authorized external edit request even when its subscription is outside the current page',async()=>{
  vi.mocked(request).mockResolvedValueOnce(subscriptions()).mockResolvedValueOnce(item('off-page','另一页的会员'));
@@ -53,7 +53,7 @@ it('filters account records before pagination and rejects delayed page results',
  vi.mocked(request).mockResolvedValueOnce(accounts([],{total:0,page:1}));w.findComponent(FormSelect).vm.$emit('update:modelValue','disabled');await flushPromises();expect(query().get('status')).toBe('disabled');expect(query().get('page')).toBe('1');
 });
 
-it('appends mobile subscriptions and clears accumulated rows on refresh or status changes',async()=>{
+it('appends mobile subscriptions and clears accumulated rows on refresh or category changes',async()=>{
  vi.spyOn(window,'matchMedia').mockReturnValue({matches:true} as MediaQueryList);
  vi.mocked(request).mockResolvedValueOnce(subscriptions());
  const w=mount(SubscriptionsPage,{...options,props:{familyId:'family',canManage:true}});wrappers.push(w);await flushPromises();
@@ -64,6 +64,6 @@ it('appends mobile subscriptions and clears accumulated rows on refresh or statu
  await (w.vm as unknown as {refresh:()=>Promise<void>}).refresh();await flushPromises();
  expect(query().get('page')).toBe('1');expect(w.text()).not.toContain('末页会员');
  vi.mocked(request).mockResolvedValueOnce(subscriptions([item('match','搜索结果')],{total:1}));
- w.findComponent(FormSelect).vm.$emit('update:modelValue','all');await flushPromises();
- expect(query().get('page')).toBe('1');expect(w.text()).toContain('搜索结果');expect(w.text()).not.toContain('第一页会员');
+ w.findComponent(FormSelect).vm.$emit('update:modelValue','ai');await flushPromises();
+ expect(query().get('page')).toBe('1');expect(query().get('categoryKey')).toBe('ai');expect(w.text()).toContain('搜索结果');expect(w.text()).not.toContain('第一页会员');
 });

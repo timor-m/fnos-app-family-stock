@@ -34,6 +34,7 @@ export type ManualStockInInput = {
   expirationDate?: string | null;
   unitPrice?: number | null;
   channel?: string | null;
+  trackingMode?: 'stock' | 'record';
   lowStockThreshold?: number | null;
   coverImageId?: string | null;
 };
@@ -55,6 +56,7 @@ export type InventoryBatchUpdateInput = {
   expirationDate?: string | null;
   unitPrice?: number | null;
   channel?: string | null;
+  trackingMode?: 'stock' | 'record';
   lowStockThreshold?: number | null;
 };
 
@@ -128,6 +130,13 @@ function optionalText(value: unknown) {
 
   const trimmed = value.trim();
   return trimmed || null;
+}
+
+function trackingMode(value:unknown,categoryId:string):'stock'|'record'|undefined {
+  if(value===undefined)return categoryId==='category-medicine'?'stock':undefined;
+  if(value!=='stock'&&value!=='record')throw createError({statusCode:400,statusMessage:'记录方式无效'});
+  if(value==='record'&&categoryId==='category-medicine')throw createError({statusCode:400,statusMessage:'药品请使用消耗与包装管理'});
+  return value;
 }
 
 function validateDate(value: string | null, fieldName: string) {
@@ -230,6 +239,7 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
     expirationDate,
     unitPrice,
     channel: optionalText(body.channel),
+    trackingMode:trackingMode(body.trackingMode,categoryId),
     lowStockThreshold,
     coverImageId: optionalText(body.coverImageId)
   };
@@ -310,6 +320,7 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
     expirationDate,
     unitPrice,
     channel: optionalText(body.channel),
+    trackingMode:trackingMode(body.trackingMode,categoryId),
     lowStockThreshold
   };
 }
@@ -380,9 +391,9 @@ export function createManualStockIn(
       db.prepare(`
         INSERT INTO products (
           id, family_id, category_id, name, brand, barcode,
-          specification, ingredients, default_unit, low_stock_threshold, cover_image_id
+          specification, ingredients, default_unit, low_stock_threshold, cover_image_id, tracking_mode
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         productId,
         input.familyId,
@@ -393,8 +404,9 @@ export function createManualStockIn(
         input.specification ?? null,
         input.ingredients ?? null,
         input.unit,
-        input.lowStockThreshold ?? null,
-        input.coverImageId ?? null
+        input.trackingMode==='record'?null:input.lowStockThreshold ?? null,
+        input.coverImageId ?? null,
+        input.trackingMode ?? 'stock'
       );
     }
 
@@ -523,7 +535,8 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
           specification = ?,
           ingredients = ?,
           default_unit = ?,
-          low_stock_threshold = ?,
+          low_stock_threshold = CASE WHEN COALESCE(?,tracking_mode)='record' THEN NULL ELSE ? END,
+          tracking_mode = COALESCE(?,tracking_mode),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
@@ -533,7 +546,9 @@ export function updateInventoryBatchInfo(batchId: string, input: InventoryBatchU
       input.specification ?? null,
       input.ingredients ?? null,
       input.unit,
+      input.trackingMode ?? null,
       input.lowStockThreshold ?? null,
+      input.trackingMode ?? null,
       batch.productId
     );
 
@@ -681,6 +696,7 @@ export function applyStockOperation(batchId: string, input: StockOperationInput,
         statusMessage: "库存批次不存在"
       });
     }
+    if(input.operationType!=='transfer'&&db.prepare("SELECT 1 FROM products WHERE id=? AND tracking_mode='record'").get(batch.productId))throw createError({statusCode:409,statusMessage:'此物品仅记录位置，请在编辑资料中切换为消耗补货后操作'});
     if (db.prepare('SELECT 1 FROM inventory_assets WHERE batch_id=? AND managed=1').get(batchId)) {
       throw createError({statusCode:409,statusMessage:'请在设备详情中逐件变更状态或移动位置'});
     }

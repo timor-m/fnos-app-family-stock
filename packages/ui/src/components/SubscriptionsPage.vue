@@ -105,7 +105,7 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
  <section class="subscriptions-page" aria-label="订阅与会员管理">
   <header class="subscription-heading">
    <p class="subscription-total" title="按付费周期折算，各币种分别统计"><span>月均费用</span><strong>{{monthlyTotals||'—'}}</strong></p>
-   <div class="subscription-toolbar"><RouterLink class="secondary-action" to="/expenses"><BarChart3 :size="16"/>费用统计</RouterLink><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button><FormSelect v-model="filter" :disabled="busy" aria-label="订阅状态" :options="[{value:'active',label:'使用中'},{value:'cancelled',label:'已取消'},{value:'all',label:'全部'}]"/></div>
+   <div class="subscription-toolbar"><RouterLink class="secondary-action subscription-expense-link" to="/expenses"><BarChart3 :size="16"/>费用统计</RouterLink><button v-if="canManage" class="primary-button subscription-create" type="button" :disabled="busy" @click="edit(null)"><Plus :size="16"/>新增订阅</button></div>
   </header>
   <SubscriptionInsights ref="insights" :family-id="familyId" :can-manage="canManage" @category="category=$event" @changed="load();emit('changed')"/>
   <div class="subscription-filters"><FormSelect v-model="category" aria-label="订阅分类筛选" :options="[{value:'all',label:'全部分类'},...subscriptionCategories]"/><label class="subscription-search"><Search :size="15"/><input v-model="search" type="search" aria-label="搜索订阅" placeholder="搜索名称或备注" @keydown.enter.prevent="resetList"/><button type="button" @click="resetList">搜索</button></label></div>
@@ -168,9 +168,8 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
 .subscription-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;min-width:0}
 .subscription-heading button{flex-shrink:0;display:flex;align-items:center;gap:6px}
 .subscription-total{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;flex:1;min-width:0;margin:0;font-size:14px;line-height:1.6}.subscription-total>span{font-size:12px;color:var(--muted);white-space:nowrap}.subscription-total>strong{min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.muted{font-size:12px;line-height:1.6;color:var(--muted);margin:4px 0}
-.subscription-toolbar{display:flex;align-items:center;gap:8px;flex:none}.subscription-toolbar>.form-select{width:112px;height:var(--filter-control-height)}
+.subscription-toolbar{display:flex;align-items:center;gap:8px;flex:none}.subscription-expense-link{text-decoration:none}
 .subscription-toolbar :is(.secondary-action,.primary-button){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:var(--filter-control-height);min-height:var(--filter-control-height)}
-.subscription-toolbar :deep(.form-select-trigger){box-sizing:border-box;height:var(--filter-control-height);min-height:var(--filter-control-height)}
 
 .subscription-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:14px}
 .subscription-empty{background:var(--surface);border:1px dashed var(--line);border-radius:12px;padding:36px 16px;text-align:center;color:var(--muted);font-size:13px}

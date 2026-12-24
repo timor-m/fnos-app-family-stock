@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TrackingModeField from './TrackingModeField.vue';
 import { computed, ref, watch } from "vue";
 import { CheckCircle2, LoaderCircle, TriangleAlert } from "@lucide/vue";
 import ChannelField from "./form/ChannelField.vue";
@@ -30,6 +31,7 @@ type InventoryEditForm = {
   expirationDate: string;
   unitPrice: string;
   channel: string;
+  trackingMode?:'stock'|'record';
   lowStockThreshold: string;
 };
 
@@ -125,7 +127,8 @@ function onPurchaseToggle(event: Event) {
           <input v-model.trim="form.specification" maxlength="80" placeholder="例如：20粒装" />
         </FormField>
         <UnitField v-model="form.unit" required span />
-        <FormField label="低库存提醒" span>
+        <TrackingModeField v-if="selectedCategory?.key!=='medicine'" v-model="form.trackingMode" />
+        <FormField v-if="form.trackingMode!=='record'" label="低库存提醒" span>
               <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="少于此数量时提醒补货" />
             </FormField>
             <FormField label="配料表 / 标签信息" span>

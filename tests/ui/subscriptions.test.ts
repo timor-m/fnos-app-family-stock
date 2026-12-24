@@ -36,7 +36,7 @@ it('keeps the saved identity after an upload error so retries cannot duplicate t
 it('shows read-only family members no mutation controls and keeps currency totals separate',async()=>{
  const w=await setup(false,[item(),item({id:'usd',currency:'USD',amountCents:12000,cycle:'yearly'}),item({id:'cancelled',status:'cancelled',amountCents:999999})]);
  expect(w.text()).toContain('CNY 29.90 / USD 10.00');expect(w.find('.subscription-create').exists()).toBe(false);expect(w.find('.subscription-actions').exists()).toBe(false);expect(w.text()).toContain('联系家庭管理员');
- expect(w.findAll('.subscription-card')).toHaveLength(2);vi.mocked(request).mockResolvedValueOnce(list([]));w.findComponent(FormSelect).vm.$emit('update:modelValue','cancelled');await flushPromises();expect(w.findAll('.subscription-card')).toHaveLength(0);
+ expect(w.findAll('.subscription-card')).toHaveLength(2);expect(w.find('[aria-label="订阅状态"]').exists()).toBe(false);
 });
 it('cannot let a delayed response reveal the previous family after switching',async()=>{
  let resolve!:(value:unknown)=>void;vi.mocked(request).mockReturnValueOnce(new Promise(r=>{resolve=r;}));
@@ -142,10 +142,11 @@ it('calculates subscription renewal boundaries from calendar dates without a bro
  expect(subscriptionDays('2027-01-01','2026-12-31')).toBe(1);expect(subscriptionDays('2026-12-30','2026-12-31')).toBe(-1);expect(subscriptionDays('2026-12-31','2026-12-31')).toBe(0);expect(subscriptionDays('invalid','2026-12-31')).toBeNull();
 });
 
-it('keeps the subscription summary compact with the status filter alongside and no repeated introduction',async()=>{
+it('keeps the subscription summary compact without a status filter or repeated introduction',async()=>{
  const w=await setup();const header=w.get('.subscription-heading');
  expect(header.get('.subscription-total').text()).toContain('月均费用');
- expect(header.findComponent(FormSelect).props('ariaLabel')).toBe('订阅状态');
+ expect(header.find('[aria-label="订阅状态"]').exists()).toBe(false);
+ expect(header.get('.subscription-expense-link').exists()).toBe(true);
  expect(header.findAll('p')).toHaveLength(1);
  expect(header.text()).not.toContain('续费提醒沿用');expect(header.text()).not.toContain('记录会员');
 });

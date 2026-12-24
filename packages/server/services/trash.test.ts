@@ -130,7 +130,7 @@ test('recycle bin restores identities, relationships and images within current p
    old.exec('DELETE FROM schema_migrations;INSERT INTO schema_migrations(version)VALUES(14)');
    const count=old.prepare('SELECT COUNT(*) n FROM products WHERE deleted_at IS NOT NULL').get()!.n;
    migrateDatabase(old);assert.equal(old.prepare('SELECT COUNT(*) n FROM products WHERE deleted_at IS NOT NULL AND trash_revision=0').get()!.n,count);
-   assert.equal(old.prepare('SELECT MAX(version) v FROM schema_migrations').get()!.v,18);old.close();
+   assert.equal(old.prepare('SELECT MAX(version) v FROM schema_migrations').get()!.v,19);old.close();
   });
   await t.test('backup and full same-install restore preserve trash, images and deletion revisions',async()=>{
    const backup=await import('./backup.service.ts'),archive=await import('./backup-archive.ts');

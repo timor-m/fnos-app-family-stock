@@ -9,7 +9,7 @@
         </div>
       </div>
 
-      <label v-if="activeView!=='wardrobe'" class="family-field">
+      <label class="family-field">
         <span>当前家庭</span>
         <FormSelect
           v-model="familyModel"

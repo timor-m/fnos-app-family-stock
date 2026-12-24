@@ -38,7 +38,7 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
   const sql=`WITH args AS (SELECT :locationIds locationIds,:familyId familyId,:today today,:q q,:locationId locationId,:storagePlaceId storagePlaceId,:stock stock,:productId productId,:unit unit,:assetType assetType,:deviceStatus deviceStatus),
     batches AS (
       SELECT b.id,b.status AS batchStatus,b.product_id productId,p.name,p.brand,p.specification,p.category_id categoryId,p.default_unit defaultUnit,
-        p.low_stock_threshold threshold,b.unit,julianday(b.created_at) createdAt,b.current_quantity quantity,b.location_id locationId,NULL storagePlaceId,
+        p.tracking_mode trackingMode,p.cover_image_id coverImageId,p.low_stock_threshold threshold,b.unit,julianday(b.created_at) createdAt,b.current_quantity quantity,b.location_id locationId,NULL storagePlaceId,
         ${locationPathSql('l')} locationName,NULL storagePlaceName,c.name categoryName,c.system_key categoryKey,
         COALESCE(ia.managed,0) deviceManaged,ia.device_status deviceStatus,pa.model deviceModel,ia.warranty_until warrantyUntil,
         json_extract(mpr.data_json,'$.genericName') medicineGenericName,${effective} effectiveExpiry,${available} availableQuantity
@@ -80,7 +80,7 @@ export function listAssets(user:RequestUser,familyId:string,options:Options={}) 
   const batches=batchIds.length?hydrateInventory(db.prepare(`${inventorySelect} WHERE b.id IN (${batchIds.map(()=>'?').join(',')})`).all(...batchIds) as InventoryRow[]):[];
   const byBatch=new Map(batches.map(item=>[item.batchId,item]));
   const groupEntries=selected.filter(e=>e.kind==='physical'&&summary);
-  const groups=groupEntries.length?db.prepare(sql+` SELECT productId,name,brand,specification,medicineGenericName,categoryId,unit,ROUND(SUM(quantity),9) quantity,COUNT(*) batchCount,
+  const groups=groupEntries.length?db.prepare(sql+` SELECT productId,name,brand,specification,medicineGenericName,categoryId,trackingMode,coverImageId,unit,ROUND(SUM(quantity),9) quantity,COUNT(*) batchCount,
     COUNT(*)=(SELECT COUNT(*) FROM inventory_batches all_batches WHERE all_batches.product_id=filtered.productId AND all_batches.status='active' AND all_batches.current_quantity>0) completeProduct,
     CASE WHEN COUNT(DISTINCT locationId)=1 THEN MIN(locationId) END locationId,
     CASE WHEN COUNT(DISTINCT locationId)=1 AND COUNT(DISTINCT COALESCE(storagePlaceId,''))=1 THEN MIN(storagePlaceId) END storagePlaceId,

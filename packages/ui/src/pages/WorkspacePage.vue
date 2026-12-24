@@ -253,6 +253,7 @@ function hasOperationChanges(except?: OperationType) {
   );
 }
 const editForm = ref({
+  trackingMode:'stock' as 'stock'|'record',
   name: "",
   brand: "",
   categoryId: "",
@@ -365,6 +366,7 @@ function returnFromMessages(){void router.push(messagesReturnPath.value);}
 
 const today = new Date().toISOString().slice(0, 10);
 const intakeForm = ref({
+  trackingMode:'stock' as 'stock'|'record',
   asset:emptyAssetInput(),
   productId: "",
   medicine:emptyMedicineProfile(),
@@ -891,6 +893,7 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
     ?? categories.value.find(category => category.key === "other") ?? categories.value[0];
   applyingIntakeDefaults = true;
   intakeForm.value = {
+    trackingMode:preset?.trackingMode || 'stock',
     asset:preset?.asset || emptyAssetInput(),
     medicine:emptyMedicineProfile(),
     medicineBatchNumber:"",
@@ -1408,8 +1411,9 @@ function startStockOperation(item: InventoryItem) {
   if(item.asset?.managed){openDevice(item.batchId);return;}
   if (item.categoryKey === "medicine") { openMedicine(item.batchId,item.name); return; }
   operationItem.value = item;
-  operationDrafts.value = { consume: initialOperation("consume") };
-  operationType.value = "consume";
+  const type=item.trackingMode==='record'?'transfer':'consume';
+  operationDrafts.value = { [type]: initialOperation(type) };
+  operationType.value = type;
   operationOpen.value = true;
   modalError.value = "";
 }
@@ -1438,6 +1442,7 @@ watch(operationOpen, open => {
 function openEditInventory(item: InventoryItem) {
   editItem.value = item;
   editForm.value = {
+    trackingMode:item.trackingMode || 'stock',
     name: item.name,
     brand: item.brand || "",
     categoryId: item.categoryId,
@@ -1484,7 +1489,7 @@ async function submitEditInventory() {
 
   try {
     const item=editItem.value,form=editForm.value;
-    const updateProduct=['categoryId','name','brand','specification','ingredients','unit','lowStockThreshold'].some(key=>
+    const updateProduct=['categoryId','name','brand','specification','ingredients','unit','lowStockThreshold','trackingMode'].some(key=>
       String(form[key as keyof typeof form]??'')!==String(item[key as keyof InventoryItem]??''));
     if(updateProduct){
       const {batchCount}=await request<{batchCount:number}>(`inventory/batches/${item.batchId}`);
@@ -1659,6 +1664,7 @@ watch(
   () => intakeForm.value.categoryId,
   () => {
     if (applyingIntakeDefaults || !selectedCategory.value) return;
+    if(selectedCategory.value.key==='medicine')intakeForm.value.trackingMode='stock';
     intakeForm.value.unit = selectedCategory.value.fields.defaultUnit;
     if (!selectedCategory.value.fields.expirationEnabled) {
       intakeForm.value.expirationDate = "";
@@ -1669,6 +1675,7 @@ watch(
 watch(
   () => editForm.value.categoryId,
   () => {
+    if(selectedEditCategory.value?.key==='medicine')editForm.value.trackingMode='stock';
     if (selectedEditCategory.value && !selectedEditCategory.value.fields.expirationEnabled) {
       editForm.value.productionDate = "";
       editForm.value.shelfLifeValue = "";

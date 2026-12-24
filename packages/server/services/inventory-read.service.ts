@@ -28,6 +28,7 @@ export type InventoryRow = {
   expirationDate: string | null;
   unitPrice: number | null;
   channel: string | null;
+  trackingMode: 'stock' | 'record';
   lowStockThreshold: number | null;
   daysRemaining: number | null;
   stockedByUserId: string | null;
@@ -62,6 +63,7 @@ export const inventorySelect = `
       b.expiration_date AS expirationDate,
       b.unit_price AS unitPrice,
       b.channel,
+      p.tracking_mode AS trackingMode,
       p.low_stock_threshold AS lowStockThreshold,
       CASE
         WHEN b.expiration_date IS NULL THEN NULL

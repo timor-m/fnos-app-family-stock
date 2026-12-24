@@ -120,7 +120,7 @@ function clearStock() {
   >
     <form v-if="item" class="intake-form stock-modal-form" @submit.prevent="emit('submit')">
       <div class="stock-modal-content">
-        <div class="operation-segments" role="tablist" aria-label="库存操作">
+        <div v-if="item.trackingMode!=='record'" class="operation-segments" role="tablist" aria-label="库存操作">
           <button
             :class="{ active: operationType === 'consume' }"
             :aria-selected="operationType === 'consume'"

@@ -116,6 +116,7 @@ export function migrateDatabase(db: DatabaseSync) {
     db.exec("ALTER TABLE intake_drafts ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'");
   }
   const productColumns = db.prepare("PRAGMA table_info(products)").all() as Array<{ name: string }>;
+  if (!productColumns.some(column=>column.name==='tracking_mode')) db.exec("ALTER TABLE products ADD COLUMN tracking_mode TEXT NOT NULL DEFAULT 'stock' CHECK(tracking_mode IN ('stock','record'))");
   if (!productColumns.some((column) => column.name === "ingredients")) {
     db.exec("ALTER TABLE products ADD COLUMN ingredients TEXT");
   }

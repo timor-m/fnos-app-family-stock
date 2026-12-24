@@ -37,8 +37,10 @@ try {
  assert.match(listed.tools.find(tool=>tool.name==='get_inventory_history').description,/Asia\/Shanghai/);
  const context=data(await call(client,'get_context'));assert.equal(context.family.id,'default-family');
  const categoryId=context.categories.find(category=>category.key==='food').id;
+ const thresholdGrant=await grant('补货阈值助手'),thresholdClient=await connect(thresholdGrant.token);
  const bad=await call(client,'prepare_stock_in',{requestId:'invalid',name:'牛奶',categoryId,locationId:'default-location',quantity:1,unit:'盒',userId:'forged'});assert.equal(bad.isError,true);
- const input={requestId:'milk-1',name:'MCP 测试牛奶',categoryId,locationId:'default-location',quantity:6,unit:'盒',expirationDate:'2026-12-01'};
+ const input={requestId:'milk-1',name:'MCP 测试牛奶',categoryId,locationId:'default-location',quantity:6,unit:'盒',expirationDate:'2026-12-01',lowStockThreshold:6};
+ const badThreshold=await call(thresholdClient,'prepare_stock_in',{...input,requestId:'invalid-threshold',lowStockThreshold:-1});assert.equal(badThreshold.isError,true);
  const prepared=data(await call(client,'prepare_stock_in',input));assert.equal(prepared.status,'pending');assert.match(prepared.confirmationUrl,/me\/agent\?operation=/);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_batches').get().n,0);
  assert.equal(data(await call(client,'prepare_stock_in',input)).operationId,prepared.operationId);
@@ -47,7 +49,8 @@ try {
  const completedDecisionLogs=(await api('agent/logs?tool=decide_operation&status=success')).data.items.filter(row=>row.operationId===prepared.operationId);
  assert.equal(completedDecisionLogs.length,1);assert.ok(completedDecisionLogs[0].elapsedMs>=0);assert.ok(Number.isFinite(Date.parse(completedDecisionLogs[0].createdAt)));
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_transactions').get().n,1);
- const batchId=first.result.batchId,item=data(await call(client,'get_inventory_item',{batchId}));assert.equal(item.quantity,6);
+ const batchId=first.result.batchId,item=data(await call(client,'get_inventory_item',{batchId}));assert.equal(item.quantity,6);assert.equal(item.lowStockThreshold,6);
+ const lowStock=data(await call(thresholdClient,'search_inventory',{query:'测试牛奶',lowStock:true}));assert.equal(lowStock.items.length,1);assert.equal(lowStock.items[0].lowStockThreshold,6);
  assert.equal(data(await call(client,'search_inventory',{query:'测试牛奶'})).items.length,1);
  assert.equal(data(await call(client,'get_inventory_history',{batchId})).items.length,1);
  const originalHistoryTime=db.prepare('SELECT occurred_at FROM inventory_transactions WHERE batch_id=?').get(batchId).occurred_at;
@@ -127,10 +130,14 @@ try {
  assert.equal((await api(`agent/grants/${owner.id}`,'DELETE')).status,200);
  assert.equal((await api(`agent/operations/${revokedOp.operationId}`,'POST',{approve:true})).status,401);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_transactions').get().n,5);
- const medicineStock=await api('inventory/intakes','POST',{familyId:'default-family',locationId:'default-location',categoryId:'category-medicine',name:'药品边界测试',quantity:1,unit:'盒',expirationDate:'2099-01-01'});
+ const recordStock=await api('inventory/intakes','POST',{familyId:'default-family',locationId:'default-location',categoryId:'category-tool',name:'备用钥匙',quantity:1,unit:'把',trackingMode:'record',lowStockThreshold:5});assert.equal(recordStock.status,201);
+ const recorded=data(await call(thresholdClient,'get_inventory_item',{batchId:recordStock.data.batchId}));assert.equal(recorded.trackingMode,'record');assert.equal(recorded.lowStockThreshold,null);
+ const deniedRecord=await call(thresholdClient,'prepare_stock_operation',{requestId:'record-consume',batchId:recorded.batchId,expectedVersion:recorded.version,operationType:'consume',quantity:1});assert.equal(deniedRecord.isError,true);assert.match(JSON.stringify(deniedRecord.content),/仅记录/);
+ const medicineStock=await api('inventory/intakes','POST',{familyId:'default-family',locationId:'default-location',categoryId:'category-medicine',name:'药品边界测试',quantity:1,unit:'盒',expirationDate:'2099-01-01',lowStockThreshold:1});
  assert.equal(medicineStock.status,201);
  const medGrant=await grant('药品边界助手'),medClient=await connect(medGrant.token);
  const medItem=data(await call(medClient,'get_inventory_item',{batchId:medicineStock.data.batchId}));
+ assert.equal(medItem.lowStockThreshold,1);assert.equal(data(await call(medClient,'search_inventory',{query:'药品边界测试',lowStock:true})).items.length,1);
  const medDenied=await call(medClient,'prepare_stock_operation',{requestId:'medicine-lifecycle-required',batchId:medItem.batchId,expectedVersion:medItem.version,operationType:'consume',quantity:1});
  assert.equal(medDenied.isError,true);assert.match(JSON.stringify(medDenied.content),/药品/);
 
@@ -144,6 +151,6 @@ try {
  const enabled=await grant('停用验证助手',['inventory:read']);await connect(enabled.token);
  assert.equal((await api('agent/settings','PUT',{enabled:false,publicUrl:endpoint})).status,200);
  assert.equal((await fetch(endpoint,{method:'POST',headers:{Authorization:`Bearer ${enabled.token}`,'content-type':'application/json'},body:'{}'})).status,401);
- console.log('PASS: official MCP client initialization, 8 tools, hashed tokens, isolated family/scopes, pending confirmation, idempotency, version conflict, stock-in/consume/transfer/discard, expired/rejected operations, audit, origin, revocation, membership change, medicine lifecycle boundary and global disable.');
+ console.log('PASS: official MCP client initialization, 8 tools, hashed tokens, isolated family/scopes, low-stock thresholds, pending confirmation, idempotency, version conflict, stock-in/consume/transfer/discard, expired/rejected operations, audit, origin, revocation, membership change, medicine lifecycle boundary and global disable.');
 } catch(error) {console.error(error);console.error(serverOutput.slice(-3500));process.exitCode=1;}
 finally {for(const client of clients)await client.close().catch(()=>{});db?.close();child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));rmSync(storage,{recursive:true,force:true});}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TrackingModeField from './TrackingModeField.vue';
 import BarcodeLookup from "./BarcodeLookup.vue";
 import AssetFields from "./AssetFields.vue";
 import {emptyAssetInput} from "../../../shared/assets";
@@ -164,6 +165,7 @@ const form = ref({
   expirationDate: "",
   unitPrice: "",
   channel: "",
+  trackingMode:'stock' as 'stock'|'record',
   lowStockThreshold: ""
 });
 
@@ -182,6 +184,7 @@ const uploads = ref<Record<ImageRole, UploadState>>({
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === form.value.categoryId) || null
 );
+watch(()=>selectedCategory.value?.key,key=>{if(key==='medicine')form.value.trackingMode='stock';});
 const availableStoragePlaces = computed(
   () => props.family?.locations.find((location) => location.id === form.value.locationId)?.storagePlaces || []
 );
@@ -363,7 +366,8 @@ function reset() {
     expirationDate: "",
     unitPrice: "",
     channel: "",
-    lowStockThreshold: ""
+    trackingMode:'stock' as 'stock'|'record',
+  lowStockThreshold: ""
   };
   applyingDetail=false;
   uploads.value = {
@@ -1267,6 +1271,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
         </section>
 
         <template v-if="canReview">
+        <TrackingModeField v-if="!form.productId&&selectedCategory?.key!=='medicine'" v-model="form.trackingMode" />
         <AssetFields v-model="form.asset" :category-key="selectedCategory?.key" :quantity="Number(form.quantity)" />
         <section class="purchase-section">
           <header><h3>数量和位置</h3></header>

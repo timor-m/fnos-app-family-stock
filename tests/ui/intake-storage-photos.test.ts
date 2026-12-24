@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {flushPromises,mount} from '@vue/test-utils';
-import {defineComponent} from 'vue';
+import {defineComponent,reactive} from 'vue';
 import WhereField from '../../packages/ui/src/components/form/WhereField.vue';
 import ModalFrame from '../../packages/ui/src/components/form/ModalFrame.vue';
 import ManualIntakeModal from '../../packages/ui/src/components/ManualIntakeModal.vue';
@@ -34,6 +34,12 @@ it('retains a selected photo preview beside the dropdown and drops it when the l
  expect(w.get('.where-selected-place [aria-label="查看 厨房抽屉 的照片"]').exists()).toBe(true);
  await w.setProps({locations:[{...location,id:'other',storagePlaces:[]}],locationId:'other',placeId:''});expect(w.find('.storage-place-photo').exists()).toBe(false);
 });
+it('lets a non-consumable item use record-only tracking without showing a restock threshold',async()=>{
+ const form=reactive({name:'备用钥匙',categoryId:'tool',locationId:'shelf',storagePlaceId:'',quantity:1,unit:'把',medicine:emptyMedicineProfile(),brand:'',specification:'',unitPrice:'',channel:'',lowStockThreshold:'',shelfLifeValue:'',shelfLifeUnit:'month',productionDate:'',expirationDate:'',purchasedAt:'',medicineBatchNumber:'',trackingMode:'stock'});
+ const w=mount(ManualIntakeModal,{props:{open:true,form,categories:[{id:'tool',key:'tool',name:'工具',fields:{enabled:[],required:[],defaultUnit:'件',expirationEnabled:false}}],locations:flat(),submitting:false,error:''} as any,global:{stubs:{Teleport:true}}});wrappers.push(w);await flushPromises();
+ await w.findAll('button').find(button=>button.text()==='仅记录')!.trigger('click');expect(form.trackingMode).toBe('record');expect(w.text()).not.toContain('低库存提醒');expect(w.text()).not.toContain('到期日期');
+});
+
 it.each(['manual','photo'])('shows photos in the actual %s intake form without submitting the form',async mode=>{
  const family={id:'family',name:'家庭',locations:flat()};
  const form={name:'测试物品',categoryId:'food',locationId:'shelf',storagePlaceId:'',quantity:1,unit:'件',medicine:emptyMedicineProfile(),brand:'',specification:'',unitPrice:'',channel:'',lowStockThreshold:'',shelfLifeValue:'',shelfLifeUnit:'month',productionDate:'',expirationDate:'',purchasedAt:'',medicineBatchNumber:''};

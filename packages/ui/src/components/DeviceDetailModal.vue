@@ -12,6 +12,7 @@ import FormField from './form/FormField.vue';
 import DateField from './form/DateField.vue';
 import PriceInput from './form/PriceInput.vue';
 import WhereField from './form/WhereField.vue';
+import ItemPhoto from './ItemPhoto.vue';
 import AssetFields from './AssetFields.vue';
 const props=defineProps<{open:boolean;batchId:string;locations:Location[]}>();
 const emit=defineEmits<{close:[];changed:[];delete:[batchId:string,name:string];edit:[batchId:string];'storage-place-created':[]}>();
@@ -105,7 +106,7 @@ function eventDevice(batchId:string){return data.value?.items.find(item=>item.ba
     <p v-if="loading" role="status">正在加载设备资料…</p>
     <p v-if="error" role="alert" class="form-error">{{error}} <button v-if="!data" type="button" @click="load()">重试</button></p>
     <template v-if="data">
-     <div class="device-overview"><img v-if="data.batch.coverImageId" :src="apiUrl(`media/${data.batch.coverImageId}?variant=thumb`)" :alt="data.batch.name" /><div><strong>{{data.batch.brand || '未填写品牌'}} {{data.model}}</strong><p>{{managed?counts:`${data.batch.quantity}${data.batch.unit} · 按数量管理`}}</p><p v-if="current">{{current.warranty.label}}<span v-if="current.warrantyUntil"> · {{current.warrantyUntil}} 截止</span></p></div></div>
+     <div class="device-overview"><ItemPhoto v-if="data.batch.coverImageId" :media-id="data.batch.coverImageId" :thumbnail="apiUrl(`media/${data.batch.coverImageId}?variant=thumb`)" :name="data.batch.name" /><div><strong>{{data.batch.brand || '未填写品牌'}} {{data.model}}</strong><p>{{managed?counts:`${data.batch.quantity}${data.batch.unit} · 按数量管理`}}</p><p v-if="current">{{current.warranty.label}}<span v-if="current.warrantyUntil"> · {{current.warrantyUntil}} 截止</span></p></div></div>
      <button v-if="data.batch.status==='active'" type="button" class="secondary-action" :disabled="busy" @click="edit">编辑物品名称、品牌与分类</button>
      <section v-if="data.items.some(i=>i.managed)" aria-label="单件设备">
       <div class="device-list-heading"><h3>单件设备</h3><FormSelect v-model="filter" aria-label="设备状态筛选" :options="[{value:'all',label:'全部状态'},...statusOptions]" /></div>

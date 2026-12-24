@@ -57,6 +57,7 @@ export type Category = {
 };
 
 export type InventoryItem = {
+  trackingMode?:'stock'|'record';
   asset?:AssetSummary|null;
   medicineGenericName?:string|null;
   medicine?:MedicineSummary;
@@ -130,7 +131,7 @@ export type LowStockItem = {
   threshold: number;
 };
 
-export type InventoryGroup={completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type InventoryGroup={trackingMode?:'stock'|'record';coverImageId?:string|null;coverImageUrl?:string|null;completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type AssetType = 'all' | 'physical' | 'subscription';
 export type Subscription = {
   categoryKey?: string;

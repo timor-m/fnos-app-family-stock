@@ -59,7 +59,7 @@ Token 绑定具体用户和家庭。更换聊天渠道不会改变 Token 的权�
 
 新授权默认仍只有 `inventory:read`。`subscription:read`、`subscription:propose` 独立于实物权限；提出订阅变更必须同时拥有订阅查询权限。**旧 Token 不会自动获得订阅权限**；需要订阅能力时显式创建新授权，并将新 Token 配置给客户端。接入地址、Streamable HTTP 和 Bearer Token 传输方式无需改变。工具发现会按实际权限返回列表；只有订阅查询权限不能提出变更。
 
-入库需明确品类、地点、商品名、数量和单位。消耗/丢弃/移动需先查批次 ID 和 version；丢弃要填写原因。多个同名批次需由用户选择，不能猜测。工具只允许当前授权家庭，不接收任意 familyId/userId。
+入库需明确品类、地点、商品名、数量和单位。可选 `trackingMode:record` 仅记录照片、数量和位置，默认 `stock` 保持消耗补货方式；库存查询返回记录方式，仅记录物品不允许消耗或丢弃提案，仍可移动位置。可选 `lowStockThreshold` 设置商品级补货阈值，达到或低于该数量时进入低库存提醒；传 `null` 表示不设置。库存查询返回该字段，`search_inventory` 传 `lowStock:true` 可仅查询待补货商品，普通物品按全部批次合计，药品按实际可用量计算。消耗/丢弃/移动需先查批次 ID 和 version；丢弃要填写原因。多个同名批次需由用户选择，不能猜测。工具只允许当前授权家庭，不接收任意 familyId/userId。
 
 订阅新增和编辑可传 `categoryKey`（预设分类）、`autoRenew`、`isTrial`、`trialEndsOn`、`reminderDays`。新增字段省略时，编辑保留已有值；试用结束日期与首次付费日期必须一致。`search_subscriptions` 支持按 `categoryKey` 筛选，查询结果返回分类、试用、自动续费和独立提醒配置。
 

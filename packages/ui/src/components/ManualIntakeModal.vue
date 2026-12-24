@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TrackingModeField from './TrackingModeField.vue';
 import AssetFields from "./AssetFields.vue";
 import type {AssetInput} from "../../../shared/assets";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
@@ -34,6 +35,7 @@ type ManualIntakeForm = {
   expirationDate: string;
   unitPrice: string;
   channel: string;
+  trackingMode?:'stock'|'record';
   lowStockThreshold: string;
 };
 
@@ -154,6 +156,7 @@ function onExtraToggle(event: Event) {
           <UnitField v-model="form.unit" required />
         </div>
 
+        <TrackingModeField v-if="!form.productId && selectedCategory?.key!=='medicine'" v-model="form.trackingMode" />
         <MedicineIntakeFields v-if="selectedCategory?.key === 'medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
         <ExpiryDateField
           v-if="selectedCategory?.fields.expirationEnabled"
@@ -178,7 +181,7 @@ function onExtraToggle(event: Event) {
               <PriceInput v-model="form.unitPrice" />
             </FormField>
             <ChannelField v-model="form.channel" span />
-            <FormField v-if="!form.productId" label="低库存提醒" span>
+            <FormField v-if="!form.productId && form.trackingMode!=='record'" label="低库存提醒" span>
               <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="少于此数量时提醒补货" />
             </FormField>
           </div>

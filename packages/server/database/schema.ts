@@ -1,4 +1,4 @@
-export const schemaVersion = 18;
+export const schemaVersion = 19;
 
 export const legacySchemaSql = `
 CREATE TABLE IF NOT EXISTS wardrobe_profiles (
@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS products (
   ingredients TEXT,
   default_unit TEXT NOT NULL DEFAULT '件',
   low_stock_threshold REAL,
+  tracking_mode TEXT NOT NULL DEFAULT 'stock' CHECK(tracking_mode IN ('stock','record')),
   cover_image_id TEXT,
   deleted_at TEXT,
   deleted_by TEXT REFERENCES users(id),

@@ -122,6 +122,7 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
       (a.device_status IN ('transferred','retired') AND (b.current_quantity!=0 OR b.status='active' OR a.ended_at IS NULL)))) LIMIT 1`).get())fail('设备状态与库存数量不一致');
     const maintenanceTable=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='asset_maintenance'").get();
     if(version>=14&&!maintenanceTable)fail('备份缺少设备维护数据表');
+    if(version>=19&&!(db.prepare('PRAGMA table_info(products)').all() as Array<{name:string}>).some(column=>column.name==='tracking_mode'))fail('备份缺少物品记录方式字段');
     if(version>=14&&!(db.prepare('PRAGMA table_info(inventory_assets)').all() as Array<{name:string}>).some(column=>column.name==='installation_position'))fail('备份缺少设备安装位置字段');
     if(maintenanceTable){
       counts.asset_maintenance=(db.prepare('SELECT COUNT(*) n FROM asset_maintenance').get() as {n:number}).n;

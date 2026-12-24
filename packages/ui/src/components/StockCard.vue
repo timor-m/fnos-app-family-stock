@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {deviceStatusLabels} from '../../../shared/assets';
+import ItemPhoto from './ItemPhoto.vue';
 import CardActions from './CardActions.vue';
 import { computed } from 'vue';
 import { CalendarDays, CheckCheck, ChevronRight, MapPin, Minus, Eye, PackageOpen } from '@lucide/vue';
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 }>();
 const batch = computed(() => 'batchId' in props.item ? props.item : null);
 const group = computed(() => 'batchId' in props.item ? null : props.item);
+const recordOnly=computed(()=>props.item.trackingMode==='record');
 const device=computed(()=>Boolean(batch.value?.asset?.managed));
 const medicine = computed(() => batch.value ? batch.value.categoryKey === 'medicine' : Boolean(group.value?.medicine));
 const expiry = computed(() => batch.value ? inventoryExpiry(batch.value) : group.value?.deviceCount ? {date:group.value.earliestWarranty||null,label:'最早保修截止'} : { date: group.value?.earliestExpiry || null, label: '最早已知期限' });
@@ -60,13 +62,13 @@ function consume(mode: 'one' | 'all') {
 <template>
   <article class="stock-card asset-card" tabindex="0" role="group" :aria-label="`${item.name}，${group ? '查看批次' : '查看详情'}`" @click="open" @keydown.enter.self.prevent="open" @keydown.space.self.prevent="open">
     <div class="stock-main">
-      <img v-if="batch?.coverImageUrl" class="stock-symbol" :src="batch.coverImageUrl" :alt="item.name" loading="lazy" />
+      <ItemPhoto v-if="item.coverImageId||item.coverImageUrl" class="stock-symbol" :size="36" :media-id="item.coverImageId" :thumbnail="item.coverImageUrl" :name="item.name" />
       <span v-else class="stock-symbol placeholder"><PackageOpen :size="20" aria-hidden="true" /></span>
       <div class="stock-name"><strong :title="item.name">{{ compactName(item.name, 21) }}</strong><span v-if="subtitle">{{ subtitle }}</span></div>
-      <span class="stock-kind">{{device?'设备':'实物'}}</span>
+      <span class="stock-kind">{{recordOnly?'仅记录':device?'设备':'实物'}}</span>
     </div>
     <div class="stock-body">
-    <div class="stock-date"><span><CalendarDays :size="13" aria-hidden="true" />{{ expiry.label }} <time v-if="expiry.date" :datetime="expiry.date">{{ expiry.date }}</time><span v-else>未记录</span></span><small v-if="state && days != null" class="stock-state" :class="{ overdue: days < 0, soon: days >= 0 && days <= 7 }">{{state}}</small></div>
+    <div v-if="!recordOnly||expiry.date" class="stock-date"><span><CalendarDays :size="13" aria-hidden="true" />{{ expiry.label }} <time v-if="expiry.date" :datetime="expiry.date">{{ expiry.date }}</time><span v-else>未记录</span></span><small v-if="state && days != null" class="stock-state" :class="{ overdue: days < 0, soon: days >= 0 && days <= 7 }">{{state}}</small></div>
     <div class="stock-location"><MapPin :size="12" aria-hidden="true" /><span :title="location">{{ location }}</span><span v-if="batch" class="stock-category">{{ batch.categoryName || '未设置品类' }}</span></div>
     <p v-if="packaging" class="stock-package-state">{{ packaging }}</p>
     <p v-if="device && batch?.asset" class="stock-note">{{batch.asset.deviceNumber}} · {{deviceStatusLabels[batch.asset.deviceStatus]}} · {{batch.asset.warranty.label}}</p>
@@ -75,15 +77,15 @@ function consume(mode: 'one' | 'all') {
     <p v-if="device&&batch?.asset?.nextMaintenance" class="stock-note" :class="{'maintenance-overdue':batch.asset.nextMaintenance.daysRemaining<0}">{{batch.asset.nextMaintenance.name}} · {{batch.asset.nextMaintenance.nextDue}}{{batch.asset.nextMaintenance.daysRemaining<0?' 已逾期':batch.asset.nextMaintenance.daysRemaining===0?' 今天维护':' 待维护'}}</p>
     </div>
     <footer class="stock-footer">
-      <div class="stock-amount"><small>{{ group ? '合计' : '余量' }}</small><strong>{{ formatQuantity(amount) }}<span>{{ unit }}</span></strong><span v-if="group" class="stock-batches">{{ group.batchCount }} 个批次</span></div>
+      <div class="stock-amount"><small>{{ recordOnly?'数量':group ? '合计' : '余量' }}</small><strong>{{ formatQuantity(amount) }}<span>{{ unit }}</span></strong><span v-if="group" class="stock-batches">{{ group.batchCount }} 个批次</span></div>
       <div class="stock-actions">
         <button v-if="group" class="secondary-action" type="button" :disabled="busy" :aria-label="`${item.name}，在库合计 ${formatQuantity(item.quantity)}${item.unit}，${group.batchCount} 个批次，查看批次明细`" @click.stop="open">查看批次<ChevronRight :size="12" /></button>
-        <button v-if="group?.categoryId" class="secondary-action stock-restock" type="button" :disabled="busy"
+        <button v-if="group?.categoryId&&!recordOnly" class="secondary-action stock-restock" type="button" :disabled="busy"
           :aria-label="`补货 ${item.name}`" @click.stop="emit('restock',group)">补货</button>
         <template v-if="batch">
-          <button v-if="multiple" class="secondary-action quick-action-btn" type="button" :disabled="busy" :aria-label="`快捷消耗 1 ${item.unit} ${item.name}`" :title="`快捷消耗 1 ${item.unit}`" @click.stop="consume('one')"><Minus :size="12" />1</button>
-          <button v-if="!medicine && !device && !multiple" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click.stop="consume('all')"><CheckCheck :size="13" />用完</button>
-          <CardActions v-if="multiple" :busy="busy" :label="`更多库存操作 ${item.name}`">
+          <button v-if="multiple&&!recordOnly" class="secondary-action quick-action-btn" type="button" :disabled="busy" :aria-label="`快捷消耗 1 ${item.unit} ${item.name}`" :title="`快捷消耗 1 ${item.unit}`" @click.stop="consume('one')"><Minus :size="12" />1</button>
+          <button v-if="!recordOnly && !medicine && !device && !multiple" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click.stop="consume('all')"><CheckCheck :size="13" />用完</button>
+          <CardActions v-if="multiple&&!recordOnly" :busy="busy" :label="`更多库存操作 ${item.name}`">
             <button type="button" :disabled="busy" :aria-label="`物品详情 ${item.name}`" @click="open"><Eye :size="15"/>查看详情</button>
             <button type="button" :disabled="busy" :aria-label="`补货 ${item.name}`" @click="emit('restock',batch)"><PackageOpen :size="15"/>同款补货</button>
             <button type="button" class="quick-action-btn" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" @click="consume('all')"><CheckCheck :size="15"/>全部用完</button>
