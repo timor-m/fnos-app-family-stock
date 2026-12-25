@@ -82,7 +82,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const job=await completed(initial);assert.equal(job.status,'complete',job.error);backupId=job.result!.backupId as string;
       originalArchive=service.backupDownload(admin,backupId).path;
       const stage=join(storage,'test-inspected');const manifest=await archive.validateArchive(originalArchive,stage);
-      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,19);
+      assert.equal(manifest.counts.products,1);assert.equal(manifest.schemaVersion,22);
       assert(manifest.files.some(row=>row.path==='secrets/ai-settings.key'));assert(manifest.files.some(row=>row.path==='images/draft/photo.jpg'));
       assert(!manifest.files.some(row=>/ocr-venv|models|logs|^auth\//.test(row.path)));
       assert.equal(readFileSync(join(stage,'images','draft','photo.jpg')).toString(),image.toString());
@@ -233,7 +233,7 @@ test('complete backup, validation, same-install restore, migration handoff and r
       const probe=`import {registerHooks} from 'node:module';import {existsSync} from 'node:fs';import {fileURLToPath} from 'node:url';registerHooks({resolve(s,c,n){if(s.startsWith('.')&&c.parentURL&&!/\\.(ts|js|json)$/.test(s)){const u=new URL(s+'.ts',c.parentURL);if(existsSync(fileURLToPath(u)))return n(u.href,c);}return n(s,c);}});const {getDatabase}=await import(${JSON.stringify(pathToFileURL(clientPath).href)});const db=getDatabase();console.log(JSON.stringify(db.prepare('SELECT name FROM products ORDER BY name').all()));db.close();`;
       for(const committed of [false,true]){
         const boot=join(storage,committed?'boot-committed':'boot-rollback');const stage=join(boot,'candidate');mkdirSync(join(boot,'backups'),{recursive:true});
-        for(const name of ['db','images','secrets']){cpSync(join(source,name),join(boot,name),{recursive:true});cpSync(join(source,name),join(stage,name),{recursive:true});}
+        for(const name of ['db','images','secrets','documents']){cpSync(join(source,name),join(boot,name),{recursive:true});cpSync(join(source,name),join(stage,name),{recursive:true});}
         const candidate=new DatabaseSync(join(stage,'db','family-stock.sqlite'));candidate.prepare('UPDATE products SET name=?').run('新数据');candidate.close();
         const id=randomUUID();journal.installRestoredDirectories(boot,id,stage);if(committed)journal.commitRestoredDirectories(boot,{restored:true});
         const result=execFileSync(process.execPath,['--experimental-strip-types','--input-type=module','-e',probe],{env:{...process.env,STORAGE_DIR:boot,NODE_ENV:'test'},encoding:'utf8'});

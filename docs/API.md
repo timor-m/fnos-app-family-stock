@@ -192,3 +192,39 @@ Dashboard 增加 `maintenanceReminders`，包括提前 7 天及逾期项目；�
 接口要求当前浏览器登录及页面校验，拒绝 Agent 令牌。库存按当前家庭成员授权；衣橱按当前所有权／协作权授权，已删除档案仅所有者可恢复。只读共享、已移除的家庭成员及无对应权限的管理员均不能恢复。删除父档案后，子记录须先恢复父档案再操作。
 
 数据版本 15 增加删除人、删除修订号、衣橱原名称及 `recycle_events` 删除／恢复审计。完整备份保留回收站数据、图片及审计；旧版软删除库存升级后可恢复，旧版已物理删除的衣橱记录无法追溯恢复。
+
+
+## 家庭证照
+
+这些接口使用浏览器登录会话并拒绝 Agent Authorization 凭据。写操作复用页面来源和 `x-family-stock-request` 校验。所有列表、搜索、详情、图片及下载均按当前账号检查归属和指定成员授权。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/documents/summary` | 当前账号可访问的有效记录汇总：`total`、`profileCount`、`expiringSoon`（今天至 30 天内）、`expired`；排除回收站和长期有效到期项，无家庭筛选，不返回原件及人员信息；拒绝 Agent token，private, no-store |
+| `GET /api/documents?profileId=...&category=...&type=...&scope=all&page=1&sort=created` | 可访问证照分页；`scope` 为 all/owned/shared，`sort` 为 created/name/expiry；附带有权访问的人员筛选项 |
+| `GET /api/documents/profiles` | 当前账号管理的人员档案 |
+| `POST /api/documents/profiles` | 新增人员，接收 name、sortOrder |
+| `PUT /api/documents/profiles?id=...` | 修改人员，另带 version |
+| `DELETE /api/documents/profiles?id=...` | 删除空人员档案，接收 version |
+| `POST /api/documents/uploads?name=...` | 原始二进制上传，Content-Type 使用 image/jpeg、image/png 或 application/pdf；返回仅当前账号可用的一小时暂存 ID |
+| `DELETE /api/documents/uploads?id=...` | 丢弃当前账号的暂存文件 |
+| `POST /api/documents` | 新增含附件的证照 |
+| `GET /api/documents/:id` | 详情、附件元信息；所有者还可查看共享设置 |
+| `PUT /api/documents/:id` | 修改资料及附件顺序，另带 version |
+| `GET /api/documents/sharing` | 当前家庭与可供主动授权的成员 |
+| `PUT /api/documents/:id/shares` | 接收 version 和 shares，每项为 userId、familyId；空数组撤销所有共享 |
+| `GET /api/documents/uploads/:id` | 仅上传者在暂存一小时内读取原件，供保存前 PDF 分页预览；保存后失效；private, no-store，拒绝 Agent token |
+| `GET /api/documents/files/:id?download=1` | 鉴权后下载原件；省略 download 时图片可预览，PDF 始终作为附件下载；图片可传 thumbnail=1 获取 960 像素 JPEG，仍逐次鉴权且 private, no-store |
+| `DELETE /api/documents/:id` | 接收 version，移入回收站并撤销共享 |
+| `DELETE /api/documents/:id` | 接收 permanent:true、revision，彻底删除回收站中的证照 |
+
+证照保存体包含 profileId、name、type、expiresOn、longTerm、storageNote、notes 和 files。类型为 identity/household/passport/driving/bank/other；files 必须有 1–20 项，每项为 `{id,pageName}`，可引用此证照的现有附件或当前账号未过期的暂存 ID。保存整体在事务中完成，原件不重新编码，客户端无需再次上传已有附件。
+
+`GET /api/search` 增加 documents 结果组及 documentsPage 参数，按标题、人员和类型检索授权记录。`GET /api/trash?scope=documents` 仅返回所有者的证照；`POST /api/trash/restore` 使用 `{kind:"documents",id,revision,name?}` 恢复并保持私有。迁移分配沿用 `POST /api/backups/assign`，传入 documentProfileId、userId、displayName。
+
+证照 PDF 分页图片由浏览器在本地 Worker 中按需生成，仍从上述鉴权原件接口读取。分页图片不单独存储，不改变附件数量、原件字节及备份结构。
+
+证照列表和详情增加 `coverFileId`、`coverPage`、`cover`（附件公开元数据）。保存时可指定当前附件的封面编号和 1–500 页码，照片页码固定为 1；`coverFileId: null` 使用自动选择。封面文件必须在本次保存的附件列表中。列表支持 `ids`（逗号分隔，最多 50 个）配合 `pageSize=50` 批量复核已有卡片权限；仍按当前账号权限过滤。暂存图片的 `GET documents/uploads/:id?thumbnail=1` 也仅上传者在一小时内可用。
+
+
+证照分类（数据库 v22）：`category` 可选 `credential`（证件）、`contract`（合同）、`receipt`（票据）、`photo`（照片）、`certificate`（证书）、`insurance`（保险）、`property`（房屋资料）。证件 `type` 为 `identity`、`bank`、`social_security`、`household`、`marriage`、`passport`、`driving`、`birth`、`other`；其余主分类的 `type` 与 `category` 同名。保存仍只传 `type`，分类由服务端按类型映射；旧值 `other` 现在展示为“其他证件”。列表可组合分类、类型、人员、范围与分页；分类和类型不匹配返回空结果，非法值返回 400。类型／主分类中文名称也可用于授权范围内搜索。

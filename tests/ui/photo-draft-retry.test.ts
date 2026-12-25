@@ -57,7 +57,8 @@ it('keeps the current draft after failed next and close, and retries the same va
   } finally { wrapper.unmount(); }
 });
 
-it('uploads multipart images through the Docker browser-request check without losing progress', async () => {
+it.each(['iPhone', 'Android FNAppVer/1.38.5'])('uploads multipart images with progress and correct roles on %s', async ua => {
+  vi.spyOn(navigator,'userAgent','get').mockReturnValue(ua);
   const draft = {id:'upload-draft',version:1,status:'needs_review',processingStage:'needs_review',locationId:'home',categoryId:'food',userValues:{},media:[],jobs:[],ocrResults:[],candidates:[]};
   const api = vi.mocked(request);
   api.mockReset();
@@ -97,7 +98,14 @@ it('uploads multipart images through the Docker browser-request check without lo
     const input=wrapper.get<HTMLInputElement>('input[type=file]');
     const file=new File(['photo bytes'],'label.png',{type:'image/png'});
     Object.defineProperty(input.element,'files',{value:[file],configurable:true});
-    await input.trigger('change');await flushPromises();
+    if (ua.startsWith('Android')) {
+      await input.trigger('click');
+      const gallery=wrapper.get('.quick-camera input');
+      Object.defineProperty(gallery.element,'files',{value:[file]});
+      await gallery.trigger('change');
+      await wrapper.get('.quick-camera .confirm').trigger('click');
+    } else await input.trigger('change');
+    await flushPromises();
     const xhr=UploadRequest.sent;
     expect(xhr.method).toBe('POST');expect(xhr.url).toContain('/api/intakes/upload-draft/images');
     expect(xhr.body?.get('imageRole')).toBe('product');expect(xhr.body?.get('image')).toBe(file);
@@ -122,7 +130,14 @@ it('uploads multipart images through the Docker browser-request check without lo
     api.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({
       ...draft,media:[{id:'photo',imageRole:'product'},{id:'label',imageRole:'label'}]
     });
-    await label.trigger('change');await flushPromises();
+    if (ua.startsWith('Android')) {
+      await label.trigger('click');
+      const gallery=wrapper.get('.quick-camera input');
+      Object.defineProperty(gallery.element,'files',{value:[labelFile]});
+      await gallery.trigger('change');
+      await wrapper.get('.quick-camera .confirm').trigger('click');
+    } else await label.trigger('change');
+    await flushPromises();
     const failed=UploadRequest.sent;
     failed.onerror?.();await flushPromises();
     expect(wrapper.get('.modal-footer .primary-button').attributes('disabled')).toBeDefined();

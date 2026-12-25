@@ -2,7 +2,6 @@
 import { ref, toRef, useId, watch } from "vue";
 import { useOverlay } from "../../composables/useOverlay";
 import { compactName } from "../../utils/format";
-import { revealFocusedField } from "../../composables/useKeyboardViewport";
 import { X } from "@lucide/vue";
 
 const props = withDefaults(defineProps<{
@@ -32,42 +31,42 @@ const expandedTitle = ref(false);
 watch(() => [props.open, props.title], () => { expandedTitle.value = false; });
 function close() { if (!props.busy) emit("close"); }
 useOverlay(toRef(props, "open"), panel, close);
-// Mobile keyboards may shrink only the visual viewport. Keep the focused field
-// inside the scrollable section, clear of the pinned header and footer.
-function revealField() {
-  const field = document.activeElement;
-  if (!(field instanceof HTMLElement) || !panel.value?.contains(field)) return;
-  revealFocusedField();
-}
+// Follow the visual viewport without scrolling the field during a gesture.
 watch(panel, (element, _, cleanup) => {
   if (!element) return;
   let frame = 0;
   const viewport = window.visualViewport;
+  let lastHeight = 0;
+  let lastTop: number | null = null;
+  let lastInset = 0;
   function update() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!element) return;
       const overlay = element.parentElement;
-      if (overlay && viewport && viewport.scale === 1 && viewport.height < window.innerHeight - 1) {
-        overlay.style.height = viewport.height + 'px';
-        overlay.style.top = viewport.offsetTop + 'px';
-        element.style.maxHeight = Math.max(0, viewport.height - (window.innerWidth <= 760 ? 12 : 48)) + 'px';
-      } else {
-        overlay?.style.removeProperty('height');
-        overlay?.style.removeProperty('top');
-        element.style.removeProperty('max-height');
+      if (!overlay) return;
+      const clipped = viewport && viewport.scale === 1 && viewport.height < window.innerHeight - 1;
+      const height = clipped ? viewport.height : 0;
+      const top = clipped ? viewport.offsetTop : null;
+      const inset = window.innerWidth <= 760 ? 12 : 48;
+      if (height !== lastHeight || inset !== lastInset) {
+        overlay.style.height = clipped ? height + 'px' : '';
+        element.style.maxHeight = clipped ? Math.max(0, height - inset) + 'px' : '';
+        lastHeight = height;
+        lastInset = inset;
       }
-      revealField();
+      if (top !== lastTop) {
+        overlay.style.top = clipped ? top + 'px' : '';
+        lastTop = top;
+      }
     });
   }
   update();
-  element.addEventListener('focusin', update);
   window.addEventListener('resize', update);
   viewport?.addEventListener('resize', update);
   viewport?.addEventListener('scroll', update);
   cleanup(() => {
     cancelAnimationFrame(frame);
-    element.removeEventListener('focusin', update);
     window.removeEventListener('resize', update);
     viewport?.removeEventListener('resize', update);
     viewport?.removeEventListener('scroll', update);

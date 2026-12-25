@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageSourcePicker from "./ImageSourcePicker.vue";
 import {RouterLink} from 'vue-router';
 import { subscriptionConfirmation } from '../utils/subscriptions';
 import {computed,onBeforeUnmount,ref,shallowRef,watch} from 'vue';
@@ -48,9 +49,12 @@ function clearPreview(){if(preview.value)URL.revokeObjectURL(preview.value);prev
 function edit(item:Item|null){logoSearch.value='';customCurrency.value=false;editing.value=item;form.value=item?{categoryKey:item.categoryKey||'other',autoRenew:Boolean(item.autoRenew),isTrial:Boolean(item.isTrial),trialEndsOn:item.trialEndsOn||'',reminderDays:item.reminderDays??'',name:item.name,amount:(item.amountCents/100).toFixed(2),currency:item.currency,cycle:item.cycle,nextPaymentDate:item.nextPaymentDate||'',platformUrl:item.platformUrl,cancelUrl:item.cancelUrl,notes:item.notes,status:item.status,removeLogo:false}:empty();clearPreview();error.value='';initial=JSON.stringify(form.value);open.value=true;}
 async function close(){if(busy.value||logoLoading.value)return;if((JSON.stringify(form.value)!==initial||file.value)&&!await askConfirm({title:'放弃修改？',message:'尚未保存的订阅信息和 Logo 将丢失。',confirmText:'放弃修改'}))return;open.value=false;clearPreview();error.value='';}
 function chooseLogo(event:Event){
- const input=event.target as HTMLInputElement,selected=input.files?.[0];if(!selected)return;
- if(!['image/png','image/jpeg'].includes(selected.type)||selected.size>2*1024**2){error.value='请选择 2 MB 以内的 PNG 或 JPEG 图片';input.value='';return;}
- clearPreview();file.value=selected;preview.value=URL.createObjectURL(selected);form.value.removeLogo=false;error.value='';input.value='';
+ const input=event.target as HTMLInputElement,selected=input.files?.[0];input.value='';if(selected)stageLogo(selected);
+}
+function stageLogo(selected:File){
+
+ if(!['image/png','image/jpeg'].includes(selected.type)||selected.size>2*1024**2){error.value='请选择 2 MB 以内的 PNG 或 JPEG 图片';return;}
+ clearPreview();file.value=selected;preview.value=URL.createObjectURL(selected);form.value.removeLogo=false;error.value='';
 }
 function selectCurrency(value:string){customCurrency.value=value==='other';if(!customCurrency.value)form.value.currency=value;}
 async function choosePreset(preset:typeof presets[number]){
@@ -132,7 +136,7 @@ onBeforeUnmount(()=>{generation++;listSequence++;clearPreview();});
       <div class="subscription-logo-field">
        <span class="subscription-logo-preview"><img v-if="preview||(editing?.hasLogo&&!form.removeLogo)" :src="preview||(editing?logoUrl(editing):'')" alt="Logo 预览"/><ImagePlus v-else :size="23"/></span>
        <div class="subscription-logo-copy"><strong>订阅 Logo <small>可选</small></strong><span>选择常用服务，或上传自己的图片</span></div>
-       <label class="secondary-action subscription-upload" :class="{disabled:busy||logoLoading}"><ImagePlus :size="14"/>上传图片<input class="subscription-file-input" type="file" accept="image/png,image/jpeg" aria-label="上传订阅 Logo" :disabled="busy||logoLoading" @change="chooseLogo"/></label>
+       <ImageSourcePicker :key="familyId + editing?.id" :disabled="busy||logoLoading" :limit="2" accept="image/png,image/jpeg" @photo="stageLogo" v-slot="{open: pickSource}"><label class="secondary-action subscription-upload" :class="{disabled:busy||logoLoading}"><ImagePlus :size="14"/>上传图片<input class="subscription-file-input" type="file" @click="pickSource" accept="image/png,image/jpeg" aria-label="上传订阅 Logo" :disabled="busy||logoLoading" @change="chooseLogo"/></label></ImageSourcePicker>
       </div>
       <details ref="logoPicker" class="subscription-logo-presets">
        <summary tabindex="0">内置常用 Logo <span>{{selectedPreset?'已选择 '+presets.find(item=>item.id===selectedPreset)?.name:`${presets.length} 个服务`}}</span></summary>

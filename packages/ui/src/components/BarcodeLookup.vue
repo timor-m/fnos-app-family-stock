@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount, onMounted, watch, nextTick } from "vue";
 import { request, apiUrl } from "../utils/api";
+import QuickCamera from "./QuickCamera.vue";
+import { openEmbeddedCamera } from "../utils/camera";
 import { ScanBarcode } from "@lucide/vue";
 const props = defineProps<{ familyId: string; start?: boolean }>();
 const code = defineModel<string>({ required: true });
@@ -18,6 +20,8 @@ type Suggestion = Pick<Product, "name" | "brand" | "specification">;
 const suggestion = ref<Suggestion>();
 const emit = defineEmits<{ suggest: [value: Suggestion]; select: [product: Product] }>();
 const querying = ref(false);
+const cameraOpen = ref(false);
+let startingScanner: Promise<void> | undefined;
 const active = ref(false),
   message = ref(""),
   text = ref(""),
@@ -27,6 +31,7 @@ const video = ref<HTMLVideoElement>(),
 let controls: { stop: () => void } | undefined,
   sequence = 0;
 function stop() {
+  cameraOpen.value = false;
   querying.value = false;
   sequence++;
   controls?.stop();
@@ -44,6 +49,7 @@ watch(
   { flush: "sync" },
 );
 onBeforeUnmount(stop);
+defineExpose({ stop });
 async function lookup(value: string) {
   if (querying.value) return;
   stop();
@@ -99,15 +105,20 @@ async function scan(file?: File) {
       const result = await reader.decodeFromImageUrl(url);
       if (token === sequence) await lookup(result.getText());
     } else {
-      const stream = await reader.decodeFromConstraints(
+      const opening = reader.decodeFromConstraints(
         { video: { facingMode: { ideal: "environment" } } },
         video.value,
         (result) => {
           if (result && token === sequence) void lookup(result.getText());
         },
       );
-      if (token !== sequence) stream.stop();
-      else controls = stream;
+      const pending = opening.then(stream => {
+        if (token !== sequence) stream.stop();
+        else controls = stream;
+      });
+      startingScanner = pending;
+      try { await pending; }
+      finally { if (startingScanner === pending) startingScanner = undefined; }
     }
   } catch {
     if (token !== sequence) return;
@@ -116,6 +127,27 @@ async function scan(file?: File) {
   } finally {
     if (url) URL.revokeObjectURL(url);
   }
+}
+async function openPicker(event: Event) {
+  const embedded = openEmbeddedCamera(event);
+  stop();
+  if (!embedded) return;
+  const token = sequence;
+  // ZXing may still be acquiring the same camera. Release its late stream first.
+  if (startingScanner) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        startingScanner.catch(() => undefined),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, 1000); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
+  if (token === sequence) cameraOpen.value = true;
+}
+function readPhoto(file: File) {
+  if (!cameraOpen.value) return;
+  void scan(file);
 }
 function choose(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -149,8 +181,11 @@ onMounted(() => {
       <button type="button" class="secondary-action" @click="active ? stop() : scan()">
         <ScanBarcode :size="16" />{{ active ? "停止" : "扫码" }}
       </button>
-      <label>选图<input type="file" accept="image/*" aria-label="选择条码图片" @change="choose" /></label>
+      <label>选图<input type="file" accept="image/*" aria-label="选择条码图片" @click="openPicker" @change="choose" /></label>
     </div>
+    <Teleport to="body">
+      <QuickCamera v-if="cameraOpen" @close="stop" @confirm="readPhoto" />
+    </Teleport>
     <video v-if="active" ref="video" muted playsinline autoplay />
     <small role="status">{{ message }}</small>
     <output v-if="text">{{ text }}</output>

@@ -87,7 +87,7 @@ function consume(mode: 'one' | 'all') {
           <button v-if="!recordOnly && !medicine && !device && !multiple" class="secondary-action quick-action-btn finish" type="button" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" :title="`标记 ${item.name} 已用完`" @click.stop="consume('all')"><CheckCheck :size="13" />用完</button>
           <CardActions v-if="multiple&&!recordOnly" :busy="busy" :label="`更多库存操作 ${item.name}`">
             <button type="button" :disabled="busy" :aria-label="`物品详情 ${item.name}`" @click="open"><Eye :size="15"/>查看详情</button>
-            <button type="button" :disabled="busy" :aria-label="`补货 ${item.name}`" @click="emit('restock',batch)"><PackageOpen :size="15"/>同款补货</button>
+            <button type="button" :disabled="busy" :aria-label="`补货 ${item.name}`" @click="emit('restock',batch)"><PackageOpen :size="15"/>补货</button>
             <button type="button" class="quick-action-btn" :disabled="busy" :aria-label="`标记 ${item.name} 已用完`" @click="consume('all')"><CheckCheck :size="15"/>全部用完</button>
           </CardActions>
           <button v-else class="secondary-action row-action" type="button" :disabled="busy" :aria-label="`${medicine ? '药品详情' : device ? '设备详情' : '物品详情'} ${item.name}`" :title="`查看 ${item.name} 详情`" @click.stop="open"><template v-if="medicine">{{ days !== null && days < 0 ? '核对 / 清理' : '记录使用' }}</template><template v-else>详情</template></button>

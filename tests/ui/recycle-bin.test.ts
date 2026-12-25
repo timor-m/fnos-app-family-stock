@@ -52,3 +52,12 @@ it('filters recycle entries at the service and reports a stale restore instead o
  expect(wrapper.get('[role=alert]').text()).toContain('刷新回收站');expect(wrapper.findAll('.recycle-row')).toHaveLength(1);
  expect(wrapper.findAll('button').some(b=>/永久删除|清空/.test(b.text()))).toBe(false);
 });
+
+it('confirms certificate purging separately and explains historical backup copies',async()=>{
+ api.mockResolvedValueOnce(page([{...entry,id:'certificate',kind:'documents',name:'旧证照',batchCount:0}]));
+ const wrapper=mount(RecycleBinPage,{props:{userId:'owner'},global:{stubs:{Teleport:true}}});wrappers.push(wrapper);await flushPromises();
+ await wrapper.get('[aria-label="彻底删除 旧证照"]').trigger('click');expect(api.mock.calls.some(([,init])=>init?.method==='DELETE')).toBe(false);
+ expect(wrapper.get('[role=dialog]').text()).toContain('已有备份仍可能包含该资料');
+ api.mockResolvedValueOnce({deleted:true}).mockResolvedValueOnce(page([]));await wrapper.findAll('button').find(b=>b.text()==='确认彻底删除')!.trigger('click');await flushPromises();
+ const call=api.mock.calls.find(([,init])=>init?.method==='DELETE')!;expect(call[0]).toBe('documents/certificate');expect(JSON.parse(String(call[1]?.body))).toEqual({permanent:true,revision:3});expect(wrapper.text()).toContain('回收站为空');
+});

@@ -28,33 +28,58 @@ export function initializeKeyboardViewport() {
   const viewport = window.visualViewport;
   let frame = 0;
 
-  function update(reveal = false) {
+  let timer = 0;
+  let lastGesture = -Infinity;
+
+  function cancelReveal() {
+    window.clearTimeout(timer);
+  }
+
+  function onGesture() {
+    lastGesture = performance.now();
+    cancelReveal();
+  }
+
+  function update() {
+    cancelReveal();
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const field = document.activeElement;
       const editing = field instanceof HTMLElement && field.matches('input, textarea, select, [contenteditable="true"]');
       const open = Boolean(editing && viewport && viewport.scale === 1 && viewport.height < window.innerHeight - 100);
       root.toggleAttribute('data-keyboard-open', open);
-      if (open && reveal) requestAnimationFrame(revealFocusedField);
+      // Some WebViews resize the layout viewport too, so modal fields
+      // still need a visibility check even when the height gap is zero.
+      if (!editing || performance.now() - lastGesture < 300 || !viewport || viewport.scale !== 1) return;
+      if (!open && !field.closest('.modal')) return;
+      timer = window.setTimeout(() => {
+        if (document.activeElement === field) revealFocusedField();
+      }, 120);
     });
   }
 
-  const updateState = () => update();
-  const revealField = () => update(true);
-  document.addEventListener('focusin', revealField);
-  document.addEventListener('focusout', updateState);
-  window.addEventListener('resize', revealField);
-  viewport?.addEventListener('resize', revealField);
-  viewport?.addEventListener('scroll', updateState);
+  function onFocus() {
+    lastGesture = -Infinity;
+    update();
+  }
+
+  document.addEventListener('focusin', onFocus);
+  document.addEventListener('focusout', update);
+  document.addEventListener('touchmove', onGesture, { capture: true, passive: true });
+  document.addEventListener('wheel', onGesture, { capture: true, passive: true });
+  window.addEventListener('resize', update);
+  viewport?.addEventListener('resize', update);
   update();
 
   return () => {
+    cancelReveal();
     cancelAnimationFrame(frame);
     root.removeAttribute('data-keyboard-open');
-    document.removeEventListener('focusin', revealField);
-    document.removeEventListener('focusout', updateState);
-    window.removeEventListener('resize', revealField);
-    viewport?.removeEventListener('resize', revealField);
-    viewport?.removeEventListener('scroll', updateState);
+    document.removeEventListener('focusin', onFocus);
+    document.removeEventListener('focusout', update);
+    document.removeEventListener('touchmove', onGesture, true);
+    document.removeEventListener('wheel', onGesture, true);
+    window.removeEventListener('resize', update);
+    viewport?.removeEventListener('resize', update);
   };
 }

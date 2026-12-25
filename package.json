@@ -39,6 +39,7 @@
     "pack:fpk": "npm run download:fnpack && npm run pack:app && bash scripts/pack-fpk.sh",
     "test:ui": "vitest run",
     "typecheck": "vue-tsc -p tsconfig.ui.json",
+    "test:documents": "npm run build && node scripts/test-documents.mjs",
     "test:mcp": "npm run build && node scripts/test-mcp.mjs && node scripts/test-mcp-subscriptions.mjs && node scripts/test-mcp-upgrade.mjs && node scripts/test-mcp-listener.mjs && node scripts/test-mcp-listener.mjs --local && node scripts/test-mcp-listener.mjs --local-no-vite",
     "pack:fpk:dev": "npm run download:fnpack && npm run pack:app && bash scripts/pack-fpk.sh --nosign",
     "test:packaging": "node --test tests/packaging.test.mjs"
@@ -54,6 +55,8 @@
     "heic-decode": "^2.1.0",
     "jimp": "^1.6.1",
     "nitro": "3.0.260610-beta",
+    "pdfjs-dist": "6.5.438",
+    "swiper": "14.5.0",
     "tar": "8.0.2",
     "vite": "^8.0.16",
     "vue": "^3.5.38",

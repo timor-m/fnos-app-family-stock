@@ -57,6 +57,7 @@ function placeText(item: InventoryItem) {
  <div class="overview-page" :class="{paired}">
   <template v-for="key in home.modules" :key="key">
   <slot v-if="key==='wardrobe'" name="wardrobe"/>
+  <slot v-if="key==='documents'" name="documents"/>
   <nav v-if="key==='shortcuts'" class="home-actions" aria-label="快捷入口">
     <button v-for="action in home.actions" :key="action" type="button" @click="emit('shortcut',action)">
       <component :is="icons[action]" :size="18"/>{{homeActions[action]}}
@@ -223,6 +224,7 @@ function placeText(item: InventoryItem) {
 <style scoped>
 .overview-page{display:grid;min-width:0;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .overview-page>*{grid-column:1/-1;min-width:0;margin:0}
+.overview-page > :deep(.wardrobe-overview),.overview-page > :deep(.documents-overview){margin:0}
 @media(min-width:981px){.overview-page.paired>.overview-expiry,.overview-page.paired>.overview-low{grid-column:auto}}
 .home-actions{display:flex;gap:8px}
 .home-actions button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:44px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;font-size:13px;padding:6px 0}

@@ -91,7 +91,13 @@ test('Docker accounts migrate stable identities, manage families and isolate ses
    assert.equal(auth.findLocalAccount(created.userId)?.username,'combined');
    await assert.rejects(auth.manageLocalAccount(event(adminCookie),{userId:created.userId,action:'profile',username:'alice',displayName:'重复',families:[]}),/已存在/);
    assert.ok(db.prepare('SELECT 1 FROM family_members WHERE user_id=?').get(created.userId));
+   db.exec("INSERT INTO document_profiles(id,owner_user_id,name)VALUES('membership-profile','local-owner','授权测试');INSERT INTO documents(id,profile_id,name,type)VALUES('membership-doc','membership-profile','测试证照','other')");
+   db.prepare("INSERT INTO document_shares(document_id,user_id,family_id,granted_by)VALUES('membership-doc',?,'default-family','local-owner')").run(created.userId);
+   auth.setLocalFamilyPermissions(event(adminCookie),{userId:created.userId,families:[{familyId:'default-family',role:'admin'}]});
+   assert.equal(db.prepare("SELECT COUNT(*) n FROM document_shares WHERE document_id='membership-doc'").get()!.n,1);
    await auth.manageLocalAccount(event(adminCookie),{userId:created.userId,action:'profile',username:'combined_saved',displayName:'已保存',families:[]});
+   assert.equal(db.prepare("SELECT COUNT(*) n FROM document_shares WHERE document_id='membership-doc'").get()!.n,0);
+   db.exec("DELETE FROM documents WHERE id='membership-doc';DELETE FROM document_profiles WHERE id='membership-profile'");
    assert.equal(auth.findLocalAccount(created.userId)?.username,'combined_saved');assert.equal(db.prepare('SELECT 1 FROM family_members WHERE user_id=?').get(created.userId),undefined);
    const before=(db.prepare('SELECT COUNT(*) AS n FROM users').get() as any).n;
    db.exec("CREATE TRIGGER reject_test_membership BEFORE INSERT ON family_members BEGIN SELECT RAISE(ABORT,'synthetic membership failure');END");

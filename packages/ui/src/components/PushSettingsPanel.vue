@@ -11,12 +11,14 @@ const props = defineProps<{
   families?: Family[];
 }>();
 
-type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy";
+type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy" | "serverchan" | "pushplus";
 type PushSchedule = "weekly" | "daily";
 
 type PushSettings = {
   enabled: boolean;
   channel: PushChannel;
+  serverchanConfigured: boolean;
+  pushplusConfigured: boolean;
   webhookConfigured: boolean;
   webhookUrlMask: string;
   ntfyServerUrl: string;
@@ -39,6 +41,8 @@ const channels: Array<{ value: PushChannel; label: string; hint: string }> = [
   { value: "wecom", label: "企业微信机器人", hint: "粘贴企业微信群机器人的 Webhook 地址" },
   { value: "feishu", label: "飞书机器人", hint: "粘贴飞书自定义机器人的 Webhook 地址" },
   { value: "dingtalk", label: "钉钉机器人", hint: "粘贴钉钉群机器人的 Webhook 地址" },
+  { value: "serverchan", label: "Server酱", hint: "填写 Server酱 SendKey" },
+  { value: "pushplus", label: "PushPlus", hint: "填写 PushPlus Token" },
   { value: "bark", label: "Bark（iOS 推送）", hint: "粘贴 Bark 推送地址（含设备路径）" },
   { value: "webhook", label: "通用 JSON Webhook", hint: "粘贴接收 POST JSON 摘要的回调地址" },
   { value: "ntfy", label: "ntfy", hint: "填写 ntfy 服务地址和 Topic" }
@@ -68,6 +72,8 @@ const clearNtfyToken = ref(false);
 const settings = ref<PushSettings>({
   enabled: false,
   channel: "wecom",
+  serverchanConfigured: false,
+  pushplusConfigured: false,
   webhookConfigured: false,
   webhookUrlMask: "",
   ntfyServerUrl: 'https://ntfy.sh/',
@@ -85,9 +91,26 @@ const settings = ref<PushSettings>({
   lastStatus: "idle",
   lastMessage: null
 });
-const pushConfigured = computed(() => settings.value.channel === 'ntfy' ? settings.value.ntfyConfigured : settings.value.webhookConfigured);
+const savedChannel = ref<PushChannel>();
+const providerInput = ref("");
+const clearProviderKey = ref(false);
+const providerLabel = computed(() => settings.value.channel === "serverchan" ? "Server酱 SendKey"
+  : settings.value.channel === "pushplus" ? "PushPlus Token" : "");
+function selectChannel(channel: PushChannel) {
+  if (channel === settings.value.channel) return;
+  providerInput.value = "";
+  clearProviderKey.value = false;
+  settings.value.channel = channel;
+}
+const pushConfigured = computed(() => settings.value.channel === "serverchan" ? settings.value.serverchanConfigured
+  : settings.value.channel === "pushplus" ? settings.value.pushplusConfigured
+  : settings.value.channel === 'ntfy' ? settings.value.ntfyConfigured : settings.value.webhookConfigured);
 
 function destinationInput() {
+  if (providerLabel.value) return {
+    providerKey: clearProviderKey.value ? undefined : providerInput.value.trim() || undefined,
+    clearProviderKey: clearProviderKey.value
+  };
   return settings.value.channel === 'ntfy'
     ? { ntfyServerUrl: settings.value.ntfyServerUrl.trim(), ntfyTopic: settings.value.ntfyTopic.trim(), ntfyToken: ntfyTokenInput.value.trim() || undefined, clearNtfyToken: clearNtfyToken.value }
     : { webhookUrl: webhookInput.value.trim() || undefined };
@@ -120,6 +143,7 @@ const { markSaved } = useUnsavedChanges(() => ({
   enabled: settings.value.enabled, channel: settings.value.channel, schedule: settings.value.schedule,
   weekday: settings.value.weekday, sendHour: settings.value.sendHour, expiringDays: settings.value.expiringDays,
   familyIds: settings.value.familyIds, includeLowStock: settings.value.includeLowStock,
+  providerKey: providerInput.value, clearProviderKey: clearProviderKey.value,
   onlyWhenNonEmpty: settings.value.onlyWhenNonEmpty, webhook: webhookInput.value,
   ntfyServerUrl: settings.value.ntfyServerUrl, ntfyTopic: settings.value.ntfyTopic,
   ntfyToken: ntfyTokenInput.value, clearNtfyToken: clearNtfyToken.value
@@ -131,6 +155,7 @@ async function loadSettings() {
   try {
     settings.value = await request<PushSettings>("notifications/push/settings");
     loaded.value = true;
+    savedChannel.value = settings.value.channel;
     markSaved();
   } catch (err) {
     error.value = err instanceof Error ? err.message : "推送配置加载失败";
@@ -174,10 +199,13 @@ async function saveSettings() {
         onlyWhenNonEmpty: settings.value.onlyWhenNonEmpty
       })
     });
+    providerInput.value = "";
+    clearProviderKey.value = false;
     webhookInput.value = "";
     ntfyTokenInput.value = '';
     clearNtfyToken.value = false;
     loaded.value = true;
+    savedChannel.value = settings.value.channel;
     markSaved();
     notice.value = "外部推送配置已保存";
   } catch (err) {
@@ -213,6 +241,7 @@ async function testPush() {
 
 async function sendNow() {
   if (saving.value || testing.value || sendingNow.value || loading.value || !loaded.value) return;
+  if (savedChannel.value !== settings.value.channel) return;
   sendingNow.value = true;
   error.value = "";
   notice.value = "";
@@ -260,7 +289,7 @@ onMounted(() => {
             :model-value="settings.channel"
             :options="channels"
             aria-label="推送渠道"
-            @update:model-value="settings.channel = $event as PushChannel"
+            @update:model-value="selectChannel($event as PushChannel)"
           />
         </label>
 
@@ -269,7 +298,21 @@ onMounted(() => {
           <input v-model.number="settings.expiringDays" type="number" min="1" max="90" step="1" />
         </label>
 
-        <template v-if="settings.channel === 'ntfy'">
+        <template v-if="providerLabel">
+          <label class="field span-2">
+            <span>{{ providerLabel }}</span>
+            <input v-model="providerInput" :aria-label="providerLabel" type="password" autocomplete="new-password"
+              :disabled="clearProviderKey" maxlength="512"
+              :placeholder="pushConfigured ? '已加密保存，留空保持不变' : currentPlaceholder()" />
+          </label>
+          <div class="span-2">
+            <label v-if="pushConfigured" class="push-checkbox">
+              <input v-model="clearProviderKey" type="checkbox" /><span>清除已保存的密钥</span>
+            </label>
+            <small>发送测试会将所选家庭的摘要发给该服务。立即推送使用已保存的配置。</small>
+          </div>
+        </template>
+        <template v-else-if="settings.channel === 'ntfy'">
           <label class="field span-2">
             <span>ntfy 服务地址</span>
             <input v-model.trim="settings.ntfyServerUrl" aria-label="ntfy 服务地址" type="url" required placeholder="https://ntfy.sh/ 或自建服务地址" autocomplete="off" />
@@ -362,7 +405,7 @@ onMounted(() => {
       </div>
 
       <div class="push-meta">
-        <span><Shield :size="14" />{{ settings.channel === 'ntfy' ? 'Token 使用本机密钥加密保存，不回传明文' : '推送地址使用本机密钥加密保存，不回传明文' }}</span>
+        <span><Shield :size="14" />{{ providerLabel ? '密钥加密保存，不回传明文' : settings.channel === 'ntfy' ? 'Token 使用本机密钥加密保存，不回传明文' : '推送地址使用本机密钥加密保存，不回传明文' }}</span>
         <span>
           <BellRing :size="14" />
           {{ statusLabel(settings.lastStatus) }} · {{ formatSentAt(settings.lastSentAt) }}
@@ -382,7 +425,7 @@ onMounted(() => {
         <button
           class="secondary-action"
           type="button"
-          :disabled="!pushConfigured || sendingNow || saving || testing"
+          :disabled="!pushConfigured || savedChannel !== settings.channel || sendingNow || saving || testing"
           @click="sendNow"
         >
           <LoaderCircle v-if="sendingNow" class="spin" :size="15" />

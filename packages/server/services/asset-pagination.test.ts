@@ -40,6 +40,34 @@ test('unified asset pages preserve mixed ordering, filters, expiry, medicine and
     assert.ok(items.every(item=>item.item),'every selected row is hydrated');return {...first,items};
   }
   try{
+    await t.test('restocking merges compatible batches only and keeps a separate receipt',()=>{
+      const id=family('restock');
+      const first=stock(id,'milk',{lowStockThreshold:3,purchasedAt:date(-1)});
+      const base={productId:first.productId,restockMode:'auto',targetBatchId:first.batchId};
+      const refill=(extra={})=>stock(id,'milk',{...base,...extra});
+      const merged=refill({quantity:2,lowStockThreshold:''});
+      assert.equal(merged.batchId,first.batchId);
+      assert.equal(merged.merged,true);
+      assert.notEqual(merged.transactionId,first.transactionId);
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_transactions WHERE batch_id=? AND transaction_type='stock_in'").get(first.batchId)?.n,2);
+      const group=()=>allPages(id).items[0].item;
+      assert.equal(group().quantity,3);
+      assert.equal(group().lowStockThreshold,3);
+      refill({updateThreshold:true,lowStockThreshold:0});
+      assert.equal(group().lowStockThreshold,0);
+      refill({updateThreshold:true,lowStockThreshold:''});
+      assert.equal(group().lowStockThreshold,null);
+      for(const change of [{restockMode:'separate'},{expirationDate:date(91)},{unitPrice:5},{channel:'store'},
+        {locationId:id+'-b'},{unit:'瓶'},{productionDate:date(-2)},{purchasedAt:date(0)}]){
+        assert.notEqual(refill(change).batchId,first.batchId);
+      }
+      const priced={unitPrice:10,purchasedAt:date(-1)};
+      const paid=stock(id,'milk',{...priced,productId:first.productId});
+      assert.equal(refill({...priced,targetBatchId:paid.batchId,purchasedAt:date(0)}).merged,false);
+      assert.equal(refill({...priced,targetBatchId:null}).batchId,paid.batchId);
+      const medicine=stock(id,'pill',{categoryId:'category-medicine'});
+      assert.equal(stock(id,'pill',{categoryId:'category-medicine',productId:medicine.productId,restockMode:'auto'}).merged,false);
+    });
     const mixed=family('mixed-pages');
     const products=Array.from({length:45},(_,index)=>{
       const name='item '+String(index).padStart(3,'0')+(index%2===0?' needle':'');

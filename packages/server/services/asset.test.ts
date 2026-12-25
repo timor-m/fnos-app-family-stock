@@ -262,7 +262,7 @@ test('device conversion, individual lifecycle, warranties and family access pres
    assert.deepEqual(old.prepare('SELECT batch_id,device_number,device_status FROM inventory_assets ORDER BY batch_id').all(),identities);
    assert.equal(old.prepare('SELECT COUNT(*) n FROM asset_maintenance').get()!.n,0);
    assert.equal(old.prepare('SELECT installation_position AS position FROM inventory_assets LIMIT 1').get()!.position,'');
-   assert.equal(old.prepare('SELECT MAX(version) v FROM schema_migrations').get()!.v,19);old.close();
+   assert.equal(old.prepare('SELECT MAX(version) v FROM schema_migrations').get()!.v,22);old.close();
   });
   await t.test('v12 migration leaves ordinary stock unchanged and does not opt devices in',async()=>{
    const legacyPath=join(dir,'legacy-v12.sqlite');db.prepare('VACUUM INTO ?').run(legacyPath);
@@ -271,7 +271,7 @@ test('device conversion, individual lifecycle, warranties and family access pres
    const {migrateDatabase}=await import('../database/client.ts');
    legacy.exec('DROP TABLE asset_maintenance; DROP TABLE asset_events; DROP TABLE inventory_assets; DROP TABLE product_assets; DELETE FROM schema_migrations; INSERT INTO schema_migrations(version) VALUES(12)');
    migrateDatabase(legacy);
-   assert.equal(legacy.prepare('SELECT MAX(version) AS v FROM schema_migrations').get()!.v,19);
+   assert.equal(legacy.prepare('SELECT MAX(version) AS v FROM schema_migrations').get()!.v,22);
    assert.equal(legacy.prepare('SELECT COUNT(*) n FROM inventory_assets').get()!.n,0);
    assert.deepEqual(legacy.prepare('SELECT id,current_quantity,version FROM inventory_batches ORDER BY id').all(),before);
    legacy.close();

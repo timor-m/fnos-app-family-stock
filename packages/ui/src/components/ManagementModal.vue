@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageSourcePicker from "./ImageSourcePicker.vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Camera, Trash2, CheckCircle2, LoaderCircle, TriangleAlert } from "@lucide/vue";
 import LocationTreePicker from './form/LocationTreePicker.vue';
@@ -48,7 +49,9 @@ watch(()=>props.open,()=>{photoError.value='';});
 onBeforeUnmount(()=>{if(photoPreview.value)URL.revokeObjectURL(photoPreview.value);});
 const displayedPhoto=computed(()=>photoPreview.value||(!props.removePhoto?props.photoUrl:'')||'');
 function choosePhoto(event:Event){
- const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';if(!file)return;
+ const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';if(file)stagePhoto(file);
+}
+function stagePhoto(file:File){
  if(!['image/jpeg','image/png'].includes(file.type)){photoError.value='请选择 JPG 或 PNG 照片';return;}
  if(file.size>8*1024**2){photoError.value='请选择 8 MB 以内的照片';return;}
  photoError.value='';emit('update:photoFile',file);emit('update:removePhoto',false);
@@ -119,7 +122,7 @@ watch(
 
       <section v-if="!isFamilyMode" class="place-photo-field" aria-label="存放位置照片">
         <div class="place-photo-title"><strong>位置照片 <small>可选</small></strong><p>拍下柜子或抽屉，方便家人辨认</p></div>
-        <div class="place-photo-editor"><div class="place-photo-preview"><img v-if="displayedPhoto" :src="displayedPhoto" alt="存放位置照片预览"/><Camera v-else :size="24" aria-hidden="true"/></div><div class="place-photo-tools"><label class="secondary-action" :class="{disabled:submitting}"><Camera :size="14" aria-hidden="true"/>{{displayedPhoto?'更换照片':'添加照片'}}<input type="file" accept="image/jpeg,image/png" aria-label="选择存放位置照片" :disabled="submitting" @change="choosePhoto"/></label><button v-if="displayedPhoto" class="place-photo-remove" type="button" :disabled="submitting" @click="removeSelectedPhoto"><Trash2 :size="14" aria-hidden="true"/>移除照片</button><small>JPG / PNG · 最大 8 MB<br/>保存时自动压缩</small></div></div>
+        <div class="place-photo-editor"><div class="place-photo-preview"><img v-if="displayedPhoto" :src="displayedPhoto" alt="存放位置照片预览"/><Camera v-else :size="24" aria-hidden="true"/></div><div class="place-photo-tools"><ImageSourcePicker :key="mode + editingLocationId" :disabled="submitting" :limit="8" accept="image/jpeg,image/png" @photo="stagePhoto" v-slot="{open: pickSource}"><label class="secondary-action" :class="{disabled:submitting}"><Camera :size="14" aria-hidden="true"/>{{displayedPhoto?'更换照片':'添加照片'}}<input type="file" @click="pickSource" accept="image/jpeg,image/png" aria-label="选择存放位置照片" :disabled="submitting" @change="choosePhoto"/></label></ImageSourcePicker><button v-if="displayedPhoto" class="place-photo-remove" type="button" :disabled="submitting" @click="removeSelectedPhoto"><Trash2 :size="14" aria-hidden="true"/>移除照片</button><small>JPG / PNG · 最大 8 MB<br/>保存时自动压缩</small></div></div>
         <p v-if="photoError" class="form-error" role="alert">{{photoError}}</p>
       </section>
       <p v-if="error" class="form-error"><TriangleAlert :size="16" />{{ error }}</p>

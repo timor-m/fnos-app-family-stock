@@ -12,6 +12,9 @@ import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
 
 export type ManualStockInInput = {
+  restockMode?: "auto" | "separate";
+  targetBatchId?: string | null;
+  updateThreshold?: boolean;
   asset?: AssetInput;
   medicine?: MedicineProfile;
   medicineBatchNumber?: string | null;
@@ -217,6 +220,9 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   }
 
   return {
+    restockMode: body.restockMode === "auto" || body.restockMode === "separate" ? body.restockMode : undefined,
+    targetBatchId: optionalText(body.targetBatchId),
+    updateThreshold: body.updateThreshold === true && body.lowStockThreshold !== undefined,
     asset: parseAssetInput(body.asset),
     medicine: categoryId === "category-medicine" && body.medicine !== undefined ? parseMedicineProfile(body.medicine) : undefined,
     medicineBatchNumber: categoryId === "category-medicine" ? optionalText(body.medicineBatchNumber)?.slice(0,200) : null,
@@ -354,7 +360,7 @@ export function createManualStockIn(
       FROM products
       WHERE id = ? AND family_id = ? AND deleted_at IS NULL
     `).get(input.productId, input.familyId) as { id: string } | undefined;
-    if (!existing && input.barcode) throw createError({statusCode:404,statusMessage:"该商品已不可用"});
+    if (!existing && (input.barcode || input.restockMode)) throw createError({statusCode:404,statusMessage:"该商品已不可用"});
     if (existing) {
       existingProductId = existing.id;
     }
@@ -374,7 +380,11 @@ export function createManualStockIn(
   }
   if(existingProductId && input.categoryId==='category-medicine' && db.prepare('SELECT 1 FROM inventory_assets a JOIN inventory_batches b ON b.id=a.batch_id WHERE b.product_id=? AND a.managed=1').get(existingProductId)) throw createError({statusCode:409,statusMessage:'已有单件设备档案，不能直接改为药品管理'});
   const productId = existingProductId || createId("product");
-  const batchId = createId("batch");
+  let batchId = createId("batch");
+  let merged = false;
+  const hasAsset = input.asset && (input.asset.managed || Object.entries(input.asset).some(
+    ([key,value]) => !["managed","status"].includes(key) && Boolean(value)
+  ));
   const transactionId = createId("txn");
 
   if (manageTransaction) {
@@ -385,6 +395,10 @@ export function createManualStockIn(
       const existing=db.prepare("SELECT category_id,name,barcode FROM products WHERE id=? AND family_id=? AND deleted_at IS NULL").get(productId,input.familyId);
       if (!existing || existing.category_id!==input.categoryId || (input.barcode && (existing.barcode!==input.barcode || existing.name!==input.name))) {
         throw createError({statusCode:409,statusMessage:"商品信息不一致，请查询条码并选择同款补货"});
+      }
+      if (input.updateThreshold) {
+        db.prepare("UPDATE products SET low_stock_threshold=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .run(input.lowStockThreshold ?? null, productId);
       }
       if(input.coverImageId) db.prepare("UPDATE products SET cover_image_id=? WHERE id=? AND cover_image_id IS NULL").run(input.coverImageId,productId);
     } else {
@@ -410,7 +424,30 @@ export function createManualStockIn(
       );
     }
 
-    db.prepare(`
+    // Match under the write lock. A card for a specific batch must never update a sibling.
+    if (existingProductId && input.productId && input.restockMode === "auto" &&
+        input.categoryId !== "category-medicine" && !hasAsset) {
+      const match = db.prepare(`
+        SELECT b.id FROM inventory_batches b
+        WHERE b.product_id=? AND b.location_id=? AND b.unit=? AND b.status='active' AND b.current_quantity>0
+          AND b.expiration_date IS ? AND b.production_date IS ? AND b.shelf_life_value IS ? AND b.shelf_life_unit IS ?
+          AND b.unit_price IS ? AND b.channel IS ?
+          AND (b.purchased_at IS ? OR (b.unit_price IS NULL AND ? IS NULL))
+          AND (? IS NULL OR b.id=?)
+          AND NOT EXISTS (SELECT 1 FROM inventory_assets a WHERE a.batch_id=b.id)
+        ORDER BY b.rowid DESC LIMIT 1
+      `).get(productId,input.locationId,input.unit,input.expirationDate ?? null,input.productionDate ?? null,
+        input.shelfLifeValue ?? null,input.shelfLifeUnit ?? null,input.unitPrice ?? null,input.channel ?? null,
+        input.purchasedAt ?? null,input.purchasedAt ?? null,input.targetBatchId ?? null,input.targetBatchId ?? null);
+      if (match) {
+        batchId = String(match.id);
+        db.prepare("UPDATE inventory_batches SET current_quantity=ROUND(current_quantity+?,9),updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .run(input.quantity,batchId);
+        merged = true;
+      }
+    }
+
+    if (!merged) db.prepare(`
       INSERT INTO inventory_batches (
         id, product_id, location_id, current_quantity, unit,
         purchased_at, production_date, shelf_life_value, shelf_life_unit,
@@ -456,7 +493,7 @@ export function createManualStockIn(
         db.prepare('INSERT INTO medicine_profiles(product_id,data_json) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data_json=excluded.data_json').run(productId,JSON.stringify(profile));
       }
     }
-    if (input.asset && (input.asset.managed || Object.entries(input.asset).some(([key,value])=>!['managed','status'].includes(key)&&Boolean(value)))) initializeStockAsset(user,batchId,input.asset);
+    if (input.asset && hasAsset) initializeStockAsset(user,batchId,input.asset);
     if (manageTransaction) {
       db.exec("COMMIT");
     }
@@ -470,7 +507,8 @@ export function createManualStockIn(
   return {
     productId,
     batchId,
-    transactionId
+    transactionId,
+    ...(input.restockMode ? {merged} : {})
   };
 }
 
@@ -962,6 +1000,7 @@ export function getInventoryHistory(user: RequestUser, familyId: string, locatio
       b.status AS batchStatus,
       b.current_quantity AS currentQuantity,
       p.id AS productId,
+      p.low_stock_threshold AS lowStockThreshold,
       p.name,
       p.brand,
       c.name AS categoryName,

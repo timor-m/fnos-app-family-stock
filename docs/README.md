@@ -30,6 +30,8 @@
 | 文档 | 内容 |
 | --- | --- |
 | [开发计划](../家庭物品管理应用-TODO.md) | 已实现能力、待办与迭代范围 |
+| [家庭证照规划](FAMILY_DOCUMENTS_PLAN.md) | 首版范围、指定成员共享、原件保存与备份恢复 |
+| [家庭证照验收](testing/FAMILY_DOCUMENTS_ACCEPTANCE.md) | 自动验证、桌面与手机浏览器检查、发布前真机检查 |
 | [拍照手填、扫码与小票录入](INTAKE_PLAN.md) | B0028、S0017 分阶段功能、双端交互与测试用例 |
 | [回收站设计](RECYCLE_BIN_PLAN.md) | 删除、恢复、权限与数据保留边界 |
 | [回收站验收](testing/RECYCLE_BIN_ACCEPTANCE.md) | 自动检查、桌面与手机截图 |

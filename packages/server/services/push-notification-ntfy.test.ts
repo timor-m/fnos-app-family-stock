@@ -44,6 +44,45 @@ test('ntfy reuses encrypted push settings, HTTP transport and the existing sched
   const stored = () => JSON.parse((db.prepare('SELECT value_json AS json FROM app_settings WHERE setting_key=?').get('push_notification_settings') as {json:string}).json);
   t.beforeEach(() => { db.prepare('DELETE FROM app_settings WHERE setting_key=?').run('push_notification_settings'); requests.length = 0; mode = 'ok'; });
   try {
+    await t.test('Server酱 and PushPlus isolate keys, validate receipts and support scheduled delivery', async t => {
+      const calls:Request[]=[];
+      let code=0;
+      t.mock.method(globalThis,'fetch',async (url:string, options:RequestInit)=>{
+        calls.push(new Request(url,options));
+        return Response.json({code,msg:'private '+url});
+      });
+      const key='SCTtest_only';
+      const server={channel:'serverchan',enabled:true,providerKey:key};
+      assert.throws(()=>updatePushSettings({...server,providerKey:'https://invalid.example'}));
+      assert.equal(updatePushSettings(server).serverchanConfigured,true);
+      assert.equal(decryptAiSecret(stored().providerKeys.serverchan),key);
+      assert.ok(!JSON.stringify(getPushSettings()).includes(key));
+      await testPushNotification({providerKey:'sctp123tExample'});
+      assert.equal(calls[0].url,'https://123.push.ft07.com/send/sctp123tExample.send');
+      await testPushNotification();
+      assert.equal(calls[1].url,'https://sctapi.ftqq.com/'+key+'.send');
+      assert.ok((await calls[1].formData()).get('desp'));
+      assert.equal(calls[1].redirect,'error');
+      await assert.rejects(testPushNotification({channel:'pushplus'}),/密钥/);
+      code=400;
+      await assert.rejects(testPushNotification(),(e:Error)=>e.message.includes('400')&&!e.message.includes(key));
+      const plus={channel:'pushplus',enabled:true,providerKey:'private_token',onlyWhenNonEmpty:false,schedule:'daily',sendHour:0};
+      updatePushSettings(plus);
+      assert.equal(decryptAiSecret(stored().providerKeys.pushplus),plus.providerKey);
+      await assert.rejects(sendPushDigestNow(),/400/);
+      assert.equal(getPushSettings().lastStatus,'failed');
+      assert.ok(!getPushSettings().lastMessage?.includes('private'));
+      code=200;
+      await (pushNotificationRunner as any).tick();
+      const request=calls.at(-1)!;
+      assert.equal(request.url,'https://www.pushplus.plus/send');
+      const body=await request.json();
+      assert.equal(body.token,plus.providerKey);
+      assert.ok(body.content);
+      assert.equal(getPushSettings().lastStatus,'sent');
+      assert.equal(updatePushSettings({channel:'serverchan',enabled:false,clearProviderKey:true}).serverchanConfigured,false);
+      assert.equal(getPushSettings().pushplusConfigured,true);
+    });
     await t.test('persists an encrypted token, retains it on blank saves and supports clearing it', () => {
       const view = updatePushSettings(config);
       assert.equal(view.channel, 'ntfy');assert.equal(view.ntfyConfigured, true);assert.equal(view.webhookConfigured, false);

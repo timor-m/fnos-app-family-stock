@@ -77,3 +77,26 @@ it('never includes ntfy credentials when testing another channel', async () => {
   expect(lastBody()).toMatchObject({channel:'webhook',webhookUrl:'https://hook.example/'});
   for (const key of ['ntfyToken','ntfyServerUrl','ntfyTopic','clearNtfyToken']) expect(lastBody()).not.toHaveProperty(key);
 });
+
+it('isolates Server酱 and PushPlus inputs and clears the password after saving', async () => {
+  const w = await setup();
+  const select = async (channel:string) => {
+    w.findAllComponents(FormSelect)[0].vm.$emit('update:modelValue',channel);
+    await flushPromises();
+  };
+  await select('serverchan');
+  await w.get('[aria-label="Server酱 SendKey"]').setValue('SCTexample');
+  vi.mocked(request).mockResolvedValueOnce({title:'测试'});
+  await w.get('.push-actions button').trigger('click'); await flushPromises();
+  expect(lastBody()).toMatchObject({channel:'serverchan',providerKey:'SCTexample'});
+  expect(lastBody()).not.toHaveProperty('webhookUrl');
+  await select('pushplus');
+  const input=w.get('[aria-label="PushPlus Token"]');
+  expect(input.element.value).toBe('');
+  await input.setValue('example-token');
+  vi.mocked(request).mockResolvedValueOnce({...settings(),channel:'pushplus',pushplusConfigured:true});
+  await w.get('form').trigger('submit'); await flushPromises();
+  expect(lastBody()).toMatchObject({channel:'pushplus',providerKey:'example-token'});
+  expect(input.element.value).toBe('');
+  expect(input.attributes('placeholder')).toContain('已加密保存');
+});

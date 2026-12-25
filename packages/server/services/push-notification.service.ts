@@ -1,3 +1,4 @@
+import { isProvider, postProvider, resolveProviderKey, type ProviderInput, type ProviderKeys } from "./push-provider";
 import {locationPathSql} from './location-tree.service';
 import {pendingMaintenancePushes,markMaintenancePushesSent} from './maintenance.service';
 import {pendingWarrantyPushes,markWarrantyPushesSent} from "./asset.service";
@@ -25,6 +26,8 @@ export type { PushChannel, PushDigest, PushSchedule };
 export type PushSettingsView = {
   enabled: boolean;
   channel: PushChannel;
+  serverchanConfigured: boolean;
+  pushplusConfigured: boolean;
   webhookConfigured: boolean;
   webhookUrlMask: string;
   ntfyServerUrl: string;
@@ -46,6 +49,7 @@ export type PushSettingsView = {
 type StoredPushSettings = {
   enabled?: boolean;
   channel?: PushChannel;
+  providerKeys?: ProviderKeys;
   webhookUrlEncrypted?: string;
   ntfyServerUrl?: string;
   ntfyTopic?: string;
@@ -64,7 +68,7 @@ type StoredPushSettings = {
 };
 
 const settingKey = "push_notification_settings";
-const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook", "ntfy"]);
+const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook", "ntfy", "serverchan", "pushplus"]);
 const validSchedules = new Set<PushSchedule>(["weekly", "daily"]);
 
 function parseStoredSettings(): StoredPushSettings {
@@ -162,6 +166,8 @@ export function getPushSettings(): PushSettingsView {
   return {
     enabled: Boolean(stored.enabled),
     channel: normalizeChannel(stored.channel),
+    serverchanConfigured: Boolean(stored.providerKeys?.serverchan),
+    pushplusConfigured: Boolean(stored.providerKeys?.pushplus),
     webhookConfigured: Boolean(decryptedUrl),
     webhookUrlMask: maskWebhookUrl(decryptedUrl),
     ntfyServerUrl: stored.ntfyServerUrl || 'https://ntfy.sh/',
@@ -203,7 +209,13 @@ export function updatePushSettings(body: Record<string, unknown>): PushSettingsV
     next.webhookUrlEncrypted = encryptAiSecret(validated);
   }
 
-  if (next.channel === 'ntfy') {
+  if (next.channel && isProvider(next.channel)) {
+    const key = resolveProviderKey(next.channel, current.providerKeys, body);
+    if (next.enabled && !key) throw createError({statusCode:400,statusMessage:"启用推送前请填写渠道密钥"});
+    if (body.clearProviderKey === true || (typeof body.providerKey === "string" && body.providerKey.trim())) {
+      next.providerKeys = {...current.providerKeys, [next.channel]: key ? encryptAiSecret(key) : ""};
+    }
+  } else if (next.channel === 'ntfy') {
     const ntfy = resolveNtfySettings(current, body);
     next.ntfyServerUrl = ntfy.serverUrl;
     next.ntfyTopic = ntfy.topic;
@@ -363,11 +375,12 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
   };
 }
 
-async function postPushMessage(channel: PushChannel, webhookUrl: string, digest: PushDigest, ntfy?: ReturnType<typeof resolveNtfySettings>) {
+async function postPushMessage(channel: PushChannel, destination: string, digest: PushDigest, ntfy?: ReturnType<typeof resolveNtfySettings>) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(ntfy ? ntfy.serverUrl : webhookUrl, {
+    if (isProvider(channel)) return await postProvider(channel, destination, digest, controller.signal);
+    const response = await fetch(destination, {
       method: "POST",
       headers: { "content-type": "application/json; charset=utf-8", ...(ntfy?.token ? { Authorization: `Bearer ${ntfy.token}` } : {}) },
       body: JSON.stringify(buildPushPayload(channel, digest, ntfy?.topic)),
@@ -388,7 +401,7 @@ async function postPushMessage(channel: PushChannel, webhookUrl: string, digest:
   }
 }
 
-export async function testPushNotification(override?: {
+export async function testPushNotification(override?: ProviderInput & {
   channel?: unknown;
   webhookUrl?: unknown;
   ntfyServerUrl?: unknown;
@@ -402,12 +415,13 @@ export async function testPushNotification(override?: {
   const stored = parseStoredSettings();
   const channel = normalizeChannel(override?.channel ?? stored.channel);
   const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored, override) : undefined;
-  const rawUrl =
+  const destination = isProvider(channel) ? resolveProviderKey(channel, stored.providerKeys, override) :
     ntfy ? ntfy.serverUrl : typeof override?.webhookUrl === "string" && override.webhookUrl.trim()
       ? validateWebhookUrl(override.webhookUrl.trim())
       : decryptWebhookUrl(stored.webhookUrlEncrypted);
 
-  if (!rawUrl) {
+  if (!destination) {
+    if (isProvider(channel)) throw createError({statusCode:400,statusMessage:"请先填写渠道密钥"});
     throw createError({ statusCode: 400, statusMessage: "请先填写并保存推送 Webhook 地址" });
   }
   if (ntfy && !ntfy.topic) throw createError({ statusCode: 400, statusMessage: '请先填写 ntfy Topic' });
@@ -427,7 +441,7 @@ export async function testPushNotification(override?: {
     markdown: `### 【测试】${digest.title}\n${digest.text.split("\n").slice(1).join("\n")}`
   };
 
-  await postPushMessage(channel, rawUrl, testDigest, ntfy);
+  await postPushMessage(channel, destination, testDigest, ntfy);
   return {
     ok: true,
     channel,
@@ -445,8 +459,10 @@ async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string
   const stored = parseStoredSettings();
   const channel = normalizeChannel(stored.channel);
   const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored) : undefined;
-  const webhookUrl = ntfy ? ntfy.serverUrl : decryptWebhookUrl(stored.webhookUrlEncrypted);
-  if (!webhookUrl) {
+  const destination = isProvider(channel) ? resolveProviderKey(channel, stored.providerKeys)
+    : ntfy ? ntfy.serverUrl : decryptWebhookUrl(stored.webhookUrlEncrypted);
+  if (!destination) {
+    if (isProvider(channel)) throw createError({statusCode:400,statusMessage:"请先保存渠道密钥"});
     throw createError({ statusCode: 400, statusMessage: "尚未配置推送 Webhook 地址" });
   }
   if (ntfy && !ntfy.topic) throw createError({ statusCode: 400, statusMessage: '尚未配置 ntfy Topic' });
@@ -469,7 +485,7 @@ async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string
   }
 
   try {
-    await postPushMessage(channel, webhookUrl, digest, ntfy);
+    await postPushMessage(channel, destination, digest, ntfy);
     markWarrantyPushesSent(digest.warranties||[]);
     markMaintenancePushesSent(digest.maintenance||[]);
     saveStoredSettings({
@@ -524,7 +540,10 @@ class PushNotificationRunner {
     this.working = true;
     try {
       const stored = parseStoredSettings();
-      if (!stored.enabled || (stored.channel === 'ntfy' ? !stored.ntfyServerUrl || !stored.ntfyTopic : !stored.webhookUrlEncrypted)) return;
+      const channel = normalizeChannel(stored.channel);
+      const configured = isProvider(channel) ? stored.providerKeys?.[channel]
+        : channel === 'ntfy' ? stored.ntfyServerUrl && stored.ntfyTopic : stored.webhookUrlEncrypted;
+      if (!stored.enabled || !configured) return;
       const schedule = normalizeSchedule(stored.schedule);
       const weekday = clampInteger(stored.weekday, 1, 0, 6);
       const sendHour = clampInteger(stored.sendHour, 9, 0, 23);

@@ -5,7 +5,7 @@ import NavigationSettings from "./NavigationSettings.vue";
 import type {NavigationId} from "../utils/mobile-navigation";
 import {useTheme} from "../composables/useTheme";
 import { computed, ref } from "vue";
-import { ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import { IdCard, ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
@@ -48,6 +48,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  (event:"open-documents"):void;
   (event:"update:mobileNavigation",value:NavigationId[]):void;
   (event: "open-guide"): void;
   (event: "toggle-profile-section", section: ProfileSection): void;
@@ -101,35 +102,29 @@ function locationInventoryCount(locationId: string) {
       <div class="profile-card-actions"><button class="profile-theme-toggle" type="button" :aria-label="theme==='dark'?'切换为明亮模式':'切换为暗黑模式'" :title="theme==='dark'?'切换为明亮模式':'切换为暗黑模式'" :aria-pressed="theme==='dark'" @click="toggleTheme"><Sun v-if="theme==='dark'" :size="18"/><Moon v-else :size="18"/></button><span class="role-chip">{{ profileRoleLabel }}</span></div>
     </section>
 
-    <section class="settings-menu" aria-label="我的配置">
+    <section v-if="!expandedProfileSection" class="settings-group" aria-label="家庭资料">
+      <h2 class="settings-group-title">家庭资料</h2>
+      <div class="settings-menu">
+        <article class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','family')"><ShieldCheck :size="19"/><div><strong>家庭分组</strong><span>{{families.length}} 个家庭 · 成员、位置树</span></div><ChevronRight :size="16"/></button></article>
+        <article class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('open-documents')"><IdCard :size="19"/><div><strong>家庭证照</strong><span>按人保存证件原件，指定家人共享</span></div><ChevronRight :size="16"/></button></article>
+      </div>
+    </section>
+
+    <section class="settings-group" :aria-label="(expandedProfileSection==='family'||expandedProfileSection==='locations')?'家庭资料':'我的配置'">
+      <h2 v-if="!expandedProfileSection" class="settings-group-title">我的配置</h2>
+      <div class="settings-menu">
       <p v-if="!isAppAdmin && expandedProfileSection && ['runtime','agent','agentLogs'].includes(expandedProfileSection)" class="form-warning" role="status">仅应用管理员可查看此页面。</p>
       <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','navigation')"><Pencil :size="19"/><div><strong>导航设置</strong><span>自定义触屏底部入口与顺序</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="expandedProfileSection==='navigation'" class="data-section settings-menu-item"><div class="profile-panel"><NavigationSettings :model-value="mobileNavigation" @update:model-value="emit('update:mobileNavigation',$event)"/></div></article>
       <article v-if="session?.authMode==='local' && !expandedProfileSection" class="data-section settings-menu-item"><button class="profile-entry" @click="emit('toggle-profile-section','account')"><ShieldCheck :size="19" /><div><strong>账号安全</strong><span>当前账号、密码与本地账号管理</span></div><ChevronRight :size="16" /></button></article>
-      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','trash')"><Trash2 :size="19"/><div><strong>回收站</strong><span>恢复误删物品、衣物及衣橱记录</span></div><ChevronRight :size="16"/></button></article>
+      <article v-if="!expandedProfileSection" class="data-section settings-menu-item"><button type="button" class="profile-entry" @click="emit('toggle-profile-section','trash')"><Trash2 :size="19"/><div><strong>回收站</strong><span>恢复误删物品、衣橱记录及证照</span></div><ChevronRight :size="16"/></button></article>
       <article v-if="isAppAdmin && (!expandedProfileSection || expandedProfileSection==='backup')" class="data-section settings-menu-item">
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section','backup')"><Database :size="19" /><div><strong>备份与恢复</strong><span>完整备份、校验、恢复与迁移后权限分配</span></div><ChevronRight :size="16" /></button>
         <div v-if="expandedProfileSection==='backup'" class="profile-panel"><BackupSettingsPanel /></div>
       </article>
       <p v-if="!isAppAdmin && expandedProfileSection==='backup'" class="form-warning">仅设备管理员可管理备份与恢复。</p>
-      <article v-if="!expandedProfileSection || ['family','locations'].includes(expandedProfileSection)" class="data-section settings-menu-item">
-        <button
-          class="profile-entry"
-          v-if="!expandedProfileSection"
-          type="button"
-
-
-          @click="emit('toggle-profile-section', 'family')"
-        >
-          <ShieldCheck :size="19" />
-          <div>
-            <strong>家庭分组</strong>
-            <span>{{ families.length }} 个家庭 · 成员、位置树</span>
-          </div>
-          <ChevronRight :size="16" />
-        </button>
-
-        <section v-if="expandedProfileSection === 'family'||expandedProfileSection==='locations'" id="profile-family-management" class="profile-panel family-panel">
+      <article v-if="(expandedProfileSection==='family'||expandedProfileSection==='locations')" class="data-section settings-menu-item">
+        <section id="profile-family-management" class="profile-panel family-panel">
           <header class="section-heading">
             <div>
               <h2>成员与地点</h2>
@@ -317,6 +312,7 @@ function locationInventoryCount(locationId: string) {
         <button v-if="!expandedProfileSection" class="profile-entry" type="button" @click="emit('toggle-profile-section', 'about')"><Info :size="19" /><div><strong>关于</strong><span>应用版本、运行环境与源代码</span></div><ChevronRight :size="16" /></button>
         <div v-if="expandedProfileSection === 'about'" class="profile-panel"><AboutPanel @open-guide="emit('open-guide')" /></div>
       </article>
+      </div>
     </section>
 
   </div>

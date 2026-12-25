@@ -1,4 +1,5 @@
-export const schemaVersion = 19;
+import {documentSchemaSql} from './document-schema';
+export const schemaVersion = 22;
 
 export const legacySchemaSql = `
 CREATE TABLE IF NOT EXISTS wardrobe_profiles (
@@ -420,6 +421,7 @@ CREATE INDEX IF NOT EXISTS ai_extraction_runs_intake_idx
   ON ai_extraction_runs(intake_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS ai_extraction_runs_stats_idx
   ON ai_extraction_runs(created_at, status);
+${documentSchemaSql}
 `;
 
 export const schemaSql = legacySchemaSql

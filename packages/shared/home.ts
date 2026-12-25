@@ -1,5 +1,5 @@
 export const homeModules = {
-  metrics:'库存概况', shortcuts:'快捷入口', wardrobe:'我的衣橱', subscriptions:'订阅概况',
+  metrics:'库存概况', shortcuts:'快捷入口', wardrobe:'我的衣橱', documents:'家庭证照', subscriptions:'订阅概况',
   expiry:'临期关注', low:'低库存', maintenance:'设备维护', analysis:'统计分析', recent:'最近入库'
 };
 export const homeActions = {

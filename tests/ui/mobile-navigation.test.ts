@@ -46,7 +46,7 @@ it('shows the family selector instead of search on My and keeps search on invent
  expect(w.findComponent(GlobalSearch).exists()).toBe(false);expect(w.findComponent('.mobile-family').props('ariaLabel')).toBe('选择当前家庭');
  await w.setProps({activeView:'inventory',showMobileFamilySwitcher:false});await flushPromises();expect(w.findComponent(GlobalSearch).exists()).toBe(true);expect(w.find('.mobile-family').exists()).toBe(false);
 });
-it('keeps My limited to settings regardless of selected bottom navigation',async()=>{
+it('keeps settings and the permanent certificate entry independent of bottom navigation',async()=>{
  const {default:ProfilePage}=await import('../../packages/ui/src/components/ProfilePage.vue');
  const w=mount(ProfilePage,{props:{mobileNavigation:[...defaultNavigation],profileName:'测试',profileUid:'u',profileRoleLabel:'成员',session:null,currentFamily:null,families:[],familyMembers:{},canManageFamily:false,expandedProfileSection:null,expandedFamilyTreeId:'',selectedFamilyId:'',dashboard:null,refreshing:false,ocrStatus:null,aiStatus:null,systemStatus:null}});wrappers.push(w);
  const entries=()=>w.findAll('.settings-menu > template button, .settings-menu .profile-entry').map(b=>b.text());
@@ -55,8 +55,19 @@ it('keeps My limited to settings regardless of selected bottom navigation',async
  for(const label of ['衣橱','订阅与会员','录入任务','消息通知'])expect(initial).not.toContain(label);
  expect(initial).not.toContain('概览');expect(initial).not.toContain('库存');expect(initial).not.toContain('临期');
  expect(w.text()).not.toContain('全部功能');
+ const familyEntries=w.findAll('[aria-label="家庭资料"] .profile-entry');
+ expect(familyEntries.map(entry=>entry.get('strong').text())).toEqual(['家庭分组','家庭证照']);
+ expect(w.get('[aria-label="我的配置"]').text()).not.toContain('家庭分组');
+ await familyEntries[0].trigger('click');expect(w.emitted('toggle-profile-section')?.[0]).toEqual(['family']);
+ await familyEntries[1].trigger('click');expect(w.emitted('open-documents')).toHaveLength(1);
  for(const navigation of [['wardrobe','inventory','locations'],['messages','wardrobe','expiry','subscriptions','locations'],['locations'],defaultNavigation]){
   await w.setProps({mobileNavigation:navigation});
   expect(entries()).toEqual(initial);
  }
+});
+
+it('offers certificates in custom navigation and routes the desktop and mobile entries',async()=>{
+ const w=mount(AppShell,{props:{activeView:'documents',mobileNavigation:['documents','inventory','locations'],families:[],selectedFamilyId:'',currentFamily:null,selectedLocationId:'',dashboard:null,serverOnline:true,showMobileFamilySwitcher:false},global:{stubs:{GlobalSearch:true,FormSelect:true}}});wrappers.push(w);
+ const desktop=w.get('[aria-label="主要导航"]');expect(desktop.findAll('button').map(b=>b.get('span').text())).toEqual(['概览','库存','临期','衣橱','家庭证照','订阅与会员','费用统计','我的']);
+ const mobile=w.get('[aria-label="移动端导航"]');const entry=mobile.findAll('button').find(b=>b.text()==='家庭证照')!;expect(entry.classes()).toContain('active');await entry.trigger('click');expect(w.emitted('navigate')?.[0]).toEqual(['documents']);
 });

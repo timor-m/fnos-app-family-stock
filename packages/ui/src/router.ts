@@ -8,6 +8,7 @@ const base = import.meta.env.BASE_URL.endsWith("/")
 const workspaceRoutes: RouteRecordRaw[] = [
   {path:"/me/navigation",component:WorkspacePage,meta:{view:"locations",profileSection:"navigation",title:"导航设置"}},
   {path:"/messages",component:WorkspacePage,meta:{view:"messages",title:"消息通知"}},
+  {path:"/documents",component:WorkspacePage,meta:{view:"documents",title:"家庭证照"}},
   {path:"/wardrobe",component:WorkspacePage,meta:{view:"wardrobe",title:"我的衣橱"}},
   {path:"/subscriptions",component:WorkspacePage,meta:{view:"subscriptions",title:"订阅与会员"}},
   {path:"/expenses",component:WorkspacePage,meta:{view:"expenses",title:"费用统计"}},

@@ -168,8 +168,12 @@ function validateFamilyPermissions(userId:string,value:unknown):asserts value is
   if(owned.some(f=>!entries.some(e=>e.familyId===f.id&&e.role==='owner')))fail('请先在其他账号中接管家庭所有权，再移除原所有者',409);
 }
 function applyFamilyPermissions(userId:string,entries:FamilyPermission[]){
-  const db=getDatabase();db.prepare('DELETE FROM family_members WHERE user_id=?').run(userId);
-  for(const e of entries){if(e.role==='owner'){db.prepare("UPDATE family_members SET role='admin' WHERE family_id=? AND role='owner'").run(e.familyId);db.prepare('UPDATE families SET owner_user_id=? WHERE id=?').run(userId,e.familyId);}db.prepare('INSERT INTO family_members(family_id,user_id,role)VALUES(?,?,?)').run(e.familyId,userId,e.role);}
+  const db=getDatabase(),retained=new Set(entries.map(entry=>entry.familyId));
+  // Only actual departures revoke per-document shares. Editing a role or nickname keeps membership.
+  for(const row of db.prepare('SELECT family_id FROM family_members WHERE user_id=?').all(userId) as Array<{family_id:string}>){
+    if(!retained.has(row.family_id))db.prepare('DELETE FROM family_members WHERE user_id=? AND family_id=?').run(userId,row.family_id);
+  }
+  for(const e of entries){if(e.role==='owner'){db.prepare("UPDATE family_members SET role='admin' WHERE family_id=? AND role='owner'").run(e.familyId);db.prepare('UPDATE families SET owner_user_id=? WHERE id=?').run(userId,e.familyId);}db.prepare('INSERT INTO family_members(family_id,user_id,role)VALUES(?,?,?) ON CONFLICT(family_id,user_id) DO UPDATE SET role=excluded.role').run(e.familyId,userId,e.role);}
   db.prepare('UPDATE agent_grants SET revoked_at=COALESCE(revoked_at,?) WHERE user_id=? AND family_id NOT IN(SELECT family_id FROM family_members WHERE user_id=?)').run(new Date().toISOString(),userId,userId);
 }
 export function setLocalFamilyPermissions(event:H3Event,body:Record<string,unknown>){

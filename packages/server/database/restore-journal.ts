@@ -1,6 +1,6 @@
 import {existsSync,mkdirSync,openSync,writeFileSync,fsyncSync,closeSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-export const restoreDirectories=['db','images','secrets'] as const;
+export const restoreDirectories=['db','images','secrets','documents'] as const;
 type Journal={id:string;original:Record<string,boolean>};
 function journalPath(root:string){return join(root,'backups','restore-journal.json');}
 function workspace(root:string,id:string){return join(root,'backups','work',id);}

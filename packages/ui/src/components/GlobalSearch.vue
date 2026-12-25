@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,ref,watch,onMounted,useId} from 'vue';
-import {Package,Shirt,CreditCard,ChevronRight} from '@lucide/vue';
+import {Package,Shirt,CreditCard,ChevronRight,FileText} from '@lucide/vue';
 import SearchField from './form/SearchField.vue';
 import ListPagination from './ListPagination.vue';
 import {request} from '../utils/api';
@@ -40,6 +40,7 @@ const groups=computed(()=>{
  return [
   {key:'physical' as const,label:'实物',icon:Package,page:data.physical,rows:data.physical.items.flatMap(entry=>entry.kind==='physical'&&'batchId' in entry.item?[{id:entry.item.batchId,name:entry.item.name,detail:[entry.item.brand,entry.item.locationName,entry.item.storagePlaceName].filter(Boolean).join(' · '),selection:{kind:'physical' as const,item:entry.item}}]:[])},
   {key:'subscriptions' as const,label:'订阅',icon:CreditCard,page:data.subscriptions,rows:data.subscriptions.items.map(item=>({id:item.id,name:item.name,detail:`${item.status==='cancelled'?'已取消':'续费日期 '+item.nextPaymentDate}`,selection:{kind:'subscription' as const,item}}))},
+  {key:'documents' as const,label:'证照',icon:FileText,page:data.documents||{items:[],total:0,page:1,pageSize:10},rows:(data.documents?.items||[]).map(item=>({id:item.id,name:item.name,detail:item.profileName,selection:{kind:'documents' as const,item}}))},
   {key:'wardrobe' as const,label:'衣物',icon:Shirt,page:data.wardrobe,rows:data.wardrobe.items.map(item=>({id:item.id,name:item.name,detail:[item.profileName,item.brandName,item.size,item.storageNote].filter(Boolean).join(' · '),selection:{kind:'wardrobe' as const,item}}))}
  ];
 });
@@ -94,7 +95,7 @@ onBeforeUnmount(()=>{sequence++;clearTimeout(timer);controller?.abort();window.r
     </template>
    </div>
    <template v-else>
-   <p class="global-search-scope">{{familyId?`${familyName||'当前家庭'} · 实物、订阅及可访问衣橱`:'个人及家人共享衣橱'}}</p>
+   <p class="global-search-scope">{{familyId?`${familyName||'当前家庭'} · 实物、订阅、衣橱与证照`:'个人及家人共享的衣橱与证照'}}</p>
    <p v-if="error" class="form-error" role="alert">{{error}} <button class="secondary-action" type="button" @click="load()">重试</button></p>
    <p v-if="pending&&!results" class="global-search-hint" role="status">正在搜索…</p>
    <template v-else-if="results">

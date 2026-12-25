@@ -19,7 +19,6 @@
       </label>
 
       <nav class="main-nav" aria-label="主要导航">
-        <button :class="{active:activeView==='wardrobe'}" type="button" @click="emit('navigate','wardrobe')"><Shirt :size="19"/><span>衣橱</span></button>
         <button :class="{ active: activeView === 'overview' }" type="button" @click="emit('navigate', 'overview')">
           <LayoutDashboard :size="19" />
           <span>概览</span>
@@ -34,6 +33,8 @@
           <span>临期</span>
           <small v-if="expiryCount">{{expiryCount}}</small>
         </button>
+        <button :class="{active:activeView==='wardrobe'}" type="button" @click="emit('navigate','wardrobe')"><Shirt :size="19"/><span>衣橱</span></button>
+        <button :class="{active:activeView==='documents'}" type="button" @click="emit('navigate','documents')"><IdCard :size="19"/><span>家庭证照</span></button>
         <button :class="{ active: activeView === 'subscriptions' }" type="button" @click="emit('navigate', 'subscriptions')"><CreditCard :size="19"/><span>订阅与会员</span></button>
         <button :class="{ active: activeView === 'expenses' }" type="button" @click="emit('navigate', 'expenses')"><ChartPie :size="19"/><span>费用统计</span></button>
         <button :class="{ active: activeView === 'locations' }" type="button" @click="emit('navigate', 'locations')">
@@ -54,7 +55,7 @@
 
     <main class="workspace">
       <header class="topbar" :class="{'search-disabled':activeView==='locations'}">
-        <div class="mobile-brand">
+        <div class="mobile-brand" :class="{'module-brand':activeView==='documents'}">
           <slot name="mobile-brand"><img :src="appIcon" alt="" /><strong>家藏</strong></slot>
         </div>
         <FormSelect
@@ -69,7 +70,7 @@
         <GlobalSearch v-model:recent="recent" @create="emit('open-intake',{name:$event})" :compact="mobileHeader" v-if="activeView!=='locations'" :key="activeView" :family-id="selectedFamilyId" :family-name="currentFamily?.name" @select="emit('select-search-result',$event)"/>
 
         <div class="topbar-actions">
-          <div v-if="activeView !== 'inventory' && activeView !== 'wardrobe'" class="location-select tree-location-filter">
+          <div v-if="activeView !== 'inventory' && activeView !== 'wardrobe' && activeView !== 'documents'" class="location-select tree-location-filter">
             <LocationTreePicker
               v-model="locationModel"
               :disabled="!currentFamily||locationFilterDisabled"
@@ -83,11 +84,11 @@
             <Bell :size="16" />
             <span v-if="hasNotifications" class="notification-dot"></span>
           </button>
-          <button v-if="activeView!=='wardrobe'" class="secondary-photo-button" type="button" :disabled="!currentFamily" @click="emit('open-intake')">
+          <button v-if="activeView!=='wardrobe' && activeView!=='documents'" class="secondary-photo-button" type="button" :disabled="!currentFamily" @click="emit('open-intake')">
             <PackagePlus :size="18" />
             <span>文字录入</span>
           </button>
-          <button v-if="activeView!=='wardrobe'" class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-add')">
+          <button v-if="activeView!=='wardrobe' && activeView!=='documents'" class="primary-button" type="button" :disabled="!currentFamily" @click="emit('open-add')">
             <Plus :size="18" />
             <span>新增物品</span>
           </button>
@@ -124,6 +125,7 @@
 import {navigationItems,defaultNavigation,type NavigationId} from "../utils/mobile-navigation";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
+  IdCard,
   Shirt,
   Bell,
   Boxes,
@@ -144,7 +146,7 @@ import LocationTreePicker from "../components/form/LocationTreePicker.vue";
 import appIcon from "../assets/app-icon.png";
 import type { Dashboard, Family, GlobalSearchSelection } from "../types/api";
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "documents" | "messages";
 
 const props = defineProps<{
   mobileNavigation?:NavigationId[];
@@ -176,7 +178,7 @@ const emit = defineEmits<{
   (event: "select-search-result", item: GlobalSearchSelection): void;
 }>();
 
-const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,subscriptions:CreditCard,expenses:ChartPie,messages:Bell,locations:UserRound};
+const navIcons={overview:LayoutDashboard,inventory:Boxes,expiry:Clock3,wardrobe:Shirt,documents:IdCard,subscriptions:CreditCard,expenses:ChartPie,messages:Bell,locations:UserRound};
 const mobileItems=computed(()=>(props.mobileNavigation||defaultNavigation).map(id=>navigationItems.find(item=>item.id===id)!));
 const addIndex=computed(()=>Math.floor(mobileItems.value.length/2));
 
@@ -256,6 +258,13 @@ const locationModel = computed({
 </script>
 
 <style scoped>
+
+@media(min-width:761px){
+ .topbar>.module-brand{display:flex;align-items:center;gap:8px;flex-shrink:0}
+ .module-brand :deep(img){width:28px;height:28px;object-fit:contain}
+ .module-brand :deep(h1){margin:0;font-size:16px;font-weight:600;white-space:nowrap}
+}
+
 .tree-location-filter{padding:0;border:0;background:transparent;height:auto;max-width:210px}.tree-location-filter>.location-tree-picker{min-width:0;width:100%}
 .nav-customize-tip { position: absolute; bottom: calc(100% + 12px); transform: translateX(-50%); width: min(260px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #285c44; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 6; }
 .nav-customize-tip::after { content: ""; position: absolute; top: 100%; left: var(--arrow-left, 50%); transform: translateX(-50%); border: 6px solid transparent; border-top-color: #285c44; }

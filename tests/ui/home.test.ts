@@ -28,8 +28,9 @@ it('keeps edits local until save, submits the visible order and retains it after
   const payload=JSON.parse(String(vi.mocked(request).mock.calls[0][1]?.body));
   expect(payload.familyId).toBe('f');
   expect(payload.preferences.modules).toEqual(['metrics','shortcuts','expiry']);
-  expect(defaultHome.modules).toHaveLength(9);
+  expect(defaultHome.modules).toHaveLength(10);expect(defaultHome.modules).toContain('documents');
   expect(parseHome(payload.preferences)).toEqual(payload.preferences);
+  expect(parseHome({...defaultHome,modules:['documents']})).not.toBeNull();
   expect(parseHome({...defaultHome,actions:['scan','scan']})).toBeNull();
   expect(parseHome({...defaultHome,limit:999})).toBeNull();
   expect(parseHome({...defaultHome,chart:'unknown'})).toBeNull();

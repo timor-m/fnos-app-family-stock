@@ -1,4 +1,5 @@
 import {migrateLocations,validateLocationTree} from './location-migration';
+import {migrateDocumentTypes} from './document-schema';
 import {rollbackInterruptedRestore} from "./restore-journal";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,8 +12,8 @@ let database: DatabaseSync | null = null;
 let startupRecovered=false;
 
 function ensureStorageDirectories(storageDir: string) {
-  for (const directory of ["db", "images", "models", "backups", "logs"]) {
-    mkdirSync(join(storageDir, directory), { recursive: true });
+  for (const directory of ["db", "images", "documents", "models", "backups", "logs"]) {
+    mkdirSync(join(storageDir, directory), { recursive: true, mode: directory === "documents" ? 0o700 : 0o755 });
   }
 }
 
@@ -71,7 +72,12 @@ export function migrateDatabase(db: DatabaseSync) {
     const fields=[['deleted_at','TEXT'],['deleted_by','TEXT REFERENCES users(id)'],['trash_revision','INTEGER NOT NULL DEFAULT 0'],...(table==='products'?[]:[['deleted_name','TEXT']])];
     for(const [name,type] of fields)if(!columns.some(column=>column.name===name))db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
+  const documentColumns=db.prepare('PRAGMA table_info(documents)').all() as Array<{name:string}>;
+  for(const [name,type] of [['cover_file_id','TEXT'],['cover_page','INTEGER NOT NULL DEFAULT 1 CHECK(cover_page BETWEEN 1 AND 500)']]){
+    if(!documentColumns.some(column=>column.name===name))db.exec(`ALTER TABLE documents ADD COLUMN ${name} ${type}`);
+  }
   const assetColumns=db.prepare('PRAGMA table_info(inventory_assets)').all() as Array<{name:string}>;
+  migrateDocumentTypes(db);
   if(!assetColumns.some(column=>column.name==='installation_position'))db.exec("ALTER TABLE inventory_assets ADD COLUMN installation_position TEXT NOT NULL DEFAULT ''");
   if(legacy){
   const placeColumns = db.prepare('PRAGMA table_info(storage_places)').all() as Array<{name:string}>;

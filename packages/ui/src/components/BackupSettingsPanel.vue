@@ -10,7 +10,7 @@ type Manifest={sourceDeployment?:string;appVersion:string;schemaVersion:number;c
 type Job={id:string;createdAt:string;kind:string;status:'running'|'complete'|'failed';phase:string;error?:string;result?:{backupId?:string;validationId?:string;manifest?:Manifest;sameInstallation?:boolean;expiresAt?:string;rollbackBackupId?:string;reassignmentRequired?:boolean}};
 type Family={id:string;name:string;ownerId:string;historicalMembers:Array<{historicalId:string;sourceId:string;name:string;role:string}>;members:Array<{userId:string;name:string;role:string}>};
 type Page={page:number;pageSize:number;total:number};
-type State={localAccounts?:boolean;maintenance?:string|null;backups:Array<{id:string;kind:string;createdAt:string;bytes:number;manifest:Manifest}>;running:Job|null;recentJobs?:Job[];pagination?:{backups:Page;jobs:Page};recovery:{restoreId:string;families:Family[];wardrobes?:Array<{id:string;name:string;ownerName:string;pending:boolean}>;users:Array<{id:string;name:string}>}|null;limits:{compressed:number;expanded:number;files:number}};
+type State={localAccounts?:boolean;maintenance?:string|null;backups:Array<{id:string;kind:string;createdAt:string;bytes:number;manifest:Manifest}>;running:Job|null;recentJobs?:Job[];pagination?:{backups:Page;jobs:Page};recovery:{restoreId:string;families:Family[];documentProfiles?:Array<{id:string;name:string;ownerName:string;pending:boolean}>;wardrobes?:Array<{id:string;name:string;ownerName:string;pending:boolean}>;users:Array<{id:string;name:string}>}|null;limits:{compressed:number;expanded:number;files:number}};
 const directory=ref<Array<{userId:string;username:string;displayName:string}>>([]);
 const deploymentNames:Record<string,string>={fnos:'飞牛',docker:'Docker',standalone:'独立部署'};
 const emit=defineEmits<{changed:[]}>();
@@ -20,6 +20,8 @@ const locked=computed(()=>busy.value||job.value?.status==='running'||Boolean(sta
 const pendingDelete=ref('');
 const backupPage=ref(1),jobsPage=ref(1),loading=ref(false);
 const assignment=ref({familyId:'',userId:'',displayName:'',role:'member'});
+const documentAssignment=ref({documentProfileId:'',userId:'',displayName:''});
+const pendingDocuments=computed(()=>state.value?.recovery?.documentProfiles?.filter(item=>item.pending)||[]);
 const wardrobeAssignment=ref({wardrobeProfileId:'',userId:'',displayName:''});
 const pendingWardrobes=computed(()=>state.value?.recovery?.wardrobes?.filter(item=>item.pending)||[]);
 let timer:ReturnType<typeof setTimeout>|null=null;let disposed=false;let sequence=0;let controller:AbortController|undefined;
@@ -41,6 +43,7 @@ async function load(target?:{kind:'backups'|'jobs';page:number}){
     state.value={...next,backups:backups.items,recentJobs:jobs.items};backupPage.value=next.pagination?.backups.page||backupPage.value;jobsPage.value=next.pagination?.jobs.page||jobsPage.value;
     if(next.localAccounts&&next.recovery){const accounts=await request<typeof directory.value>('auth/directory',{signal:own.signal});if(disposed||seq!==sequence)return;directory.value=accounts;}
     if(next.recovery&&!assignment.value.familyId)assignment.value.familyId=next.recovery.families[0]?.id||'';
+    if(!pendingDocuments.value.some(item=>item.id===documentAssignment.value.documentProfileId))documentAssignment.value.documentProfileId=pendingDocuments.value[0]?.id||'';
     if(!pendingWardrobes.value.some(item=>item.id===wardrobeAssignment.value.wardrobeProfileId))wardrobeAssignment.value.wardrobeProfileId=pendingWardrobes.value[0]?.id||'';
     if(next.running){job.value=next.running;poll();}
   }catch(err){if(!own.signal.aborted&&seq===sequence)throw err;}
@@ -87,6 +90,11 @@ async function assign(){
   catch(err){error.value=err instanceof Error?err.message:'分配失败';}
   finally{busy.value=false;}
 }
+async function assignDocument(){
+ busy.value=true;error.value='';message.value='';
+ try{await request('backups/assign',{method:'POST',body:JSON.stringify(documentAssignment.value)});documentAssignment.value.userId='';documentAssignment.value.displayName='';message.value='证照档案已分配，原共享已清除，请由新所有者重新授权。';await load();emit('changed');}
+ catch(err){error.value=err instanceof Error?err.message:'证照档案分配失败';}finally{busy.value=false;}
+}
 async function assignWardrobe(){
  busy.value=true;error.value='';message.value='';
  try{await request('backups/assign',{method:'POST',body:JSON.stringify(wardrobeAssignment.value)});wardrobeAssignment.value.userId='';wardrobeAssignment.value.displayName='';message.value='个人衣橱已交给所选账号，其他账号仍无法查看。';await load();emit('changed');}
@@ -124,7 +132,7 @@ onUnmounted(()=>{disposed=true;++sequence;controller?.abort();if(timer)clearTime
       </div>
       <article v-if="validation?.manifest" class="backup-block backup-preview">
         <header class="backup-card-heading"><span class="backup-symbol"><ShieldCheck :size="20" aria-hidden="true"/></span><div><h3>校验通过</h3><p>核对备份信息，选择恢复方式</p></div><span class="backup-badge">1 小时内有效</span></header>
-        <dl class="backup-manifest"><div><dt>来源环境</dt><dd>{{deploymentNames[validation.manifest.sourceDeployment||'']||'旧版备份（未记录环境）'}}</dd></div><div><dt>备份时间</dt><dd>{{formatDateTime(validation.manifest.createdAt)}}</dd></div><div><dt>应用 / 数据版本</dt><dd>{{validation.manifest.appVersion}} / {{validation.manifest.schemaVersion}}</dd></div><div><dt>数据数量</dt><dd>{{validation.manifest.counts.families}} 个家庭 · {{validation.manifest.counts.products}} 个物品 · {{validation.manifest.counts.media_assets}} 张录入图片<template v-if="validation.manifest.counts.inventory_assets"> · {{validation.manifest.counts.inventory_assets}} 份设备与保修档案</template><template v-if="validation.manifest.counts.asset_maintenance"> · {{validation.manifest.counts.asset_maintenance}} 个维护项目</template><template v-if="validation.manifest.counts.recycled_records"> · {{validation.manifest.counts.recycled_records}} 条回收站记录</template><template v-if="validation.manifest.counts.wardrobe_profiles"> · {{validation.manifest.counts.wardrobe_profiles}} 个衣橱 · {{validation.manifest.counts.wardrobe_items||0}} 件衣物</template></dd></div><div><dt>文件数量 / 展开大小</dt><dd>{{validation.manifest.fileCount}} / {{size(validation.manifest.totalBytes)}}</dd></div></dl>
+        <dl class="backup-manifest"><div><dt>来源环境</dt><dd>{{deploymentNames[validation.manifest.sourceDeployment||'']||'旧版备份（未记录环境）'}}</dd></div><div><dt>备份时间</dt><dd>{{formatDateTime(validation.manifest.createdAt)}}</dd></div><div><dt>应用 / 数据版本</dt><dd>{{validation.manifest.appVersion}} / {{validation.manifest.schemaVersion}}</dd></div><div><dt>数据数量</dt><dd>{{validation.manifest.counts.families}} 个家庭 · {{validation.manifest.counts.products}} 个物品 · {{validation.manifest.counts.media_assets}} 张录入图片<template v-if="validation.manifest.counts.inventory_assets"> · {{validation.manifest.counts.inventory_assets}} 份设备与保修档案</template><template v-if="validation.manifest.counts.asset_maintenance"> · {{validation.manifest.counts.asset_maintenance}} 个维护项目</template><template v-if="validation.manifest.counts.recycled_records"> · {{validation.manifest.counts.recycled_records}} 条回收站记录</template><template v-if="validation.manifest.counts.documents"> · {{validation.manifest.counts.documents}} 份证照</template><template v-if="validation.manifest.counts.wardrobe_profiles"> · {{validation.manifest.counts.wardrobe_profiles}} 个衣橱 · {{validation.manifest.counts.wardrobe_items||0}} 件衣物</template></dd></div><div><dt>文件数量 / 展开大小</dt><dd>{{validation.manifest.fileCount}} / {{size(validation.manifest.totalBytes)}}</dd></div></dl>
         <form class="backup-restore-form" @submit.prevent="start('backups/restore',{validationId:validation?.validationId,mode,confirmation})">
           <div class="field"><span>恢复方式</span><FormSelect v-model="mode" aria-label="恢复方式" :disabled="locked" :options="[{value:'migration',label:'换系统 / 设备恢复'},...(validation.sameInstallation?[{value:'same',label:'本机恢复，保留原成员关系'}]:[])]"/></div>
           <p v-if="mode==='migration'" class="backup-mode-description">所有家庭先交给当前管理员，再按新系统账号重新分配。旧账号仅保留为历史身份，历史操作人不改写。Docker 现有账号、密码和会话保持有效，备份中的飞牛账号不会变成登录账号。</p><p v-else class="backup-mode-description">仅适用于同一安装。保留原家庭成员关系，并确保当前设备管理员可管理恢复的数据。</p>
@@ -158,6 +166,18 @@ onUnmounted(()=>{disposed=true;++sequence;controller?.abort();if(timer)clearTime
           <label v-else class="field"><span>新持有人用户 ID</span><input v-model.trim="wardrobeAssignment.userId" required maxlength="128" :disabled="busy"/></label>
           <label v-if="!state.localAccounts" class="field"><span>用户昵称（选填）</span><input v-model.trim="wardrobeAssignment.displayName" maxlength="80" :disabled="busy"/></label>
           <button class="primary-button" type="submit" :disabled="locked||!wardrobeAssignment.userId||!wardrobeAssignment.wardrobeProfileId">分配个人衣橱</button>
+        </form>
+      </article>
+      <article v-if="state.recovery?.documentProfiles?.length" class="backup-block">
+        <header class="backup-card-heading"><span class="backup-symbol"><ShieldCheck :size="20" aria-hidden="true"/></span><div><h3>证照档案重新分配</h3><p>按原所有者核对，将人员档案及其证照交给新账号</p></div></header>
+        <p class="backup-mode-description">同名账号和家庭管理员不会自动获得证照访问权。跨设备恢复已清除旧共享，分配后由新所有者重新授权。</p>
+        <div v-for="item in state.recovery.documentProfiles" :key="item.id" class="backup-family"><h4>{{item.name}}</h4><p>{{item.pending?'原所有者':'当前所有者'}}：{{item.ownerName}} · {{item.pending?'待分配':'已分配'}}</p></div>
+        <form v-if="pendingDocuments.length" class="form-grid backup-assignment" @submit.prevent="assignDocument">
+          <div class="field span-2"><span>待分配证照档案</span><FormSelect v-model="documentAssignment.documentProfileId" aria-label="待分配证照档案" :disabled="busy" :options="pendingDocuments.map(item=>({value:item.id,label:`${item.name} · ${item.ownerName}`}))"/></div>
+          <div v-if="state.localAccounts" class="field span-2"><span>新所有者</span><FormSelect v-model="documentAssignment.userId" aria-label="证照档案新所有者" :disabled="busy" :options="[{value:'',label:'请选择已启用的账号'},...directory.map(account=>({value:account.userId,label:`${account.displayName}（${account.username}）`}))]"/></div>
+          <label v-else class="field"><span>新所有者用户 ID</span><input v-model.trim="documentAssignment.userId" required maxlength="128" :disabled="busy"/></label>
+          <label v-if="!state.localAccounts" class="field"><span>用户昵称（选填）</span><input v-model.trim="documentAssignment.displayName" maxlength="80" :disabled="busy"/></label>
+          <button class="primary-button" type="submit" :disabled="locked||!documentAssignment.userId||!documentAssignment.documentProfileId">分配证照档案</button>
         </form>
       </article>
       <article class="backup-block backup-library">

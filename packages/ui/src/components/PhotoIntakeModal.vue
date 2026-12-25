@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import TrackingModeField from './TrackingModeField.vue';
+import QuickCamera from "./QuickCamera.vue";
+import { openEmbeddedCamera } from "../utils/camera";
 import BarcodeLookup from "./BarcodeLookup.vue";
 import AssetFields from "./AssetFields.vue";
 import {emptyAssetInput} from "../../../shared/assets";
@@ -671,6 +673,21 @@ async function uploadWithProgress(intakeId: string, role: ImageRole, file: File)
   });
 }
 
+const scanner = ref<InstanceType<typeof BarcodeLookup>>();
+const cameraRole = ref<ImageRole | null>(null);
+watch([() => props.open, () => props.family?.id, () => props.intakeId, draftId, captureMode, canReview],
+  () => { cameraRole.value = null; }, { flush: "sync" });
+function startCamera(role: ImageRole, event: Event) {
+  if (!openEmbeddedCamera(event)) return;
+  scanner.value?.stop?.();
+  cameraRole.value = role;
+}
+function usePhoto(file: File) {
+  const role = cameraRole.value;
+  cameraRole.value = null;
+  if (role && props.open) void uploadImage(role, file);
+}
+
 async function selectImage(role: ImageRole, event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -804,18 +821,19 @@ async function completeIntake() {
     detailSequence++;
     const allCandidateIds = detail.value?.candidates.map((item) => item.id) || [];
     const accepted = [...acceptedCandidateIds.value];
+    const updateThreshold = String(form.value.lowStockThreshold ?? "") !== "";
     const result=await request<{batchId:string;productId:string}>(draftId.value ? `intakes/${draftId.value}/complete` : "inventory/intakes", {
       method: "POST",
       body: JSON.stringify(draftId.value ? {
         values: {
-          ...form.value,
+          ...form.value, updateThreshold,
           quantity: Number(form.value.quantity),
           shelfLifeValue: form.value.shelfLifeValue || null,
           shelfLifeUnit: form.value.shelfLifeValue ? form.value.shelfLifeUnit : null
         },
         acceptedCandidateIds: accepted,
         rejectedCandidateIds: allCandidateIds.filter((id) => !accepted.includes(id))
-      } : {...form.value,familyId:props.family?.id})
+      } : {...form.value,updateThreshold,familyId:props.family?.id})
     });
     emit("completed",{...result,categoryId:form.value.categoryId,name:form.value.name});
     emit("updated");
@@ -993,6 +1011,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
 
 <template>
   <Teleport to="body">
+  <QuickCamera v-if="open && cameraRole" @close="cameraRole = null" @confirm="usePhoto" />
   <div v-if="open" class="modal-backdrop" @click.self="close">
     <section ref="overlayPanel" tabindex="-1" class="modal photo-intake-modal stock-form-modal" role="dialog" aria-modal="true" aria-labelledby="photo-intake-title">
       <span class="sheet-grabber" aria-hidden="true"></span>
@@ -1148,6 +1167,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
                 type="file"
                 accept="image/*"
                 capture="environment"
+                @click="startCamera(role.key, $event)"
                 :aria-label="`选择${role.title}图片`"
                 :disabled="hasUploading || submitting"
                 @change="selectImage(role.key, $event)"
@@ -1241,7 +1261,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
                 aria-label="品类"
               />
             </div>
-            <BarcodeLookup v-if="family" :class="{ 'scan-first':startScan }" :model-value="form.barcode" :family-id="family.id" :start="startScan"
+            <BarcodeLookup ref="scanner" v-if="family" :class="{ 'scan-first':startScan }" :model-value="form.barcode" :family-id="family.id" :start="startScan"
               @update:model-value="changeBarcode"
               @suggest="s=>applyBarcode(s,true)"
               @select="({productId,name,brand,specification,unit,categoryId})=>applyBarcode({productId,name,brand,specification,unit,categoryId})"/>
@@ -1289,6 +1309,10 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               @created="emit('storage-place-created')"
             />
             <UnitField v-model="form.unit" class="photo-unit-field" required />
+            <label v-if="form.trackingMode!=='record'" class="field span-2">
+              <span>低库存提醒</span>
+              <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="库存不高于此数量时提醒，选填" />
+            </label>
             <details class="extra-fields" :open="purchaseExtraOpen" @toggle="onPurchaseExtraToggle">
               <summary>{{ purchaseExtraOpen ? "收起价格和渠道" : "补充价格和渠道（可跳过）" }}</summary>
               <div class="form-grid">

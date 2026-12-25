@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { fileURLToPath, URL } from "node:url";
 import templateConfig from "../../template.config.json" with { type: "json" };
+import {pdfAssets} from './pdf-assets';
 
 const appPort = Number(process.env.APP_PORT || templateConfig.localDevPort);
 const webPort = Number(process.env.WEB_PORT || appPort + 1);
@@ -10,7 +11,7 @@ const gatewayPrefix = process.env.APP_DEPLOYMENT === "docker" ? "" : templateCon
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: `${gatewayPrefix}/`,
-  plugins: [vue()],
+  plugins: [vue(),pdfAssets()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url))

@@ -1,6 +1,7 @@
 export const navigationItems = [
   {id:'overview',label:'概览'}, {id:'inventory',label:'库存'},
   {id:'expiry',label:'临期'}, {id:'wardrobe',label:'衣橱'},
+  {id:'documents',label:'家庭证照'},
   {id:'subscriptions',label:'订阅与会员'}, {id:'expenses',label:'费用统计'},
   {id:'messages',label:'消息通知'}, {id:'locations',label:'我的'}
 ] as const;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageSourcePicker from "./ImageSourcePicker.vue";
 import {computed,onBeforeUnmount,onDeactivated,ref,watch} from 'vue';
 import {FileText,ImagePlus,X} from '@lucide/vue';
 import FeedbackImageEditor from './FeedbackImageEditor.vue';
@@ -24,14 +25,19 @@ onDeactivated(()=>{editingImage.value=null;expandedImage.value=null;});
 onBeforeUnmount(()=>{for(const url of urls.values()) URL.revokeObjectURL(url);emit('editing',false);});
 function addImages(event:Event){
   const input=event.target as HTMLInputElement;
+  const selected=Array.from(input.files||[]);
+  input.value='';
+  stageFiles(selected);
+}
+function stageFiles(selected:File[]){
   const errors:string[]=[];const added:File[]=[];
-  for(const file of Array.from(input.files||[])){
+  for(const file of selected){
     if(files.value.length+added.length>=5){errors.push('最多添加 5 个附件');break;}
     if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)){errors.push('仅支持 JPG、PNG、WebP 图片和 PDF');continue;}
     if(!file.size||file.size>10*1024*1024){errors.push('单个附件需大于 0 且不超过 10 MB');continue;}
     added.push(file);
   }
-  files.value=[...files.value,...added];attachmentError.value=[...new Set(errors)].join('；');input.value='';
+  files.value=[...files.value,...added];attachmentError.value=[...new Set(errors)].join('；');
 }
 function removeImage(index:number){files.value=files.value.filter((_,i)=>i!==index);attachmentError.value='';}
 function saveEditedImage(file:File){
@@ -43,7 +49,7 @@ function saveEditedImage(file:File){
         <section class="attachment-section" aria-label="问题附件">
           <div class="attachment-heading"><h4>问题附件 <span class="optional">选填</span></h4><span>已添加 {{ previews.length }} 个</span></div>
           <p>支持 JPG、PNG、WebP 和 PDF，每个不超过 10 MB。PDF 不支持在线打码，请上传前确认已遮挡隐私信息。</p>
-          <input ref="imageInput" class="attachment-input" type="file" :disabled="disabled" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="选择问题附件" @change="addImages" />
+          <ImageSourcePicker :disabled="disabled" :limit="10" accept="image/jpeg,image/png,image/webp,application/pdf" @photo="stageFiles([$event])" v-slot="{open: pickSource}"><input ref="imageInput" class="attachment-input" type="file" @click="pickSource" :disabled="disabled" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="选择问题附件" @change="addImages" /></ImageSourcePicker>
           <div class="attachment-grid">
             <div v-for="(image, index) in previews" :key="image.url" class="attachment-tile">
               <button type="button" :disabled="disabled" class="attachment-preview" :aria-label="`预览附件 ${index + 1}`" @click="expandedImage = expandedImage === image.url ? null : image.url"><span v-if="image.file.type === 'application/pdf'" class="pdf-card"><FileText :size="28" /><span>{{ image.file.name }}</span><small>PDF · {{ Math.ceil(image.file.size / 1024) }} KB</small></span><img v-else :src="image.url" :alt="`问题截图 ${index + 1}`" /></button>

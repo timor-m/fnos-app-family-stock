@@ -42,3 +42,47 @@ it('scrolls only the overflowing ancestor needed to reveal the focused field',()
  field.getBoundingClientRect=()=>({top:148,bottom:188} as DOMRect);revealFocusedField();
  expect(scrollTop).toBe(32);
 });
+
+it('reveals once after keyboard resizing and respects manual scrolling',()=>{
+ vi.useFakeTimers();
+ try {
+  const viewport=Object.assign(new EventTarget(),{height:500,offsetTop:0,scale:1});
+  vi.stubGlobal('visualViewport',viewport);
+  vi.stubGlobal('innerHeight',800);
+  document.body.innerHTML='<div class="modal" style="overflow-y:auto"><input></div>';
+  const region=document.querySelector('.modal')!;
+  Object.defineProperties(region,{scrollHeight:{value:600},clientHeight:{value:200}});
+  const measure=vi.spyOn(region,'getBoundingClientRect').mockReturnValue({top:0,bottom:200} as DOMRect);
+  const field=document.querySelector('input')!;
+  vi.spyOn(field,'getBoundingClientRect').mockReturnValue({top:210,bottom:240} as DOMRect);
+  dispose=initializeKeyboardViewport();
+  field.focus();
+  for(let i=0;i<6;i++){
+   viewport.height-=20;
+   viewport.dispatchEvent(new Event('resize'));
+   vi.advanceTimersByTime(32);
+  }
+  expect(measure).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(160);
+  expect(region.scrollTop).toBe(52);
+  viewport.dispatchEvent(new Event('scroll'));
+  vi.advanceTimersByTime(160);
+  viewport.dispatchEvent(new Event('resize'));
+  vi.advanceTimersByTime(32);
+  field.dispatchEvent(new Event('touchmove'));
+  vi.advanceTimersByTime(160);
+  expect(measure).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(400);
+  viewport.height=800;
+  viewport.dispatchEvent(new Event('resize'));
+  vi.advanceTimersByTime(32);
+  viewport.height=350;
+  viewport.dispatchEvent(new Event('resize'));
+  vi.advanceTimersByTime(160);
+  expect(measure).toHaveBeenCalledTimes(2);
+ } finally {
+  dispose?.();dispose=undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+ }
+});

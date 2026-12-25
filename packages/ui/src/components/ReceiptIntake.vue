@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ImageSourcePicker from "./ImageSourcePicker.vue";
 import { computed, nextTick, ref } from "vue";
 import ModalFrame from "./form/ModalFrame.vue";
 import LocationTreePicker from "./form/LocationTreePicker.vue";
@@ -68,7 +69,11 @@ async function read(event: Event) {
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
   input.value = "";
-  if (!file || busy.value || !(await leave())) return;
+  if (file) await readFile(file);
+}
+async function readFile(file: File) {
+  const familyId = props.family.id;
+  if (busy.value || !(await leave()) || familyId !== props.family.id) return;
   busy.value = true;
   message.value = "正在读取小票…";
   try {
@@ -159,21 +164,21 @@ async function submit() {
         <fieldset @input="clearValidation" ref="list" :disabled="busy" class="receipt">
           <label><input type="checkbox" v-model="ai" /> 使用已配置的 AI 整理小票文字</label>
           <div class="pair">
-            <label class="secondary-action upload"
+            <ImageSourcePicker :key="'shot-'+family.id" :disabled="busy" :limit="8" accept="image/jpeg,image/png,image/webp" direct @photo="readFile" v-slot="{open: pickSource}"><label class="secondary-action upload"
               >拍摄小票<input
-                type="file"
+                type="file" @click="pickSource"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 aria-label="拍摄小票"
                 @change="read"
-            /></label>
-            <label class="secondary-action upload"
+            /></label></ImageSourcePicker>
+            <ImageSourcePicker :key="'file-'+family.id" :disabled="busy" :limit="8" accept="image/jpeg,image/png,image/webp" @photo="readFile" v-slot="{open: pickSource}"><label class="secondary-action upload"
               >选择图片<input
-                type="file"
+                type="file" @click="pickSource"
                 accept="image/jpeg,image/png,image/webp"
                 aria-label="拍摄或上传小票"
                 @change="read"
-            /></label>
+            /></label></ImageSourcePicker>
           </div>
           <details v-if="lines.length">
             <summary>查看识别原文</summary>

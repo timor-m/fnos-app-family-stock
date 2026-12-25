@@ -1,3 +1,4 @@
+import type {FamilyDocument} from '../../../shared/documents';
 import type {HomePreferences,HomeStats} from '../../../shared/home';
 import type {MaintenanceReminder} from '../../../shared/assets';
 import type {AssetSummary,WarrantyReminder} from "../../../shared/assets";
@@ -106,6 +107,7 @@ export type InventoryHistoryItem = {
   batchId: string;
   batchStatus: "depleted" | "discarded";
   currentQuantity: number;
+  lowStockThreshold?: number | null;
   productId: string;
   name: string;
   brand: string | null;
@@ -131,7 +133,7 @@ export type LowStockItem = {
   threshold: number;
 };
 
-export type InventoryGroup={trackingMode?:'stock'|'record';coverImageId?:string|null;coverImageUrl?:string|null;completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
+export type InventoryGroup={trackingMode?:'stock'|'record';coverImageId?:string|null;coverImageUrl?:string|null;lowStockThreshold?:number|null;unitPrice?:number|null;channel?:string|null;completeProduct?:boolean;categoryId?:string;locationId?:string|null;storagePlaceId?:string|null;earliestWarranty?:string|null;deviceCount?:number;inUseCount?:number;idleCount?:number;productId:string;name:string;brand:string|null;specification:string|null;medicineGenericName:string|null;unit:string;quantity:number;batchCount:number;locations:string[];earliestExpiry:string|null;medicine:boolean};
 export type AssetType = 'all' | 'physical' | 'subscription';
 export type Subscription = {
   categoryKey?: string;
@@ -293,5 +295,5 @@ export type SystemStatus = {
   };
 };
 
-export type GlobalSearchSelection={kind:'physical';item:InventoryItem}|{kind:'subscription';item:Subscription}|{kind:'wardrobe';item:WardrobeItem};
-export type GlobalSearchResults={physical:AssetPage;subscriptions:PageResult<Subscription>;wardrobe:PageResult<WardrobeItem&{profileName:string}>};
+export type GlobalSearchSelection={kind:'physical';item:InventoryItem}|{kind:'subscription';item:Subscription}|{kind:'wardrobe';item:WardrobeItem}|{kind:'documents';item:FamilyDocument};
+export type GlobalSearchResults={physical:AssetPage;subscriptions:PageResult<Subscription>;wardrobe:PageResult<WardrobeItem&{profileName:string}>;documents:PageResult<FamilyDocument>};

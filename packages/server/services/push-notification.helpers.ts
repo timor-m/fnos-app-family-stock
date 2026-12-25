@@ -1,5 +1,5 @@
 import type {MaintenanceReminder} from '../../shared/assets';
-export type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy";
+export type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy" | "serverchan" | "pushplus";
 export type PushSchedule = "weekly" | "daily";
 
 export type DigestExpiringRow = {

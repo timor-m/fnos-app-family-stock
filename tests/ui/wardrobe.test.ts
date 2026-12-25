@@ -207,3 +207,27 @@ it('shows a compact tag count and keeps edit and delete in a dismissible menu',a
  expect(panel.isVisible()).toBe(false);
  expect(w.text()).toContain('编辑衣物');
 });
+
+it('uses the embedded camera for Android garment photos and preserves the preview when replacement is cancelled',async()=>{
+ vi.spyOn(navigator,'userAgent','get').mockReturnValue('Android FNAppVer/1.38.5');
+ api();
+ const w=await setup();
+ await button(w,'新增衣物').trigger('click');
+ const input=w.get('[aria-label="选择衣物照片"]');
+ const before=vi.mocked(request).mock.calls.length;
+ expect(input.element.dispatchEvent(new MouseEvent('click',{cancelable:true}))).toBe(false);
+ await flushPromises();
+ await w.get('.image-sources button').trigger('click');
+ const gallery=w.get('.quick-camera input');
+ expect(gallery.attributes('accept')).toBe('image/jpeg,image/png');
+ Object.defineProperty(gallery.element,'files',{value:[new File(['pixels'],'item.jpg',{type:'image/jpeg'})]});
+ await gallery.trigger('change');
+ await w.get('.quick-camera .confirm').trigger('click');
+ await flushPromises();
+ const src=w.get('.wardrobe-editor-thumb img').attributes('src');
+ await w.get('[aria-label="选择衣物照片"]').trigger('click');
+ await w.get('.image-sources button').trigger('click');
+ await w.get('.quick-camera .close').trigger('click');
+ expect(w.get('.wardrobe-editor-thumb img').attributes('src')).toBe(src);
+ expect(vi.mocked(request).mock.calls.length).toBe(before);
+});

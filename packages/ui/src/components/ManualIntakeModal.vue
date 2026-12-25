@@ -23,6 +23,9 @@ type ManualIntakeForm = {
   medicine:MedicineProfile;
   medicineBatchNumber:string;
   productId?: string;
+  separateBatch?: boolean;
+  stockQuantity?: number | null;
+  stockUnit?: string;
   name: string;
   brand: string;
   categoryId: string;
@@ -76,7 +79,7 @@ const categoryOptions = computed(() => props.categories.map((category) => ({ val
 
 function extraHasValue() {
   const form = props.form;
-  return Boolean(form.brand || form.specification || form.unitPrice || form.channel || form.lowStockThreshold);
+  return Boolean(form.brand || form.specification || form.unitPrice || form.channel);
 }
 
 async function focusFirstField() {
@@ -100,8 +103,8 @@ function onExtraToggle(event: Event) {
 <template>
   <ModalFrame :busy="submitting"
     :open="open"
-    :title="form.productId ? '同款补货' : '文字录入'"
-    :description="form.productId ? '沿用商品资料，新增一个库存批次' : '名称、数量、放到哪'"
+    :title="form.productId ? '补货' : '文字录入'"
+    :description="form.productId ? '沿用商品资料，按实际到期日和价格填写' : '名称、数量、放到哪'"
     title-id="intake-title"
     panel-class="stock-form-modal"
     @close="emit('close')"
@@ -157,6 +160,19 @@ function onExtraToggle(event: Event) {
         </div>
 
         <TrackingModeField v-if="!form.productId && selectedCategory?.key!=='medicine'" v-model="form.trackingMode" />
+        <FormField v-if="form.trackingMode!=='record'" label="低库存提醒" span>
+          <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="库存不高于此数量时提醒，选填" />
+        </FormField>
+        <template v-if="form.productId && selectedCategory?.key !== 'medicine' && !form.asset?.managed">
+          <small v-if="form.stockQuantity != null && form.unit === form.stockUnit" class="span-2">
+            当前 {{ form.stockQuantity }} {{ form.unit }} · 本次增加 {{ form.quantity }} {{ form.unit }} · 合计 {{ Number((form.stockQuantity + Number(form.quantity)).toFixed(9)) }} {{ form.unit }}
+          </small>
+          <label class="remember-intake span-2">
+            <input type="checkbox" v-model="form.separateBatch" />
+            单独建批（相同批次默认累加）
+          </label>
+        </template>
+
         <MedicineIntakeFields v-if="selectedCategory?.key === 'medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
         <ExpiryDateField
           v-if="selectedCategory?.fields.expirationEnabled"
@@ -181,9 +197,6 @@ function onExtraToggle(event: Event) {
               <PriceInput v-model="form.unitPrice" />
             </FormField>
             <ChannelField v-model="form.channel" span />
-            <FormField v-if="!form.productId && form.trackingMode!=='record'" label="低库存提醒" span>
-              <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="少于此数量时提醒补货" />
-            </FormField>
           </div>
         </details>
       </div>

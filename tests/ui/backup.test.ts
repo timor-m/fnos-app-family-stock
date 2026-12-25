@@ -105,3 +105,14 @@ it('assigns a migrated wardrobe independently of families and removes the comple
  const call=vi.mocked(request).mock.calls.find(([path])=>path==='backups/assign')!;expect(JSON.parse(String(call[1]?.body))).toEqual({wardrobeProfileId:'private-profile',userId:'local_member',displayName:''});
  expect(w.text()).toContain('当前持有人：小明');expect(w.find('form.backup-assignment').exists()).toBe(false);
 });
+
+it('requires a deliberate new owner for an isolated certificate profile after migration',async()=>{
+ let assigned=false;
+ vi.mocked(request).mockImplementation(async(path,init)=>{
+  if(path==='backups/assign'){assigned=true;return {assigned:true};}
+  return {...empty(),recovery:{restoreId:'restore',families:[],users:[],documentProfiles:[{id:'person',name:'孩子',ownerName:assigned?'新持有人':'原所有者',pending:!assigned}]}};
+ });
+ const wrapper=mount(BackupSettingsPanel);wrappers.push(wrapper);await flushPromises();expect(wrapper.text()).toContain('证照档案重新分配');expect(wrapper.text()).toContain('待分配');
+ const form=wrapper.findAll('form').find(f=>f.text().includes('分配证照档案'))!;await form.get('input[maxlength="128"]').setValue('new-owner');await form.trigger('submit');await flushPromises();
+ const call=vi.mocked(request).mock.calls.find(([path])=>path==='backups/assign')!;expect(JSON.parse(String(call[1]?.body))).toMatchObject({documentProfileId:'person',userId:'new-owner'});expect(wrapper.text()).toContain('已分配');expect(wrapper.text()).not.toContain('待分配证照档案');
+});

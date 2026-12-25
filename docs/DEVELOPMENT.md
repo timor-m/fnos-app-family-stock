@@ -43,6 +43,7 @@ NODE_ENV=production npm start
 npm test
 npm run test:ui
 npm run typecheck
+npm run test:documents # 构建后，以隔离数据运行证照生产 HTTP 验证
 ```
 
 ## 项目结构
@@ -65,6 +66,7 @@ template.config.json         fnOS 应用配置
 ```text
 .data/db/          SQLite 数据库
 .data/images/      原始图片和 120x120 封面缩略图
+.data/documents/   家庭证照原件（经鉴权下载）
 .data/models/      OCR 模型
 .data/backups/     数据库备份
 .data/logs/        应用日志
@@ -108,3 +110,7 @@ npm run pack:fpk:dev
 安装后入口使用 `/app/fnos-app-family-stock`，服务监听 `${TRIM_APPDEST}/app.sock`。fnOS 网关负责校验 NAS 登录态，应用负责家庭、成员和数据归属等业务鉴权。
 
 [fnOS 开发规范](FNOS_DEVELOPMENT.md) · [正式打包与签名](FPK_SIGNING.md) · [接口参考](API.md)
+
+家庭证照 PDF 预览使用懒加载的 PDF.js legacy 构建及独立浏览器 Worker。`packages/ui/pdf-assets.ts` 将 CMap、标准字体及图像解码资源输出至 `pdf-preview/`，开发与生产均使用同源地址；部署时须保留完整 `.ui-dist`。不需要在 NAS 安装 PDF 转换器或 OCR 依赖。预览组件与附件表单分别在 `tests/ui/document-pdf.test.ts`、`tests/ui/documents.test.ts` 中覆盖分页、资源释放、后台隐藏及失败重试。
+
+证照详情全屏看图组件为 `DocumentImageViewer.vue`，使用 Swiper 的 Virtual、Zoom、Keyboard、A11y 模块；保留当前与相邻图片，PDF 分页按需插入滑动序列。`tests/ui/document-viewer.test.ts` 覆盖初始附件定位、按需 PDF 解析、封面及下载、资源清理、错误重试和焦点恢复；触摸手势与真实缩放需使用浏览器验证。

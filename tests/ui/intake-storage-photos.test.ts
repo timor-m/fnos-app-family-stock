@@ -44,5 +44,15 @@ it.each(['manual','photo'])('shows photos in the actual %s intake form without s
  const family={id:'family',name:'家庭',locations:flat()};
  const form={name:'测试物品',categoryId:'food',locationId:'shelf',storagePlaceId:'',quantity:1,unit:'件',medicine:emptyMedicineProfile(),brand:'',specification:'',unitPrice:'',channel:'',lowStockThreshold:'',shelfLifeValue:'',shelfLifeUnit:'month',productionDate:'',expirationDate:'',purchasedAt:'',medicineBatchNumber:''};
  const w=mode==='manual'?mount(ManualIntakeModal,{props:{open:false,form,categories:[],locations:flat(),submitting:false,error:''} as any,global:{stubs:{Teleport:true}}}):mount(PhotoIntakeModal,{props:{open:false,family,categories:[],selectedLocationId:'home'},global:{stubs:{Teleport:true}}});wrappers.push(w);await w.setProps({open:true});await flushPromises();
+ const reminder=w.get('input[placeholder*="库存不高于"]');
+ expect(reminder.element.closest('details')).toBeNull();
+ await reminder.setValue('2');
+ if(mode==='manual'){
+   expect(Number(form.lowStockThreshold)).toBe(2);
+   await w.setProps({form:{...form,productId:'milk',stockQuantity:3,stockUnit:'件',separateBatch:false}} as any);
+   expect(w.text()).toContain('合计 4 件');
+   expect(w.text()).toContain('相同批次默认累加');
+   expect(w.get('input[placeholder*="库存不高于"]').element.closest('details')).toBeNull();
+ }
  await w.get('[aria-label="存放位置"]').trigger('click');await w.get('[aria-label="查看 厨房抽屉 的照片"]').trigger('click');expect(w.get('.storage-photo-viewer-body img').attributes('alt')).toBe('家中 · 厨房抽屉');expect(w.emitted('submit')).toBeUndefined();expect(w.emitted('completed')).toBeUndefined();expect(w.emitted('close')).toBeUndefined();
 });

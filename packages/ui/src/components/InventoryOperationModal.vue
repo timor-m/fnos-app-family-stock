@@ -186,7 +186,7 @@ function clearStock() {
             <button v-if="['digital','tool'].includes(item.categoryKey)" class="edit-info-button" type="button" :disabled="submitting" @click="emit('asset')">设备与保修</button>
             <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('restock')">
               <PackagePlus :size="15" />
-              同款补货
+              补货
             </button>
             <button class="edit-info-button" type="button" :disabled="submitting" @click="emit('edit-info')">
               <Pencil :size="15" />

@@ -29,6 +29,7 @@ import {
 } from "@lucide/vue";
 import type {AssetEntry,GlobalSearchSelection} from '../types/api';
 import {readListPage} from '../utils/list-loading';
+import DocumentsPage from "../components/DocumentsPage.vue";
 import WardrobePage from "../components/WardrobePage.vue";
 import PageSkeleton from "../components/PageSkeleton.vue";
 import ExpiryPage from "../components/ExpiryPage.vue";
@@ -53,6 +54,7 @@ import HomeSettings from "../components/HomeSettings.vue";
 import type {HomeAction,HomePreferences} from "../../../shared/home";
 import OverviewPage from "../components/OverviewPage.vue";
 import WardrobeOverviewCard from "../components/WardrobeOverviewCard.vue";
+import DocumentsOverviewCard from "../components/DocumentsOverviewCard.vue";
 import ReceiptIntake from "../components/ReceiptIntake.vue";
 import PhotoIntakeModal from "../components/PhotoIntakeModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
@@ -73,7 +75,7 @@ import type { AssetPage, PageResult, IntakeDraft, AssetType, Subscription, Famil
 
 const messageSettingsOpen=ref(false);
 
-type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "messages";
+type ViewKey = "overview" | "inventory" | "history" | "expiry" | "expenses" | "intakes" | "locations" | "subscriptions" | "wardrobe" | "documents" | "messages";
 type ProfileSection = "barcode" | "navigation" | "family" | "locations" | "ai" | "push" | "runtime" | "about" | "feedback" | "agent" | "agentLogs" | "backup" | "account" | "trash";
 type ManageMode =
   | "create-family"
@@ -152,8 +154,10 @@ const runtimeError = ref("");
 const modalError = ref("");
 const activeView = ref<ViewKey>("overview");
 const addOpen=ref(false);
+const documentsPage=ref<InstanceType<typeof DocumentsPage>|null>(null);
 const wardrobePage=ref<InstanceType<typeof WardrobePage>|null>(null);
 const wardrobeOverview=ref<InstanceType<typeof WardrobeOverviewCard>|null>(null);
+const documentsOverview=ref<InstanceType<typeof DocumentsOverviewCard>|null>(null);
 const subscriptionPage=ref<InstanceType<typeof SubscriptionsPage>|null>(null);
 const expandedProfileSection = ref<ProfileSection | null>(null);
 const expandedFamilyTreeId = ref("");
@@ -279,6 +283,7 @@ const memberForm = ref({
 });
 let intakePollTimer: number | null = null;
 let intakeSnapshot = "";
+let originalThreshold = "";
 let editSnapshot = "";
 let applyingIntakeDefaults = false;
 
@@ -304,6 +309,7 @@ const router = useRouter();
 const viewPathMap: Record<ViewKey, string> = {
   messages:"/messages",
   wardrobe:"/wardrobe",
+  documents:"/documents",
   subscriptions: "/subscriptions",
   expenses: "/expenses",
   overview: "/overview",
@@ -331,7 +337,7 @@ const profileSectionPathMap: Record<ProfileSection, string> = {
 
 function routeView() {
   const view = route.meta.view;
-  return view === "messages" || view === "wardrobe" || view === "subscriptions" || view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "expenses" || view === "intakes" || view === "locations"
+  return view === "documents" || view === "messages" || view === "wardrobe" || view === "subscriptions" || view === "overview" || view === "inventory" || view === "history" || view === "expiry" || view === "expenses" || view === "intakes" || view === "locations"
     ? view
     : "overview";
 }
@@ -367,6 +373,7 @@ function returnFromMessages(){void router.push(messagesReturnPath.value);}
 const today = new Date().toISOString().slice(0, 10);
 const intakeForm = ref({
   trackingMode:'stock' as 'stock'|'record',
+  targetBatchId: "", separateBatch: false, stockQuantity: null as number | null, stockUnit: "",
   asset:emptyAssetInput(),
   productId: "",
   medicine:emptyMedicineProfile(),
@@ -432,6 +439,7 @@ const viewTitle = computed(() => {
     if (item) return item.label;
   }
   if(activeView.value==='messages')return '消息通知';
+  if(activeView.value==='documents')return '家庭证照';
   if(activeView.value==='wardrobe')return '我的衣橱';
   if(activeView.value==='subscriptions')return '订阅与会员';
   if(activeView.value==='expenses')return '费用统计';
@@ -458,12 +466,13 @@ const showPageHeading = computed(() => {
   if (activeView.value === "locations") {
     return mobileHeader.value ? expandedProfileSection.value === "feedback" : Boolean(expandedProfileSection.value);
   }
-  return !mobileHeader.value || !["subscriptions", "messages", "wardrobe", "inventory"].includes(activeView.value);
+  return !mobileHeader.value || !["subscriptions", "messages", "wardrobe", "documents", "inventory"].includes(activeView.value);
 });
 
 const viewDescription = computed(() => {
   if(activeView.value==='messages')return '录入任务、库存提醒与反馈进展集中查看';
   if(activeView.value==='expenses')return '物品购买与订阅费用按类型、地点和时间汇总';
+  if(activeView.value==='documents')return '按人归档、原件取用与指定家人共享';
   if(activeView.value==='wardrobe')return '衣物、品牌与搭配 · 私有或家庭共享';
   if (!currentFamily.value) {
     return session.value?.isAdmin ? "当前账号尚未创建或加入家庭分组" : "当前账号尚未加入任何家庭分组";
@@ -705,7 +714,7 @@ async function loadFamilies(preferredFamilyId?: string) {
 
 const recycleBin=useRecycleBin();
 watch(recycleBin.restoredRevision,async()=>{
- try{await loadDashboard(false);if(activeView.value==='wardrobe')await wardrobePage.value?.refresh();if(activeView.value==='overview')await wardrobeOverview.value?.refresh();}
+ try{await loadDashboard(false);if(activeView.value==='wardrobe')await wardrobePage.value?.refresh();if(activeView.value==='overview')await Promise.all([wardrobeOverview.value?.refresh(),documentsOverview.value?.refresh()]);}
  catch(e){showToast(e instanceof Error?e.message:'恢复成功，请刷新列表','error');}
 });
 async function refreshAfterRestore(){
@@ -718,6 +727,7 @@ async function refreshCurrentView(options: { fromPull?: boolean } = {}) {
   refreshing.value = true;
   error.value = "";
   try {
+    if(activeView.value==='documents'){await documentsPage.value?.refresh();showToast('已刷新');return;}
     if(activeView.value==='wardrobe'){await wardrobePage.value?.refresh();showToast('已刷新');return;}
     const previousFamilyId = selectedFamilyId.value;
     const [categoryData] = await Promise.all([
@@ -746,7 +756,7 @@ async function refreshCurrentView(options: { fromPull?: boolean } = {}) {
       intakeDrafts.value = [];
     }
 
-    if(activeView.value==='overview')await wardrobeOverview.value?.refresh();
+    if(activeView.value==='overview')await Promise.all([wardrobeOverview.value?.refresh(),documentsOverview.value?.refresh()]);
     if(activeView.value==='messages')await loadFeedbackNotifications();
     serverOnline.value = true;
     showToast("已刷新");
@@ -892,8 +902,11 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
   const defaultCategory = categories.value.find(category => category.id === categoryId)
     ?? categories.value.find(category => category.key === "other") ?? categories.value[0];
   applyingIntakeDefaults = true;
+  originalThreshold = preset?.lowStockThreshold ?? "";
   intakeForm.value = {
     trackingMode:preset?.trackingMode || 'stock',
+    targetBatchId: preset?.targetBatchId || "", separateBatch: false,
+    stockQuantity: preset?.stockQuantity ?? null, stockUnit: preset?.unit || "",
     asset:preset?.asset || emptyAssetInput(),
     medicine:emptyMedicineProfile(),
     medicineBatchNumber:"",
@@ -906,7 +919,7 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
     quantity: preset?.quantity || 1,
     unit: preset?.unit || defaultCategory?.fields.defaultUnit || "件",
     specification: preset?.specification || "",
-    purchasedAt: today,
+    purchasedAt: preset?.productId && !preset.unitPrice ? "" : today,
     expirationDate: "",
     unitPrice: preset?.unitPrice || "",
     channel: preset?.channel || "",
@@ -929,6 +942,8 @@ function restockStock(item: InventoryGroup | InventoryItem) {
   }
   openIntake({
     productId:item.productId, name:item.name, categoryId:item.categoryId, unit:item.unit,
+    stockQuantity:item.quantity, lowStockThreshold:String(item.lowStockThreshold ?? ""),
+    unitPrice:String(item.unitPrice ?? ""), channel:item.channel || "",
     brand:item.brand || "", specification:item.specification || "",
     locationId:item.locationId || "", storagePlaceId:item.storagePlaceId || ""
   });
@@ -942,7 +957,7 @@ function restockFromLowStock(item: LowStockItem) {
     categoryId: item.categoryId || categories.value[0]?.id || "",
     specification: item.specification || "",
     unit: item.unit || "件",
-    lowStockThreshold: String(item.threshold)
+    stockQuantity:item.quantity, lowStockThreshold: String(item.threshold)
   });
 }
 
@@ -952,6 +967,7 @@ function restockFromHistory(item: InventoryHistoryItem) {
     productId: item.productId,
     name: item.name,
     brand: item.brand || "",
+    lowStockThreshold: String(item.lowStockThreshold ?? ""),
     categoryId: matchedCategory?.id || categories.value[0]?.id || "",
     locationId: item.toLocationId || item.fromLocationId || "",
     unit: item.unit || "件",
@@ -965,6 +981,7 @@ function restockFromOperation() {
   const item = operationItem.value;
   operationOpen.value = false;
   openIntake({
+    targetBatchId:item.batchId, stockQuantity:item.quantity,
     productId: item.productId,
     name: item.name,
     brand: item.brand || "",
@@ -1079,8 +1096,12 @@ async function submitIntake(another = false) {
   const { name, categoryId, locationId, storagePlaceId } = form;
   const defaults = {categoryId, locationId, storagePlaceId};
   try {
-    const result = await request<{batchId:string;productId:string}>("inventory/intakes", {
-      method: "POST", body: JSON.stringify({...form, familyId})
+    const {stockQuantity, stockUnit, separateBatch, targetBatchId, ...values} = form;
+    const result = await request<{batchId:string;productId:string;merged?:boolean}>("inventory/intakes", {
+      method: "POST", body: JSON.stringify({...values, familyId, ...(form.productId ? {
+        targetBatchId, restockMode: separateBatch ? "separate" : "auto",
+        updateThreshold: String(form.lowStockThreshold) !== originalThreshold
+      } : {})})
     });
     if (familyId !== selectedFamilyId.value || sequence !== intakeSequence.value) return;
     writeFilterPreference(intakePreferenceKey(), rememberIntake.value ? {enabled:true,...defaults} : {});
@@ -1089,7 +1110,7 @@ async function submitIntake(another = false) {
       openIntake(defaults, name);
     } else {
       intakeOpen.value = false;
-      notifyStocked({...result,categoryId,name});
+      notifyStocked({...result,categoryId,name}, form.productId ? (result.merged ? "已合并到原批次" : "已新建批次") : undefined);
     }
   } catch (err) {
     if (sequence === intakeSequence.value) modalError.value = err instanceof Error ? err.message : "入库失败";
@@ -1346,6 +1367,7 @@ function selectOperation(type: OperationType) {
 async function selectSearchResult(result:GlobalSearchSelection){
  if(result.kind==='physical')openOperation(result.item);
  else if(result.kind==='subscription')openSubscription(result.item);
+ else if(result.kind==='documents'){await router.push('/documents');await nextTick();await documentsPage.value?.openDocument(result.item.id);}
  else{await router.push('/wardrobe');await nextTick();await wardrobePage.value?.openSearchItem(result.item);}
 }
 
@@ -1740,7 +1762,7 @@ onBeforeUnmount(() => {
       <template #mobile-brand>
         <button v-if="mobileHeader && backLabel" class="back-button" type="button" :aria-label="backLabel" @click="goBack"><ChevronLeft :size="22" /></button>
         <img v-else :src="appIcon" alt="" />
-        <h1 v-if="mobileHeader">{{ viewTitle }}</h1>
+        <h1 v-if="mobileHeader || activeView==='documents'">{{ viewTitle }}</h1>
       </template>
 
       <template v-if="mobileHeader && activeView === 'messages'" #mobile-tools>
@@ -1765,7 +1787,7 @@ onBeforeUnmount(() => {
         @touchend="onPullTouchEnd"
         @touchcancel="onPullTouchCancel"
       >
-        <header v-if="showPageHeading && !(mobileHeader && activeView==='expenses')" class="page-heading" :class="{ 'subpage-header': activeView==='messages'||(activeView === 'locations' && expandedProfileSection), 'subscriptions-heading': activeView==='subscriptions', 'wardrobe-heading': activeView==='wardrobe', 'messages-heading': activeView==='messages' }">
+        <header v-if="showPageHeading && activeView!=='documents' && !(mobileHeader && activeView==='expenses')" class="page-heading" :class="{ 'subpage-header': activeView==='messages'||(activeView === 'locations' && expandedProfileSection), 'subscriptions-heading': activeView==='subscriptions', 'wardrobe-heading': activeView==='wardrobe', 'messages-heading': activeView==='messages' }">
           <button v-if="!mobileHeader && backLabel" class="back-button" type="button" :aria-label="backLabel" @click="goBack"><ChevronLeft :size="22" /></button>
           <div>
             <h1 v-if="!mobileHeader">{{ viewTitle }}</h1>
@@ -1811,7 +1833,9 @@ onBeforeUnmount(() => {
         </section>
 
         <WardrobeOverviewCard v-if="activeView==='overview'&&session&&!families.length&&!loading" ref="wardrobeOverview" :key="profileUid" :owner-id="profileUid" @open="setView('wardrobe')"/>
+        <DocumentsOverviewCard v-if="activeView==='overview'&&session&&!families.length&&!loading" ref="documentsOverview" :key="'documents:'+profileUid" :owner-id="profileUid" @open="setView('documents')"/>
         <WardrobePage v-if="activeView==='wardrobe'" ref="wardrobePage" :resume="wardrobePosition" :key="profileUid" :owner-id="profileUid" :selected-family-id="selectedFamilyId" :families="families"/>
+        <DocumentsPage v-else-if="activeView==='documents'" ref="documentsPage" :key="profileUid" :owner-id="profileUid"/>
         <MessagesPage v-else-if="activeView==='messages'"
           v-model:settings-open="messageSettingsOpen"
           :intake-drafts="pendingIntakes.items"
@@ -1893,6 +1917,7 @@ onBeforeUnmount(() => {
             :key="JSON.stringify([profileUid,selectedFamilyId])"
           >
             <template #wardrobe><WardrobeOverviewCard ref="wardrobeOverview" :key="profileUid" :owner-id="profileUid" @open="setView('wardrobe')"/></template>
+            <template #documents><DocumentsOverviewCard ref="documentsOverview" :key="'documents:'+profileUid" :owner-id="profileUid" @open="setView('documents')"/></template>
           </OverviewPage>
 
           <InventoryPage
@@ -1983,6 +2008,7 @@ onBeforeUnmount(() => {
           />
 
           <ProfilePage
+            @open-documents="setView('documents')"
             :mobile-navigation="mobileNavigation"
             @update:mobile-navigation="updateMobileNavigation"
             @open-guide="setupGuideOpen = true"

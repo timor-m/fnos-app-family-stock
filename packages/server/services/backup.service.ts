@@ -61,12 +61,12 @@ async function snapshot(id:string,admin:RequestUser,kind:string){
   mkdirSync(join(stage,'db'),{recursive:true,mode:0o700});
   try{
     const sourceId=backupOrigin(root());
-    const paths=[...regularFiles(root(),'images'),...regularFiles(root(),'secrets')];
+    const paths=[...regularFiles(root(),'images'),...regularFiles(root(),'secrets'),...regularFiles(root(),'documents')];
     const bytes=paths.reduce((sum,path)=>sum+statSync(join(root(),path)).size,0)+statSync(join(root(),'db','family-stock.sqlite')).size;
     if(paths.length+1>backupLimits.files||bytes>backupLimits.expanded)fail('数据超过本版备份容量上限（展开 10 GB / 50000 文件）');
     ensureDiskSpace(base,bytes*2);
     getDatabase().prepare('VACUUM INTO ?').run(join(stage,'db','family-stock.sqlite'));
-    for(const name of ['images','secrets']){
+    for(const name of ['images','secrets','documents']){
       if(existsSync(join(root(),name)))await cp(join(root(),name),join(stage,name),{recursive:true,errorOnExist:true,force:false,dereference:false});
       else mkdirSync(join(stage,name),{recursive:true});
     }
@@ -188,6 +188,8 @@ export function listBackups(admin:RequestUser,options?:{page?:unknown;pageSize?:
       historicalMembers:db.prepare(`SELECT r.historical_id AS historicalId,r.role,u.source_id AS sourceId,u.display_name AS name FROM restored_memberships r JOIN restored_users u ON u.historical_id=r.historical_id WHERE r.restore_id=? AND r.family_id=?`).all(recovery.restoreId,family.id),
       members:db.prepare('SELECT m.user_id AS userId,m.role,u.display_name AS name FROM family_members m JOIN users u ON u.id=m.user_id WHERE m.family_id=?').all(family.id)}));
     recovery.users=db.prepare('SELECT id,display_name AS name FROM users WHERE id NOT IN (SELECT historical_id FROM restored_users)').all();
+    const documentIds:Array<string>=recovery.documentProfileIds||[];
+    recovery.documentProfiles=(db.prepare(`SELECT p.id,p.name,u.display_name AS ownerName,EXISTS(SELECT 1 FROM restored_users r WHERE r.historical_id=p.owner_user_id) AS pending FROM document_profiles p JOIN users u ON u.id=p.owner_user_id`).all() as Array<{id:string;name:string;ownerName:string;pending:number}>).filter(item=>documentIds.includes(item.id)).map(item=>({...item,pending:Boolean(item.pending)}));
     const wardrobeIds:Array<string>=recovery.wardrobeProfileIds||[];
     recovery.wardrobes=(db.prepare(`SELECT p.id,COALESCE(p.deleted_name,p.name)||CASE WHEN p.deleted_at IS NOT NULL THEN '（回收站）' ELSE '' END AS name,u.display_name AS ownerName,EXISTS(SELECT 1 FROM restored_users r WHERE r.historical_id=p.owner_user_id) AS pending FROM wardrobe_profiles p JOIN users u ON u.id=p.owner_user_id`).all() as Array<{id:string;name:string;ownerName:string;pending:number}>).filter(item=>wardrobeIds.includes(item.id)).map(item=>({...item,pending:Boolean(item.pending)}));
   }
@@ -204,6 +206,18 @@ export function assignRestoredFamily(admin:RequestUser,body:Record<string,unknow
   requireAppAdmin(admin);if(running||maintenanceOperation())fail('请等待当前维护任务完成',409);
   const db=getDatabase();const marker=db.prepare("SELECT value_json AS value FROM app_settings WHERE setting_key='restore.access-managed'").get() as {value:string}|undefined;
   const recovery=marker?JSON.parse(marker.value):null;
+  if(body.documentProfileId){
+    if(!recovery||!Array.isArray(recovery.documentProfileIds)||!recovery.documentProfileIds.includes(body.documentProfileId))fail('此证照档案不属于待分配的迁移数据');
+    const {userId,displayName}=restoreAssignmentUser(body);db.exec('BEGIN IMMEDIATE');
+    try{
+      const profile=db.prepare('SELECT p.id FROM document_profiles p JOIN restored_users r ON r.historical_id=p.owner_user_id WHERE p.id=?').get(String(body.documentProfileId));
+      if(!profile)fail('证照档案已分配，请由当前所有者管理',409);
+      db.prepare('INSERT INTO users(id,display_name)VALUES(?,?) ON CONFLICT(id) DO NOTHING').run(userId,displayName);
+      db.prepare('UPDATE document_profiles SET owner_user_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(userId,String(body.documentProfileId));
+      audit('document-profile-assigned',admin,{documentProfileId:body.documentProfileId,userId});db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+    return {assigned:true};
+  }
   if(body.wardrobeProfileId){
     if(!recovery||!Array.isArray(recovery.wardrobeProfileIds)||!recovery.wardrobeProfileIds.includes(body.wardrobeProfileId))fail('此衣橱不属于待分配的迁移数据');
     const {userId,displayName}=restoreAssignmentUser(body);db.exec('BEGIN IMMEDIATE');

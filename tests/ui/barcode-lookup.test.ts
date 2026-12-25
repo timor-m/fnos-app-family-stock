@@ -41,3 +41,57 @@ it("offers ApiZero fields only after confirmation and clears suggestions on quot
   expect(wrapper.text()).not.toContain("补全空白项");
   wrapper.unmount();
 });
+
+const scanner = vi.hoisted(() => ({ open: vi.fn(), decode: vi.fn() }));
+vi.mock("@zxing/browser", () => ({
+  BrowserMultiFormatReader: class {
+    decodeFromConstraints = scanner.open;
+    decodeFromImageUrl = scanner.decode;
+  },
+}));
+
+it("hands the camera from a pending live scan to Android photo lookup", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android FNAppVer/1.38.5");
+  let release!: (controls: {stop: () => void}) => void;
+  const stop = vi.fn();
+  scanner.open.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  scanner.decode.mockResolvedValueOnce({getText: () => "synthetic-code"});
+  const wrapper = mount(BarcodeLookup, {
+    props: {familyId: "family", modelValue: ""}, global: {stubs: {Teleport: true}},
+  });
+  try {
+    await wrapper.findAll("button").find(b => b.text() === "扫码")!.trigger("click");
+    await vi.waitFor(() => expect(scanner.open).toHaveBeenCalledOnce());
+    const input = wrapper.get('[aria-label="选择条码图片"]');
+    expect(input.element.dispatchEvent(new MouseEvent("click", {cancelable:true}))).toBe(false);
+    await flushPromises();
+    expect(wrapper.find(".quick-camera").exists()).toBe(false);
+    release({stop});
+    await flushPromises();
+    expect(stop).toHaveBeenCalledOnce();
+    const gallery = wrapper.get(".quick-camera input");
+    Object.defineProperty(gallery.element,"files",{value:[new File(["pixels"],"barcode.jpg",{type:"image/jpeg"})]});
+    await gallery.trigger("change");
+    expect(scanner.decode).not.toHaveBeenCalled();
+    await wrapper.get(".quick-camera .confirm").trigger("click");
+    await vi.waitFor(() => expect(scanner.decode).toHaveBeenCalledOnce());
+    expect(wrapper.text()).toContain("synthetic-code");
+    expect(wrapper.find(".quick-camera").exists()).toBe(false);
+    await input.trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".quick-camera").exists()).toBe(true);
+    await wrapper.setProps({familyId:"other"});
+    expect(wrapper.find(".quick-camera").exists()).toBe(false);
+  } finally {wrapper.unmount();}
+});
+
+it("keeps the native barcode image picker on iOS", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone FNAppVer/1.38.5");
+  const wrapper = mount(BarcodeLookup,{props:{familyId:"family",modelValue:""}});
+  try {
+    const input=wrapper.get('[aria-label="选择条码图片"]');
+    expect(input.element.dispatchEvent(new MouseEvent("click",{cancelable:true}))).toBe(true);
+    await flushPromises();
+    expect(document.querySelector(".quick-camera")).toBeNull();
+  }finally{wrapper.unmount();}
+});

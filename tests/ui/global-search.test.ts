@@ -83,3 +83,10 @@ it('offers a prefilled draft only for a valid unmatched name with a family',asyn
  await search(w,'外套');
  expect(w.find('.search-create').exists()).toBe(false);
 });
+
+it('opens authorized certificate results as documents without loading their originals in search',async()=>{
+ vi.mocked(request).mockResolvedValue({...result(),documents:page([{id:'identity',name:'孩子身份证',profileName:'孩子',canEdit:false}])});
+ const w=await setup();await search(w,'孩子');
+ const group=w.get('[aria-label="证照搜索结果"]');expect(group.text()).toContain('孩子身份证');expect(group.findAll('img')).toHaveLength(0);
+ await group.get('.global-search-result').trigger('click');expect(w.emitted('select')?.[0][0]).toMatchObject({kind:'documents',item:{id:'identity'}});
+});

@@ -1,5 +1,6 @@
 import {validateLocationTree} from '../database/location-migration';
 import {validAssetDate} from '../../shared/assets';
+import {documentTypeSql} from '../database/document-schema';
 import {createHash,randomBytes} from 'node:crypto';
 import {createReadStream,createWriteStream,existsSync,readFileSync,mkdirSync,writeFileSync,chmodSync,lstatSync,readdirSync,statSync,statfsSync} from 'node:fs';
 import {dirname,join,relative,resolve} from 'node:path';
@@ -18,7 +19,7 @@ export type BackupManifest={sourceDeployment?:'docker'|'fnos'|'standalone';forma
 const fail=(message:string):never=>{throw new Error(message);};
 export function safeArchivePath(value:string){
   if(typeof value!=='string'||!value||value.length>300||value.includes('\\')||value.startsWith('/')||value.split('/').some(part=>!part||part==='.'||part==='..'||!/^[A-Za-z0-9._-]+$/.test(part)))return false;
-  return value==='manifest.json'||value==='db/family-stock.sqlite'||/^(images|secrets)\/.+/.test(value);
+  return value==='manifest.json'||value==='db/family-stock.sqlite'||/^(images|secrets|documents)\/.+/.test(value);
 }
 export async function fileHash(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 export function backupOrigin(root:string){
@@ -148,12 +149,28 @@ export function inspectBackupDatabase(root:string,expectedVersion?:number){
       const images=db.prepare(`SELECT image_path AS path,image_sha256 AS sha256 FROM ${table} WHERE image_path IS NOT NULL OR image_sha256 IS NOT NULL`).all() as Array<{path:string;sha256:string}>;
       for(const image of images){if(typeof image.path!=='string'||!new RegExp('^wardrobe/'+resource+'/[a-f0-9-]{36}\\.'+(resource==='items'?'jpg':'png')+'$').test(image.path)||typeof image.sha256!=='string'||!/^[a-f0-9]{64}$/.test(image.sha256)||!existsSync(join(root,'images',image.path)))fail('衣橱图片引用缺失或无效');wardrobeImages.push(image);}
     }
+    const documentFiles:Array<{path:string;sha256:string;size:number}>=[];
+    if(version>=21&&db.prepare(`SELECT 1 FROM documents d WHERE d.cover_page NOT BETWEEN 1 AND 500 OR (d.cover_file_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM document_files f WHERE f.id=d.cover_file_id AND f.document_id=d.id AND (f.mime_type='application/pdf' OR d.cover_page=1))) LIMIT 1`).get())fail('证照封面引用无效');
+    if(version>=20){
+      for(const table of ['document_profiles','documents','document_files','document_uploads','document_shares','document_file_deletions','document_events']){
+        if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))fail('备份缺少证照数据表');
+        counts[table]=Number(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get()!.n);
+      }
+      if(db.prepare(`SELECT 1 FROM documents d WHERE NOT EXISTS(SELECT 1 FROM document_files f WHERE f.document_id=d.id) OR d.type NOT IN (${documentTypeSql}) OR d.long_term NOT IN (0,1) OR (d.long_term=1 AND d.expires_on IS NOT NULL) OR (d.expires_on IS NOT NULL AND (d.expires_on NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' OR date(d.expires_on,'+0 days') IS NULL OR date(d.expires_on,'+0 days')!=d.expires_on)) OR (SELECT COUNT(*) FROM document_files f WHERE f.document_id=d.id)>20 OR (SELECT SUM(size) FROM document_files f WHERE f.document_id=d.id)>104857600 LIMIT 1`).get())fail('证照记录或附件数量无效');
+      if(db.prepare(`SELECT 1 FROM document_shares s JOIN documents d ON d.id=s.document_id JOIN document_profiles p ON p.id=d.profile_id WHERE s.granted_by!=p.owner_user_id OR s.user_id=p.owner_user_id OR d.deleted_at IS NOT NULL LIMIT 1`).get())fail('证照共享归属无效');
+      for(const table of ['document_files','document_uploads'])for(const row of db.prepare(`SELECT path,sha256,size,mime_type FROM ${table}`).all() as Array<{path:string;sha256:string;size:number;mime_type:string}>){
+        const ext=row.mime_type==='image/jpeg'?'jpg':row.mime_type==='image/png'?'png':row.mime_type==='application/pdf'?'pdf':'';
+        if(!ext||typeof row.path!=='string'||!new RegExp('^[a-f0-9-]{36}\\.'+ext+'$').test(row.path)||!Number.isSafeInteger(row.size)||row.size<1||row.size>(ext==='pdf'?20:12)*1024**2||typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||!existsSync(join(root,'documents',row.path))||statSync(join(root,'documents',row.path)).size!==row.size)fail('证照附件引用缺失或无效');
+        documentFiles.push(row);
+      }
+      counts.recycled_records=(counts.recycled_records||0)+Number(db.prepare('SELECT COUNT(*) n FROM documents WHERE deleted_at IS NOT NULL').get()!.n);
+    }
     validateEncryptedSettings(db,root);
-    return {version,counts,media,logos,placePhotos,wardrobeImages};
+    return {version,counts,media,logos,placePhotos,wardrobeImages,documentFiles};
   }finally{db.close();}
 }
 export async function makeArchive(stage:string,file:string,sourceId:string){
-  const paths=['db/family-stock.sqlite',...regularFiles(stage,'images'),...regularFiles(stage,'secrets')].sort();
+  const paths=['db/family-stock.sqlite',...regularFiles(stage,'images'),...regularFiles(stage,'secrets'),...regularFiles(stage,'documents')].sort();
   const total=paths.reduce((sum,path)=>sum+statSync(join(stage,path)).size,0);
   if(paths.length>backupLimits.files||total>backupLimits.expanded)fail('数据超过本版备份容量上限（展开 10 GB / 50000 文件）');
   ensureDiskSpace(dirname(file),total);
@@ -176,7 +193,7 @@ export async function validateArchive(file:string,destination:string){
     if(++entryCount>backupLimits.files+1000)fail('备份文件数量超过上限');
     const name=entry.path.replace(/\/$/,'');
     if(entry.type==='Directory'){
-      if(!['db','images','secrets'].includes(name)&&!safeArchivePath(name))fail('备份包包含不允许的目录');
+      if(!['db','images','secrets','documents'].includes(name)&&!safeArchivePath(name))fail('备份包包含不允许的目录');
       continue;
     }
     if(entry.type!=='File'||!safeArchivePath(entry.path)||seen.has(entry.path))fail('备份包包含重复文件、链接或不安全路径');
@@ -210,7 +227,8 @@ export async function validateArchive(file:string,destination:string){
   for(const logo of inspected.logos)if(await fileHash(join(destination,'images',logo.path))!==logo.sha256)fail('订阅 Logo 与数据库校验值不一致');
   for(const photo of inspected.placePhotos)if(await fileHash(join(destination,'images',photo.path))!==photo.sha256)fail('存放位置照片与数据库校验值不一致');
   for(const image of inspected.wardrobeImages)if(await fileHash(join(destination,'images',image.path))!==image.sha256)fail('衣橱图片与数据库校验值不一致');
+  for(const file of inspected.documentFiles)if(await fileHash(join(destination,'documents',file.path))!==file.sha256)fail('证照附件与数据库校验值不一致');
   if(JSON.stringify(inspected.counts)!==JSON.stringify(manifest.counts))fail('备份数据数量与清单不一致');
-  for(const name of ['images','secrets'])mkdirSync(join(destination,name),{recursive:true,mode:0o700});
+  for(const name of ['images','secrets','documents'])mkdirSync(join(destination,name),{recursive:true,mode:0o700});
   return manifest;
 }

@@ -1,3 +1,4 @@
+import {restoreDocument} from './document.service';
 import {createError} from 'h3';
 import {createId} from '../utils/identifier';
 import {getDatabase} from '../database/client';
@@ -22,17 +23,21 @@ const inventoryEntries=`SELECT p.id,'inventory' kind,p.name,p.deleted_at deleted
  FROM products p JOIN families f ON f.id=p.family_id JOIN category_templates c ON c.id=p.category_id
  JOIN family_members fm ON fm.family_id=p.family_id AND fm.user_id=? LEFT JOIN users u ON u.id=p.deleted_by WHERE p.deleted_at IS NOT NULL`;
 export function listTrash(user:RequestUser,query:{scope?:unknown;q?:unknown;page?:unknown}={}){
- const scope=query.scope||'all';if(!['all','inventory','wardrobe'].includes(String(scope)))fail('回收站筛选无效');
+ const scope=query.scope||'all';if(!['all','inventory','wardrobe','documents'].includes(String(scope)))fail('回收站筛选无效');
  const q=typeof query.q==='string'?query.q.trim().toLowerCase().slice(0,200):'';
  const sections:string[]=[],args:string[]=[];
- if(scope!=='wardrobe'){sections.push(inventoryEntries);args.push(user.id);}
- if(scope!=='inventory')for(const kind of ['profiles','items','brands','outfits'] as const){
+ if(scope==='all'||scope==='inventory'){sections.push(inventoryEntries);args.push(user.id);}
+ if(scope==='all'||scope==='wardrobe')for(const kind of ['profiles','items','brands','outfits'] as const){
   const profile=kind==='profiles',join=profile?'':'JOIN wardrobe_profiles p ON p.id=r.profile_id';
   sections.push(`SELECT ${profile?'p':'r'}.id,'${kind}' kind,COALESCE(${profile?'p':'r'}.deleted_name,${profile?'p':'r'}.name) name,${profile?'p':'r'}.deleted_at deletedAt,u.display_name deletedByName,${profile?'p':'r'}.trash_revision revision,
    ${profile?"'个人衣橱'":"p.name"} sourceName,'${{profiles:'衣橱档案',items:'衣物',brands:'品牌',outfits:'搭配'}[kind]}' categoryName,0 batchCount,0 barcodeConflict
    FROM ${tables[kind]} ${profile?'p':'r'} ${join} LEFT JOIN users u ON u.id=${profile?'p':'r'}.deleted_by
    WHERE ${profile?'p':'r'}.deleted_at IS NOT NULL AND ${profile?'p.owner_user_id=?':`p.deleted_at IS NULL AND ${wardrobeWrite}`}`);
   args.push(...(profile?[user.id]:[user.id,user.id]));
+ }
+ if(scope==='all'||scope==='documents'){
+  sections.push(`SELECT d.id,'documents' kind,d.name,d.deleted_at deletedAt,u.display_name deletedByName,d.trash_revision revision,p.name sourceName,'家庭证照' categoryName,0 batchCount,0 barcodeConflict
+   FROM documents d JOIN document_profiles p ON p.id=d.profile_id LEFT JOIN users u ON u.id=d.deleted_by WHERE d.deleted_at IS NOT NULL AND p.owner_user_id=?`);args.push(user.id);
  }
  const cte=`WITH entries AS (${sections.join(' UNION ALL ')})`,where="WHERE (?='' OR instr(lower(name||' '||sourceName||' '||categoryName),?)>0)",params=[...args,q,q];
  const db=getDatabase(),total=Number((db.prepare(`${cte} SELECT COUNT(*) n FROM entries ${where}`).get(...params) as {n:number}).n);
@@ -43,6 +48,7 @@ export function listTrash(user:RequestUser,query:{scope?:unknown;q?:unknown;page
 export function restoreTrash(user:RequestUser,body:Record<string,unknown>){
  const kind=body.kind as TrashKind,id=typeof body.id==='string'?body.id:'';
  if(!trashKinds.includes(kind)||!id||!Number.isInteger(body.revision))fail('恢复参数无效');
+ if(kind==='documents')return restoreDocument(user,body);
  const db=getDatabase();db.exec('BEGIN IMMEDIATE');
  try{
   let row:Record<string,any>|undefined;

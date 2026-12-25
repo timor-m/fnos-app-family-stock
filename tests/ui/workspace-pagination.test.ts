@@ -49,6 +49,7 @@ function mockApi(override?:Override){
       case 'session':return {authenticated:false,uid:'local-owner',username:'测试用户',isAdmin:true};
       case 'wardrobe/profiles':return [{id:'mine',name:'我的衣橱',itemCount:9,outfitCount:2,brandCount:3,totalPriceCents:414190,version:1,gender:'unisex'}];
       case 'wardrobe/items':return {items:[{kind:'item',id:'cached-coat',profileId:'mine',name:'缓存衣物',version:1,hasImage:false,brandId:null,brandName:null,categoryKey:'coat',gender:'unisex',seasons:['spring','summer','autumn','winter'],priceCents:100,size:'',locationId:null,locationName:null,storageNote:'',notes:'',tags:[],outfitCount:0}],total:1,page:1,pageSize:20};
+      case 'documents/summary':return {total:3,profileCount:2,expiringSoon:1,expired:0};
       case 'dashboard':return dashboard();
       case 'assets':return assetResponse(params);
       case 'inventory/history':return historyResponse(params);
@@ -467,14 +468,15 @@ it('starts a clean next item after restock and remembers only the opted-in famil
   const {wrapper}=await setup('/inventory');
   const inventory=wrapper.getComponent(InventoryPage);
   const modal=()=>wrapper.getComponent(ManualIntakeModal);
-  inventory.vm.$emit('restock-stock',{...group('milk'),categoryId:'category-food',unit:'瓶',locationId:'family-a-room',storagePlaceId:'family-a-shelf'});
+  inventory.vm.$emit('restock-stock',{...group('milk'),lowStockThreshold:3,categoryId:'category-food',unit:'瓶',locationId:'family-a-room',storagePlaceId:'family-a-shelf'});
   await flushPromises();
-  expect(modal().props('form')).toMatchObject({productId:'milk',unit:'瓶',locationId:'family-a-shelf',storagePlaceId:''});
-  Object.assign(modal().props('form'),{quantity:5,brand:'品牌',unitPrice:'18',expirationDate:'2099-05-05'});
+  expect(modal().props('form')).toMatchObject({productId:'milk',lowStockThreshold:'3',unit:'瓶',locationId:'family-a-shelf',storagePlaceId:''});
+  Object.assign(modal().props('form'),{quantity:5,lowStockThreshold:'0',brand:'品牌',unitPrice:'18',expirationDate:'2099-05-05'});
   modal().vm.$emit('update:remember',true);
   modal().vm.$emit('submit',true);
   await flushPromises();
   expect(calls('inventory/intakes')).toHaveLength(1);
+  expect(JSON.parse(String(calls('inventory/intakes')[0][1]?.body))).toMatchObject({restockMode:'auto',updateThreshold:true,lowStockThreshold:'0'});
   expect(modal().props('open')).toBe(true);
   expect(modal().props('form')).toMatchObject({name:'',productId:'',categoryId:'category-food',locationId:'family-a-shelf',storagePlaceId:'',quantity:1,unit:'件',unitPrice:'',brand:'',expirationDate:''});
   modal().vm.$emit('close');
