@@ -10,9 +10,10 @@ import AssetTypeFilter from './AssetTypeFilter.vue';
 import SortControl from './SortControl.vue';
 import FormSelect from './form/FormSelect.vue';
 import LocationTreePicker from './form/LocationTreePicker.vue';
-import type { AssetPage, AssetSort, AssetType, Subscription, LowStockItem, InventoryGroup,InventoryItem, Location, StoragePlace } from "../types/api";
+import type { Dashboard, AssetPage, AssetSort, AssetType, Subscription, LowStockItem, InventoryGroup,InventoryItem, Location, StoragePlace } from "../types/api";
 
 const props=defineProps<{
+  lowGroups?:Dashboard['lowStockGroups'];
   pageData:AssetPage;
   compact?:boolean;
   pagePending?:boolean;pageError?:string;
@@ -86,6 +87,7 @@ function showSummary(){view.value='summary';emit('select-product','','');}
 watch(()=>props.selectedProduct,(value,previous)=>{if(value)view.value='batches';else if(previous)view.value='summary';},{immediate:true});
 
 const emit = defineEmits<{
+  (event:"open-group", id:string):void;
   (event:"restock-stock",item:InventoryGroup|InventoryItem):void;
   (event: "history"): void;
   (event: "restock", item: LowStockItem): void;
@@ -111,7 +113,7 @@ const emit = defineEmits<{
 
     <div class="asset-controls">
       <div class="asset-list-toolbar">
-        <AssetTypeFilter v-model="assetType" :physical="pageData.physicalCount" :subscriptions="pageData.subscriptionCount" />
+        <AssetTypeFilter v-model="assetType" :physical="pageData.physicalCount + (lowGroups?.length || 0)" :subscriptions="pageData.subscriptionCount" />
         <div class="inventory-view-switch" :class="{'is-placeholder':assetType==='subscription'||!pageData.physicalCount}" role="group" aria-label="库存视图">
           <button type="button" :aria-pressed="view==='summary'" :class="{active:view==='summary'}" @click="showSummary">物品汇总</button>
           <button type="button" :aria-pressed="view==='batches'" :class="{active:view==='batches'}" @click="view='batches'">批次明细</button>
@@ -176,7 +178,13 @@ const emit = defineEmits<{
       </div>
       <slot />
     </div>
-    <div class="asset-list-body" :class="{'is-empty':!pageData.items.length&&(pagePending||!pageError)}" :aria-busy="pagePending">
+    <div v-if="lowGroups?.length" class="asset-card-list">
+      <article v-for="group in lowGroups" :key="group.groupId" class="depleted-stock-row asset-card">
+        <PackageOpen :size="20"/><div><strong>{{group.name}}</strong><p>补货分组 · 剩余 {{group.quantity}} {{group.unit}} · 阈值 {{group.threshold}} {{group.unit}}</p></div>
+        <button class="secondary-action" type="button" @click="emit('open-group',group.groupId)">查看分组</button>
+      </article>
+    </div>
+    <div v-if="!lowGroups?.length || pageData.items.length || pagePending || pageError" class="asset-list-body" :class="{'is-empty':!pageData.items.length&&(pagePending||!pageError)}" :aria-busy="pagePending">
       <div v-if="!pageData.items.length && !pagePending && !pageError" class="empty-state" role="status">
         <span class="empty-state-icon"><PackageOpen :size="25" aria-hidden="true" /></span>
         <strong>{{ filtered?'没有匹配的物品':assetType==='subscription'?'暂无使用中的订阅':assetType==='physical'?'暂无在库物品':'暂无实物或订阅' }}</strong>

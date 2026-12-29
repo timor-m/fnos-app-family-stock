@@ -1,3 +1,4 @@
+import {pushGroupRows} from "./replenishment.service";
 import { isProvider, postProvider, resolveProviderKey, type ProviderInput, type ProviderKeys } from "./push-provider";
 import {locationPathSql} from './location-tree.service';
 import {pendingMaintenancePushes,markMaintenancePushesSent} from './maintenance.service';
@@ -234,7 +235,7 @@ export function updatePushSettings(body: Record<string, unknown>): PushSettingsV
 }
 
 function formatQty(value: number) {
-  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(9)));
 }
 
 function formatPlace(locationName: string, storagePlaceName: string | null) {
@@ -306,7 +307,7 @@ export function buildPushDigest(expiringDays = 14, includeLowStock = true, famil
       `).all(...scopedFamilyIds) as Array<DigestLowStockRow & {productId:string;categoryId:string}>).map(row=>{
       const {productId,categoryId,...result}=row;
       return {...result,quantity:categoryId==='category-medicine'?medicineAvailableStock(productId):row.quantity};
-    }).filter(row=>row.quantity<=row.threshold).sort((a,b)=>a.quantity-b.quantity).slice(0,20)
+    }).filter(row=>row.quantity<=row.threshold).concat(pushGroupRows(scopedFamilyIds)).sort((a,b)=>a.quantity-b.quantity).slice(0,20)
     : [];
 
   const subscriptions=subscriptionReminders(scopedFamilyIds,days);

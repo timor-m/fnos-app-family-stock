@@ -1,3 +1,4 @@
+import {joinOnStockIn} from "./replenishment.service";
 import {resolveLocation,locationPathSql} from './location-tree.service';
 import {recordRecycleEvent} from './trash.service';
 import {initializeStockAsset,parseAssetInput} from "./asset.service";
@@ -12,6 +13,7 @@ import { createId } from "../utils/identifier";
 import type { RequestUser } from "../utils/request-user";
 
 export type ManualStockInInput = {
+  replenishment?: unknown;
   restockMode?: "auto" | "separate";
   targetBatchId?: string | null;
   updateThreshold?: boolean;
@@ -220,6 +222,7 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   }
 
   return {
+    ...(body.replenishment != null ? {replenishment:body.replenishment} : {}),
     restockMode: body.restockMode === "auto" || body.restockMode === "separate" ? body.restockMode : undefined,
     targetBatchId: optionalText(body.targetBatchId),
     updateThreshold: body.updateThreshold === true && body.lowStockThreshold !== undefined,
@@ -494,6 +497,7 @@ export function createManualStockIn(
       }
     }
     if (input.asset && hasAsset) initializeStockAsset(user,batchId,input.asset);
+    if (input.replenishment != null) joinOnStockIn(input.familyId, productId, input.unit, input.replenishment);
     if (manageTransaction) {
       db.exec("COMMIT");
     }

@@ -38,6 +38,8 @@ import InventoryEditModal from "../components/InventoryEditModal.vue";
 import {emptyMedicineProfile} from "../../../shared/medicine";
 import MedicineLifecycleModal from "../components/MedicineLifecycleModal.vue";
 import InventoryOperationModal from "../components/InventoryOperationModal.vue";
+import ReplenishmentModal from "../components/ReplenishmentModal.vue";
+import type {StockSource} from "../../../shared/replenishment";
 import InventoryPage from "../components/InventoryPage.vue";
 import IntakeTasksView from "../components/IntakeTasksView.vue";
 import ManagementModal from "../components/ManagementModal.vue";
@@ -185,7 +187,8 @@ const managePhotoFile=shallowRef<File|null>(null),manageRemovePhoto=ref(false),m
 const stockReceipt=ref<{batchId:string;productId:string;categoryId:string;name:string;familyId:string}|null>(null);
 const assetType=ref<AssetType>('all');
 const homeOpen=ref(false);
-watch([profileUid,selectedFamilyId,activeView],()=>{homeOpen.value=false});
+const groupDialog=ref<string|null>(null);
+watch([profileUid,selectedFamilyId,activeView],()=>{homeOpen.value=false;groupDialog.value=null});
 function applyHome(value:HomePreferences){
   if(!homeOpen.value||!dashboard.value)return;
   dashboard.value.homePreferences=value;
@@ -469,6 +472,9 @@ const showPageHeading = computed(() => {
   return !mobileHeader.value || !["subscriptions", "messages", "wardrobe", "documents", "inventory"].includes(activeView.value);
 });
 
+const visibleLowGroups = computed(() =>
+  inventoryStock.value === 'low' && assetType.value !== 'subscription' ? dashboard.value?.lowStockGroups ?? [] : []
+);
 const viewDescription = computed(() => {
   if(activeView.value==='messages')return '录入任务、库存提醒与反馈进展集中查看';
   if(activeView.value==='expenses')return '物品购买与订阅费用按类型、地点和时间汇总';
@@ -478,7 +484,7 @@ const viewDescription = computed(() => {
     return session.value?.isAdmin ? "当前账号尚未创建或加入家庭分组" : "当前账号尚未加入任何家庭分组";
   }
   if (activeView.value === "inventory") {
-    return `共 ${assetData.value.total} 项`;
+    return `共 ${assetData.value.total + visibleLowGroups.value.length} 项`;
   }
   if (activeView.value === "history") {
     return `已离库批次 · ${currentLocationName.value}`;
@@ -934,7 +940,8 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
   });
 }
 
-function restockStock(item: InventoryGroup | InventoryItem) {
+function restockStock(item: InventoryGroup | InventoryItem | (StockSource & Partial<InventoryGroup>)) {
+  groupDialog.value=null;
   if ('batchId' in item) {
     operationItem.value = item;
     restockFromOperation();
@@ -1911,7 +1918,7 @@ onBeforeUnmount(() => {
             @navigate="openOverviewLink"
             @operate="openOperation"
             @quick-consume="quickConsume"
-            @restock-low-stock="restockFromLowStock"
+            @restock-low-stock="restockFromLowStock" @open-group="groupDialog=$event"
             @show-low-stock="openAssetList('inventory', true)"
             @shortcut="runShortcut"
             :key="JSON.stringify([profileUid,selectedFamilyId])"
@@ -1945,6 +1952,7 @@ onBeforeUnmount(() => {
             :selected-location-id="selectedLocationId"
             :storage-places="currentLocationStoragePlaces"
             :selected-storage-place-id="selectedStoragePlaceId"
+            :low-groups="visibleLowGroups" @open-group="groupDialog=$event"
             :low-stock-only="inventoryStock === 'low'"
             :quick-action-busy-id="quickActionBusyId"
             @open-intake="openIntake()" @open-add="addOpen=true"
@@ -1956,7 +1964,7 @@ onBeforeUnmount(() => {
             @select-location="selectLocation"
             @select-storage-place="selectStoragePlace"
           >
-            <ListTools v-if="assetTools.preferenceKey" v-bind="assetTools" v-model:dense="denseAssets"
+            <ListTools v-if="assetTools.preferenceKey" replenishment @replenishment="groupDialog=''" v-bind="assetTools" v-model:dense="denseAssets"
               @apply="applyAssetPreset" @batches="inventoryView='batches'" @changed="guarded(()=>loadDashboard(false))"/>
           </InventoryPage>
 
@@ -2043,6 +2051,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
+    <ReplenishmentModal v-if="groupDialog!==null && currentFamily" :family-id="currentFamily.id" :initial-id="groupDialog"
+      @close="groupDialog=null" @changed="guarded(()=>loadDashboard(false))" @restock="restockStock"/>
     <HomeSettings v-if="homeOpen&&currentFamily&&dashboard" :family-id="currentFamily.id" :family-name="currentFamily.name" :preferences="dashboard.homePreferences" @close="homeOpen=false" @saved="applyHome"/>
     <AddItemModal :open="addOpen" :can-manage-subscriptions="Boolean(canManageFamily)" :category-names="categories.map(category=>category.name)" @close="addOpen=false" @select="selectAddType" />
     <SetupGuideModal v-if="setupGuideOpen" :session="session" :user-id="profileUid" @close="setupGuideOpen=false" @family-created="handleGuideFamilyCreated" />
@@ -2062,6 +2072,7 @@ onBeforeUnmount(() => {
     />
 
     <ManualIntakeModal
+      :family-id="selectedFamilyId"
       :key="intakeSequence"
       v-model:remember="rememberIntake"
       :previous-name="lastIntake"
@@ -2105,7 +2116,7 @@ onBeforeUnmount(() => {
       @submit="addMemberToFamily"
     />
 
-    <InventoryDetailModal :open="stockDetailOpen" :item="stockDetailItem" @close="stockDetailOpen=false" @operate="operateFromDetail" @edit="editFromDetail" @restock="restockFromDetail" @asset="assetFromDetail" />
+    <InventoryDetailModal :family-id="selectedFamilyId" @changed="guarded(()=>loadDashboard(false))" :open="stockDetailOpen" :item="stockDetailItem" @close="stockDetailOpen=false" @operate="operateFromDetail" @edit="editFromDetail" @restock="restockFromDetail" @asset="assetFromDetail" />
     <DeviceDetailModal :open="deviceOpen" :batch-id="deviceBatchId" :locations="currentFamily?.locations || []" @close="deviceOpen=false" @edit="editDeviceInfo" @storage-place-created="handleStoragePlaceCreated" @changed="loadDashboard()" @delete="deletePhysicalProduct" />
     <MedicineLifecycleModal :open="medicineOpen" :batch-id="medicineBatchId" :name="medicineName" :locations="currentFamily?.locations || []" @close="medicineOpen=false" @changed="loadDashboard()" @edit="editMedicineBatch" @navigate="medicineBatchId=$event" @delete="deletePhysicalProduct(medicineBatchId,medicineName)" />
 

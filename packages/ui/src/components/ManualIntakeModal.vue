@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IntakeGroupField from './IntakeGroupField.vue';
+import type {GroupSelection} from '../../../shared/replenishment';
 import TrackingModeField from './TrackingModeField.vue';
 import AssetFields from "./AssetFields.vue";
 import type {AssetInput} from "../../../shared/assets";
@@ -19,6 +21,7 @@ import QuantityInput from "./QuantityInput.vue";
 import type { Category, Location } from "../types/api";
 
 type ManualIntakeForm = {
+  replenishment?:GroupSelection|null;
   asset?:AssetInput;
   medicine:MedicineProfile;
   medicineBatchNumber:string;
@@ -44,6 +47,7 @@ type ManualIntakeForm = {
 
 const props = defineProps<{
   open: boolean;
+  familyId?:string;
   previousName?: string;
   form: ManualIntakeForm;
   categories: Category[];
@@ -163,6 +167,7 @@ function onExtraToggle(event: Event) {
         <FormField v-if="form.trackingMode!=='record'" label="低库存提醒" span>
           <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="库存不高于此数量时提醒，选填" />
         </FormField>
+        <IntakeGroupField v-if="familyId" v-model="form.replenishment" :family-id="familyId" :item="form" :disabled="submitting" />
         <template v-if="form.productId && selectedCategory?.key !== 'medicine' && !form.asset?.managed">
           <small v-if="form.stockQuantity != null && form.unit === form.stockUnit" class="span-2">
             当前 {{ form.stockQuantity }} {{ form.unit }} · 本次增加 {{ form.quantity }} {{ form.unit }} · 合计 {{ Number((form.stockQuantity + Number(form.quantity)).toFixed(9)) }} {{ form.unit }}

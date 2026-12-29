@@ -1,3 +1,4 @@
+import {lowGroups} from "./replenishment.service";
 import {locationIds,resolveLocation,legacyPlaceId} from './location-tree.service';
 import {homeStats,readHome} from './home.service';
 import {maintenanceReminders} from './maintenance.service';
@@ -122,6 +123,7 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
     GROUP BY p.id
     ORDER BY quantity ASC, p.name
   `).all(familyId) as LowStockRow[]).map(row=>({...row,quantity:row.categoryId==='category-medicine'?medicineAvailableStock(row.productId):row.quantity})).filter(row=>row.quantity<=row.threshold);
+  const lowStockGroups = lowGroups(familyId);
   const lowStockIds = new Set(lowStockRows.map((row) => row.productId));
   const listedInventory = options.stock === "low"
     ? searchedInventory.filter((row) => lowStockIds.has(row.productId))
@@ -170,7 +172,7 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
     totalQuantity: inventory.reduce((total, row) => total + Number(row.quantity), 0),
     expiringCount: expiring.length,
     expiredCount: expired.length,
-    lowStockCount: lowStockRows.length,
+    lowStockCount: lowStockRows.length + lowStockGroups.length,
     pendingCount: Number(pendingRow.pendingCount)
   };
 
@@ -187,6 +189,7 @@ export function getDashboard(user: RequestUser, familyId: string, locationId?: s
     depletedLowStock: options.stock === "low" && !locationId && !options.storagePlaceId
       ? lowStockRows.filter(row => !productIds.has(row.productId) && [row.name, row.brand, row.specification].some(value => value?.toLowerCase().includes(search)))
       : [],
+    lowStockGroups,
     lowStock: lowStockRows.slice(0, 8).map((row) => ({
       ...row,
       quantity: Number(row.quantity),

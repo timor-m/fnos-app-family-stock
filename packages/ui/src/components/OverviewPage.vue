@@ -25,7 +25,7 @@ const props=defineProps<{
 
 const icons={scan:ScanBarcode,manual:PackagePlus,photo:Camera,receipt:Receipt,wardrobe:Shirt,messages:Bell,inventory:Boxes,expiry:Clock3,subscriptions:CreditCard};
 const home=computed(()=>props.dashboard.homePreferences??defaultHome);
-const low=computed(()=>props.dashboard.lowStock.slice(0,home.value.limit));
+const low=computed(()=>[...props.dashboard.lowStockGroups||[],...props.dashboard.lowStock].slice(0,home.value.limit));
 const paired=computed(()=>{
   const keys=home.value.modules;
   return keys.includes('expiry')&&keys.includes('low')&&Math.abs(keys.indexOf('expiry')-keys.indexOf('low'))===1;
@@ -45,6 +45,7 @@ const emit = defineEmits<{
   (event: "show-low-stock"): void;
   (event: "operate", item: InventoryItem): void;
   (event: "quick-consume", item: InventoryItem, mode: "one" | "all"): void;
+  (event: "open-group", id:string): void;
   (event: "restock-low-stock", item: LowStockItem): void;
 }>();
 
@@ -177,18 +178,19 @@ function placeText(item: InventoryItem) {
       </header>
 
       <div v-if="low.length" class="stock-list">
-        <article v-for="item in low" :key="item.productId" class="low-stock-row">
+        <article v-for="item in low" :key="'groupId' in item ? item.groupId : item.productId" class="low-stock-row">
           <div>
             <strong>{{ item.name }}</strong>
-            <span v-if="item.brand">{{ item.brand }}</span>
+            <span v-if="'groupId' in item">补货分组</span><span v-else-if="item.brand">{{ item.brand }}</span>
           </div>
           <div class="stock-progress">
             <div>
               <span :style="{ width: `${Math.min(100, (item.quantity / Math.max(item.threshold, 1)) * 100)}%` }"></span>
             </div>
-            <small>{{ formatQuantity(item.quantity) }} / {{ formatQuantity(item.threshold) }} {{ item.unit }}</small>
+            <small>{{ 'groupId' in item ? item.quantity : formatQuantity(item.quantity) }} / {{ 'groupId' in item ? item.threshold : formatQuantity(item.threshold) }} {{ item.unit }}</small>
           </div>
-          <button class="quick-action-btn finish" type="button" @click="emit('restock-low-stock', item)">
+          <button v-if="'groupId' in item" class="quick-action-btn finish" type="button" @click="emit('open-group',item.groupId)">查看分组</button>
+          <button v-else class="quick-action-btn finish" type="button" @click="emit('restock-low-stock', item)">
             <PackagePlus :size="13" />补货
           </button>
         </article>

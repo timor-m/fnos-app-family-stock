@@ -59,7 +59,8 @@ export function useMessagePreferences(scope: () => string, dashboard: Ref<Dashbo
     }
     return JSON.stringify([
       data?.summary.lowStockCount,
-      (data?.lowStock || []).map(item => [item.productId, item.quantity, item.threshold]).sort()
+      [...(data?.lowStock || []).map(item => [item.productId, item.quantity, item.threshold]),
+       ...(data?.lowStockGroups || []).map(g=>[g.groupId,g.quantity,g.threshold,g.unit])].sort()
     ]);
   }
   function ignore(type: ReminderType, id = '') {

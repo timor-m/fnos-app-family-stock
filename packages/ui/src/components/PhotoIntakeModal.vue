@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IntakeGroupField from './IntakeGroupField.vue';
+import type {GroupSelection} from '../../../shared/replenishment';
 import TrackingModeField from './TrackingModeField.vue';
 import QuickCamera from "./QuickCamera.vue";
 import { openEmbeddedCamera } from "../utils/camera";
@@ -168,6 +170,7 @@ const form = ref({
   unitPrice: "",
   channel: "",
   trackingMode:'stock' as 'stock'|'record',
+  replenishment:null as GroupSelection|null,
   lowStockThreshold: ""
 });
 
@@ -369,6 +372,7 @@ function reset() {
     unitPrice: "",
     channel: "",
     trackingMode:'stock' as 'stock'|'record',
+  replenishment:null as GroupSelection|null,
   lowStockThreshold: ""
   };
   applyingDetail=false;
@@ -394,10 +398,12 @@ function setFromValues(values: Record<string, unknown>) {
       form.value.quantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
       continue;
     }
+    if (key === "replenishment") continue;
     if (typeof value === "string" || typeof value === "number") {
       (form.value[key] as string | number) = value;
     }
   }
+  if(values.replenishment && typeof values.replenishment==='object') form.value.replenishment=values.replenishment as GroupSelection;
   const shelfLife = values.shelfLife;
   if (shelfLife && typeof shelfLife === "object" && !Array.isArray(shelfLife)) {
     const data = shelfLife as { value?: unknown; unit?: unknown };
@@ -1313,6 +1319,7 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
               <span>低库存提醒</span>
               <input v-model="form.lowStockThreshold" min="0" step="0.01" type="number" inputmode="decimal" placeholder="库存不高于此数量时提醒，选填" />
             </label>
+            <IntakeGroupField v-if="family" v-model="form.replenishment" :family-id="family.id" :item="form" :disabled="submitting" />
             <details class="extra-fields" :open="purchaseExtraOpen" @toggle="onPurchaseExtraToggle">
               <summary>{{ purchaseExtraOpen ? "收起价格和渠道" : "补充价格和渠道（可跳过）" }}</summary>
               <div class="form-grid">

@@ -177,6 +177,7 @@ export type Dashboard = {
     pendingCount: number;
   };
   expiring: InventoryItem[];
+  lowStockGroups?: Array<{groupId:string;name:string;quantity:number;unit:string;threshold:number}>;
   lowStock: LowStockItem[];
   recent: InventoryItem[];
   inventory: InventoryItem[];

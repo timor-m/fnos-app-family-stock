@@ -181,7 +181,7 @@ const description = computed(() => [
           </div>
           <div class="message-action-row" v-if="dashboard?.summary.lowStockCount"><button type="button" @click="emit('show-low-stock')">
             <div class="message-reminder-icon"><TriangleAlert :size="18" /></div>
-            <div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 种物品达到提醒阈值，检查是否需要补充</span></div>
+            <div class="task-main"><strong>核对低库存</strong><span>{{ dashboard.summary.lowStockCount }} 项达到提醒阈值，检查是否需要补充</span></div>
             <ChevronRight class="message-arrow" :size="16" />
           </button>
             <button type="button" class="message-dismiss ignore-reminder" aria-label="忽略此次提醒" @click="emit('ignore-reminder','lowStock')">忽略<span class="filter-full">此次提醒</span></button>
