@@ -1,8 +1,8 @@
 # OCR Worker
 
 The worker runs PP-OCRv4 mobile through RapidOCR with the OpenVINO CPU backend.
-It is a single long-lived Python process controlled by the Nitro server through
-newline-delimited JSON.
+Nitro sends requests sequentially to one on-demand Python process over
+newline-delimited JSON. It exits after 60 idle seconds.
 
 Development setup:
 

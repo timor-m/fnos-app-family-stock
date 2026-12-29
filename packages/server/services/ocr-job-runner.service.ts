@@ -326,6 +326,7 @@ class OcrJobRunner {
       return;
     }
     this.working = true;
+    let processed = false;
     try {
       this.recoverExpiredJobs();
       if (!this.hasEligibleJob()) return;
@@ -352,13 +353,14 @@ class OcrJobRunner {
           error: error instanceof Error ? error.message : String(error)
         });
       }
+      processed = true;
     } catch (error) {
       await writeLog("error", "OCR runner tick failed", {
         error: error instanceof Error ? error.message : String(error)
       });
     } finally {
       this.working = false;
-      this.schedule();
+      this.schedule(processed ? 0 : undefined);
     }
   }
 

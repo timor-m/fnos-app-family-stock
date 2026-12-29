@@ -35,6 +35,7 @@ type RuntimeState = {
 };
 
 type PendingRequest = {
+  id: string;
   resolve: (result: OcrWorkerResult) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -57,8 +58,10 @@ const initialState: RuntimeState = {
 class OcrProcessManager {
   private state: RuntimeState = { ...initialState };
   private child: ChildProcessWithoutNullStreams | null = null;
-  private pending = new Map<string, PendingRequest>();
-  private startPromise: Promise<void> | null = null;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private pending?: PendingRequest;
+  private queue = Promise.resolve();
+  private generation = 0;
   private checkPromise: Promise<RuntimeState> | null = null;
 
   getStatus() {
@@ -71,6 +74,7 @@ class OcrProcessManager {
   }
 
   async checkRuntime(force = false) {
+    if (!force && this.child && !this.child.killed && this.state.ready) return this.getStatus();
     const checkedAt = this.state.checkedAt ? Date.parse(this.state.checkedAt) : 0;
     if (!force && checkedAt && Date.now() - checkedAt < 60_000) {
       return this.getStatus();
@@ -150,22 +154,9 @@ class OcrProcessManager {
     });
   }
 
-  private async ensureStarted() {
-    if (this.child && !this.child.killed) {
-      return;
-    }
-    if (this.startPromise) {
-      return this.startPromise;
-    }
-
-    this.startPromise = this.start().finally(() => {
-      this.startPromise = null;
-    });
-    return this.startPromise;
-  }
-
-  private async start() {
+  private async start(generation: number) {
     const runtime = await this.checkRuntime();
+    if (generation !== this.generation) throw new Error("OCR Worker 已停止");
     if (!runtime.ready) {
       throw new Error(runtime.errorMessage || "OCR 运行环境不可用");
     }
@@ -184,6 +175,7 @@ class OcrProcessManager {
       const reader = createInterface({ input: child.stdout });
 
       reader.on("line", (line) => {
+        if (child !== this.child) return;
         let message: OcrWorkerResult & { type?: string };
         try {
           message = JSON.parse(line);
@@ -195,6 +187,7 @@ class OcrProcessManager {
         if (message.type === "ready") {
           clearTimeout(readyTimer);
           if (!message.ok) {
+            child.kill("SIGTERM");
             reject(new Error(message.errorMessage || "OCR Worker 启动失败"));
             return;
           }
@@ -212,15 +205,10 @@ class OcrProcessManager {
           return;
         }
 
-        if (!message.id) {
-          return;
-        }
-        const pending = this.pending.get(message.id);
-        if (!pending) {
-          return;
-        }
+        const pending = this.pending;
+        if (!pending || pending.id !== message.id) return;
         clearTimeout(pending.timer);
-        this.pending.delete(message.id);
+        this.pending = undefined;
         pending.resolve(message);
       });
 
@@ -228,28 +216,34 @@ class OcrProcessManager {
       child.stderr.on("data", (chunk) => {
         void writeLog("warn", "OCR worker stderr", { output: String(chunk).slice(-4000) });
       });
-      child.on("error", (error) => {
+      const onError = (error: Error) => {
         clearTimeout(readyTimer);
         if (!ready) reject(error);
+        if (child !== this.child) return;
+        child.kill("SIGTERM");
         this.handleExit(error);
-      });
+      };
+      child.on("error", onError);
+      child.stdin.on("error", onError);
       child.on("close", (code) => {
         clearTimeout(readyTimer);
         if (!ready) reject(new Error(`OCR Worker 启动失败，退出码 ${code ?? "unknown"}`));
-        this.handleExit(new Error(`OCR Worker 已退出，退出码 ${code ?? "unknown"}`));
+        if (child === this.child) this.handleExit(new Error(`OCR Worker 已退出，退出码 ${code ?? "unknown"}`));
       });
     });
   }
 
   private handleExit(error: Error) {
+    clearTimeout(this.idleTimer);
     this.child = null;
-    for (const request of this.pending.values()) {
-      clearTimeout(request.timer);
-      request.reject(error);
+    if (this.pending) {
+      clearTimeout(this.pending.timer);
+      this.pending.reject(error);
+      this.pending = undefined;
     }
-    this.pending.clear();
     this.state = {
       ...this.state,
+      checkedAt: null,
       state: "stopped",
       ready: false,
       errorCode: "OCR_WORKER_STOPPED",
@@ -257,32 +251,42 @@ class OcrProcessManager {
     };
   }
 
-  async recognize(id: string, imagePath: string, imageRole?: string) {
-    await this.ensureStarted();
-    if (!this.child || this.child.killed) {
-      throw new Error("OCR Worker 未运行");
-    }
+  recognize(id: string, imagePath: string, imageRole?: string) {
+    // Python processes stdin sequentially. Start each timeout only when dispatched.
+    const generation = this.generation;
+    const result = this.queue.then(async () => {
+      if (generation !== this.generation) throw new Error("OCR Worker 已停止");
+      clearTimeout(this.idleTimer);
+      if (!this.child || this.child.killed) await this.start(generation);
+      const child = this.child;
+      if (!child || child.killed) throw new Error("OCR Worker 未运行");
 
-    return new Promise<OcrWorkerResult>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error("OCR 识别超时"));
-      }, 180_000);
-      this.pending.set(id, { resolve, reject, timer });
-      this.child!.stdin.write(`${JSON.stringify({ id, imagePath, imageRole })}\n`, (error) => {
-        if (!error) return;
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(error);
+      return new Promise<OcrWorkerResult>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          this.child = null;
+          this.pending = undefined;
+          reject(new Error("OCR 识别超时"));
+        }, 180_000);
+        this.pending = { id, resolve, reject, timer };
+        child.stdin.write(`${JSON.stringify({ id, imagePath, imageRole })}\n`);
+      }).finally(() => {
+        if (!this.child) return;
+        this.idleTimer = setTimeout(() => this.stop(), 60_000);
+        this.idleTimer.unref();
       });
     });
+    this.queue = result.then(() => {}, () => {});
+    return result;
   }
 
   stop() {
-    if (this.child && !this.child.killed) {
-      this.child.kill("SIGTERM");
-    }
-    this.child = null;
+    this.generation++;
+    clearTimeout(this.idleTimer);
+    this.child?.kill("SIGTERM");
+    // Idle shutdown leaves the runtime available for the next request.
+    if (this.pending) this.handleExit(new Error("OCR Worker 已停止"));
+    else this.child = null;
   }
 }
 

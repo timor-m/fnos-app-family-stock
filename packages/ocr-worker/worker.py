@@ -10,7 +10,8 @@ import importlib
 import sys
 import time
 import traceback
-import tempfile
+import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -96,53 +97,50 @@ def dedupe_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [best[key] for key in order]
 
 
-def date_image_variants(image_path: Path, temp_dir: Path) -> list[tuple[str, Path]]:
-    """Create lightweight variants that help dot-matrix / low-contrast date codes.
-
-    RapidOCR handles regular package text well. Production dates are often tiny,
-    reflective, or printed as pale dot-matrix codes, so we add a few CPU-cheap
-    enhanced copies only for the date image role.
-    """
-    variants: list[tuple[str, Path]] = [("original", image_path)]
+def date_image_variants(image_path: Path):
+    """Keep the original pass intact and materialize one enhancement at a time."""
+    yield "original", str(image_path)
     try:
         import cv2
 
         image = cv2.imread(str(image_path))
         if image is None:
-            return variants
-
+            return
         height, width = image.shape[:2]
-        scale = 3 if max(height, width) < 1400 else 2
-        enlarged = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        gray = cv2.cvtColor(enlarged, cv2.COLOR_BGR2GRAY)
-
-        clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
-        contrast = clahe.apply(gray)
+        # RapidOCR itself limits inference to 2000 px. Keep extra detail for
+        # thresholding, without turning a phone photo into a 48 MP buffer.
+        longest = max(height, width)
+        scale = min(3 if longest < 1400 else 2, 4000 / longest)
+        if scale != 1:
+            image = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
+                               interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        del image
+        contrast = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(gray)
+        del gray
+        yield "date_contrast", contrast
         sharpened = cv2.addWeighted(contrast, 1.7, cv2.GaussianBlur(contrast, (0, 0), 1.2), -0.7, 0)
-        _, otsu = cv2.threshold(sharpened, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        adaptive = cv2.adaptiveThreshold(
-            sharpened,
-            255,
-            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-            cv2.THRESH_BINARY,
-            31,
-            7,
+        del contrast
+        yield "date_sharpen", sharpened
+        yield "date_binary", cv2.threshold(sharpened, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+        yield "date_adaptive_invert", cv2.adaptiveThreshold(
+            sharpened, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 7
         )
-        inverted = cv2.bitwise_not(adaptive)
-
-        generated = [
-            ("date_contrast", contrast),
-            ("date_sharpen", sharpened),
-            ("date_binary", otsu),
-            ("date_adaptive_invert", inverted),
-        ]
-        for label, data in generated:
-            path = temp_dir / f"{label}.png"
-            if cv2.imwrite(str(path), data):
-                variants.append((label, path))
     except Exception as error:
         print(f"OCR date preprocessing skipped: {error}", file=sys.stderr, flush=True)
-    return variants
+
+
+def confident_date(lines: list[dict[str, Any]]) -> str | None:
+    # Never short-circuit labels, multiple lines, ambiguous codes or invalid dates.
+    if len(lines) != 1 or lines[0]["confidence"] < 0.98:
+        return None
+    match = re.fullmatch(r"(20[0-9]{2})([./-])([0-9]{2})\2([0-9]{2})", lines[0]["text"].strip())
+    if match:
+        try:
+            return date(int(match[1]), int(match[3]), int(match[4])).isoformat()
+        except ValueError:
+            pass
+    return None
 
 
 def recognize_image(engine: Any, image_path: Path, image_role: str | None) -> tuple[list[dict[str, Any]], Any]:
@@ -152,19 +150,21 @@ def recognize_image(engine: Any, image_path: Path, image_role: str | None) -> tu
 
     all_lines: list[dict[str, Any]] = []
     elapsed_parts: list[dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix="family-stock-ocr-") as temp_name:
-        variants = date_image_variants(image_path, Path(temp_name))
-        for label, variant_path in variants:
-            started = time.perf_counter()
-            result, engine_elapsed = engine(str(variant_path))
-            elapsed_parts.append(
-                {
-                    "variant": label,
-                    "engineElapsed": engine_elapsed,
-                    "elapsedMs": round((time.perf_counter() - started) * 1000),
-                }
-            )
-            all_lines.extend(normalize_result(result, len(all_lines), label))
+    for label, image in date_image_variants(image_path):
+        started = time.perf_counter()
+        result, engine_elapsed = engine(image)
+        del image
+        elapsed_parts.append({
+            "variant": label,
+            "engineElapsed": engine_elapsed,
+            "elapsedMs": round((time.perf_counter() - started) * 1000),
+        })
+        lines = normalize_result(result, len(all_lines), label)
+        all_lines.extend(lines)
+        if label == "original":
+            original_date = confident_date(lines)
+        elif label == "date_contrast" and original_date and confident_date(lines) == original_date:
+            break
 
     return dedupe_lines(all_lines), {"variants": elapsed_parts}
 
