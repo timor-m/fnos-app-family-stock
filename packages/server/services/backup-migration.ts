@@ -39,7 +39,7 @@ export function prepareRestoredDatabase(path:string,mode:RestoreMode,admin:Reque
       for(const family of families)db.prepare("INSERT INTO family_members(family_id,user_id,role) VALUES(?,?,'owner')").run(family.id,admin.id);
       db.prepare(`INSERT INTO app_settings(setting_key,value_json) VALUES('restore.access-managed',?) ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json`)
         .run(JSON.stringify({restoreId,restoredAt:new Date().toISOString(),restoredBy:admin.id,familyIds:families.map(row=>row.id),wardrobeProfileIds,documentProfileIds}));
-      db.prepare("DELETE FROM app_settings WHERE setting_key='x-client-id'").run();
+      db.prepare("DELETE FROM app_settings WHERE setting_key='x-client-id' OR setting_key GLOB 'gateway.seen:*'").run();
     }else{
       db.prepare('INSERT INTO users(id,display_name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name').run(admin.id,admin.displayName);
       db.prepare("INSERT OR IGNORE INTO family_members(family_id,user_id,role) SELECT id,?,'admin' FROM families").run(admin.id);

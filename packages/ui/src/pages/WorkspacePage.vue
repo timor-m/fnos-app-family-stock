@@ -2118,6 +2118,7 @@ onBeforeUnmount(() => {
     />
 
     <MemberDialog
+      :gateway-mode="session?.authMode==='gateway'"
       :local-mode="session?.authMode==='local'"
       :open="memberOpen"
       :family="memberTargetFamily"

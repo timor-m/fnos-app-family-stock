@@ -5,7 +5,8 @@ import NavigationSettings from "./NavigationSettings.vue";
 import type {NavigationId} from "../utils/mobile-navigation";
 import {useTheme} from "../composables/useTheme";
 import { computed, ref } from "vue";
-import { IdCard, ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
+import { copyTextToClipboard } from "../utils/clipboard";
+import { Copy, IdCard, ScanBarcode, Lightbulb, Moon, Sun, Info, MessageSquare, BellRing, Bot, ChevronRight, ChevronDown, Database, Home, MapPin, Camera, Pencil, Plus, ShieldCheck, Trash2, UserRound } from "@lucide/vue";
 import BackupSettingsPanel from "./BackupSettingsPanel.vue";
 import AgentCallLogsPanel from "./AgentCallLogsPanel.vue";
 import AgentAccessPanel from "./AgentAccessPanel.vue";
@@ -85,6 +86,12 @@ function familyRoleLabel(role: string) {
   return "成员";
 }
 
+const copyHint = ref("");
+async function copyUid() {
+  if (!props.profileUid) return;
+  copyHint.value = await copyTextToClipboard(props.profileUid) ? "已复制" : "请长按 UID 复制";
+}
+
 function locationInventoryCount(locationId: string) {
   if(!props.currentFamily?.locations.some(location=>location.id===locationId))return null;
   return props.dashboard?.locationBatchCounts?.[locationId] || 0;
@@ -97,7 +104,11 @@ function locationInventoryCount(locationId: string) {
       <div class="profile-avatar">{{ profileInitial }}</div>
       <div class="profile-main">
         <strong>{{ profileName }}</strong>
-        <span>{{ currentFamily?.name || "未选择家庭" }} · 管理家庭物品与识别服务</span>
+        <div v-if="session?.authMode==='gateway' && profileUid" class="profile-uid">
+          <span>UID {{profileUid}}</span>
+          <button type="button" aria-label="复制飞牛 UID" @click="copyUid"><Copy :size="14"/>{{copyHint || "复制"}}</button>
+        </div>
+        <span v-else>{{ currentFamily?.name || "未选择家庭" }} · 管理家庭物品与识别服务</span>
       </div>
       <div class="profile-card-actions"><button class="profile-theme-toggle" type="button" :aria-label="theme==='dark'?'切换为明亮模式':'切换为暗黑模式'" :title="theme==='dark'?'切换为明亮模式':'切换为暗黑模式'" :aria-pressed="theme==='dark'" @click="toggleTheme"><Sun v-if="theme==='dark'" :size="18"/><Moon v-else :size="18"/></button><span class="role-chip">{{ profileRoleLabel }}</span></div>
     </section>
@@ -317,3 +328,9 @@ function locationInventoryCount(locationId: string) {
 
   </div>
 </template>
+
+<style scoped>
+.profile-uid {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.profile-uid span {user-select:text;overflow-wrap:anywhere}
+.profile-uid button {display:inline-flex;align-items:center;gap:4px;padding:6px 3px;color:var(--green);background:none;border:0;font-size:12px}
+</style>

@@ -1,4 +1,4 @@
-import {afterEach,expect,it} from 'vitest';
+import {vi,afterEach,expect,it} from 'vitest';
 import {mount} from '@vue/test-utils';
 import ProfilePage from '../../packages/ui/src/components/ProfilePage.vue';
 import {defaultNavigation} from '../../packages/ui/src/utils/mobile-navigation';
@@ -33,4 +33,15 @@ it('keeps admin entries and sections available and removes panels when admin acc
 it('preserves the local development owner fallback',async()=>{
  const w=setup();await w.setProps({session:{authenticated:false,uid:'local-owner',username:'本地用户',isAdmin:false,authMode:'development'}});
  expect(w.text()).toContain('运行状态');expect(w.text()).toContain('Agent 接入');
+});
+it('shows the actual gateway UID and copies it independently of the display name',async()=>{
+ const w=setup();
+ expect(w.find('.profile-uid').exists()).toBe(false);
+ const copy=vi.spyOn(await import('../../packages/ui/src/utils/clipboard'),'copyTextToClipboard').mockResolvedValue(true);
+ try{
+  await w.setProps({profileUid:'1002',session:{authenticated:true,uid:'1002',username:'name',isAdmin:false,authMode:'gateway'}});
+  expect(w.get('.profile-uid').text()).toContain('1002');
+  await w.get('[aria-label="复制飞牛 UID"]').trigger('click');
+  expect(copy).toHaveBeenCalledWith('1002');
+ }finally{copy.mockRestore();}
 });

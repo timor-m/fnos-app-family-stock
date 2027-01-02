@@ -152,3 +152,40 @@ test('real gateway HTTP restores the session username and heals the existing use
     rmSync(root,{recursive:true,force:true});
   }
 });
+
+test('family picker trusts gateway visits, not legacy typed names or arbitrary IDs',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'stock-members-'));
+  const keys=['STORAGE_DIR','FNOS_SOCKET_PATH','APP_DEPLOYMENT'];
+  const before=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
+  const {getDatabase,closeDatabaseForRestore}=await import('../database/client.ts');
+  const {getRequestUser}=await import('../utils/request-user.ts');
+  const {createFamily,addFamilyMember,listMemberCandidates,listFamiliesForUser,listFamilyMembers}=await import('./catalog.service.ts');
+  try{
+    delete process.env.APP_DEPLOYMENT;
+    Object.assign(process.env,{STORAGE_DIR:root,FNOS_SOCKET_PATH:join(root,'app.sock')});
+    const visit=(uid:string,name:string)=>getRequestUser(event({'x-trim-userid':uid,'x-trim-username':name}));
+    const owner=visit('1000','owner');
+    const {familyId}=createFamily(owner,'shared');
+    const db=getDatabase();
+    db.prepare('INSERT INTO users(id,display_name)VALUES(?,?)').run('legacy','legacy');
+    assert.deepEqual(listMemberCandidates(owner,familyId),[]);
+    const other=visit('1002','13812345678');
+    visit('1002','13812345678');
+    assert.deepEqual(listMemberCandidates(owner,familyId),[{userId:'1002',displayName:'138****5678'}]);
+    assert.throws(()=>listMemberCandidates(other,familyId),/家庭不存在/);
+    for(const userId of ['legacy','13812345678','unknown']){
+      assert.throws(()=>addFamilyMember(owner,familyId,{userId}),/飞牛 UID/);
+    }
+    assert.equal(db.prepare("SELECT id FROM users WHERE id='unknown'").get(),undefined);
+    addFamilyMember(owner,familyId,{userId:' 1002 ',displayName:'fake'});
+    assert.equal(listFamilyMembers(owner,familyId).find(m=>m.userId===other.id)?.displayName,other.displayName);
+    assert.ok(listFamiliesForUser(other).some(f=>f.id===familyId));
+    assert.deepEqual(listMemberCandidates(owner,familyId),[]);
+    assert.throws(()=>listMemberCandidates(other,familyId),/权限/);
+    assert.throws(()=>addFamilyMember(owner,familyId,{userId:other.id}),/已在当前/);
+  }finally{
+    closeDatabaseForRestore();
+    for(const key of keys){if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key];}
+    rmSync(root,{recursive:true,force:true});
+  }
+});

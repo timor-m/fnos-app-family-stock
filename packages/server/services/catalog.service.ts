@@ -181,24 +181,53 @@ export function createFamily(user: RequestUser, nameValue: unknown) {
   };
 }
 
+const gatewayAccounts = `
+  SELECT u.id AS userId, u.display_name AS displayName
+  FROM users u JOIN app_settings s ON s.setting_key = 'gateway.seen:' || u.id
+`;
+
+export function listMemberCandidates(user: RequestUser, familyId: string) {
+  requireFamilyRole(user, familyId);
+  if (!user.isGatewayAuthenticated || localAuthRequired()) {
+    throw createError({statusCode:403, statusMessage:"仅飞牛登录可查看飞牛账号"});
+  }
+  const rows = getDatabase().prepare(`${gatewayAccounts}
+    WHERE NOT EXISTS (SELECT 1 FROM family_members m WHERE m.family_id = ? AND m.user_id = u.id)
+    ORDER BY u.display_name COLLATE NOCASE, u.id
+  `).all(familyId) as Array<{userId:string;displayName:string}>;
+  return rows.map(({userId,displayName}) => ({
+    userId,
+    displayName: displayName.replace(/(1[3-9]\d)\d{4}(\d{4})/g, "$1****$2")
+      .replace(/^(.).*@(.+)$/, "$1***@$2")
+  }));
+}
+
 export function addFamilyMember(user: RequestUser, familyId: string, body: Record<string, unknown>) {
   requireFamilyRole(user, familyId);
   const userId = requiredUserId(body.userId);
-  let displayName = typeof body.displayName === "string" && body.displayName.trim()
-    ? requiredName(body.displayName, "成员昵称")
-    : userId;
+  let displayName = userId;
   const role = memberRole(body.role);
   const db = getDatabase();
 
-  if(localAuthRequired()){
+  const local = localAuthRequired();
+  if(local){
     const account=findLocalAccount(userId);
     if(!account||account.disabledAt)throw createError({statusCode:400,statusMessage:'请选择已启用的本地账号'});
     displayName=account.displayName;
+  } else if (user.isGatewayAuthenticated) {
+    const account = db.prepare(`${gatewayAccounts} WHERE u.id = ?`).get(userId) as {displayName:string} | undefined;
+    if (!account) throw createError({
+      statusCode:400,
+      statusMessage:"未找到这个飞牛 UID。请让对方在同一台 NAS 打开家藏，从「我的」复制 UID，请勿填写手机号或昵称。"
+    });
+    displayName = account.displayName;
+  } else if (typeof body.displayName === "string" && body.displayName.trim()) {
+    displayName = requiredName(body.displayName, "成员昵称");
   }
 
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.prepare(`
+    if (local || !user.isGatewayAuthenticated) db.prepare(`
       INSERT INTO users (id, display_name)
       VALUES (?, ?)
       ON CONFLICT(id) DO UPDATE SET
