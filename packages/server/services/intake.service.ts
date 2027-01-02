@@ -298,7 +298,7 @@ export function getIntakeDetail(user: RequestUser, intakeId: string) {
     FROM field_candidates
     WHERE intake_id = ?
     ORDER BY field_key,
-      CASE source WHEN 'barcode' THEN 1 WHEN 'ocr_rule' THEN 2 WHEN 'computed' THEN 3 ELSE 4 END,
+      CASE source WHEN 'barcode' THEN 1 WHEN 'ocr_rule' THEN 2 WHEN 'computed' THEN 4 ELSE 3 END,
       confidence DESC, created_at DESC
   `).all(intakeId) as Array<Record<string, unknown> & { valueJson: string; evidenceJson: string }>;
 
@@ -774,8 +774,8 @@ export function completeIntake(
     familyId: draft.familyId,
     locationId,
     categoryId,
-    shelfLifeValue: shelfLife?.value ?? values.shelfLifeValue,
-    shelfLifeUnit: shelfLife?.unit ?? values.shelfLifeUnit,
+    shelfLifeValue: "shelfLifeValue" in submittedValues ? submittedValues.shelfLifeValue : shelfLife?.value ?? values.shelfLifeValue,
+    shelfLifeUnit: "shelfLifeUnit" in submittedValues ? submittedValues.shelfLifeUnit : shelfLife?.unit ?? values.shelfLifeUnit,
     coverImageId: getProductCoverImageId(intakeId)
   });
   const acceptedIds = Array.isArray(body.acceptedCandidateIds)

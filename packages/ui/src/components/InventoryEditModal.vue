@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useExpiryCalculation } from "../composables/useExpiryCalculation";
 import TrackingModeField from './TrackingModeField.vue';
 import { computed, ref, watch } from "vue";
 import { CheckCircle2, LoaderCircle, TriangleAlert } from "@lucide/vue";
@@ -57,6 +58,7 @@ const invalidName = ref(false);
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === props.form.categoryId) || null
 );
+const expiry = useExpiryCalculation(() => props.form, () => !!selectedCategory.value?.fields.expirationEnabled);
 const categoryOptions = computed(() => props.categories.map((category) => ({ value: category.id, label: category.name })));
 
 watch(
@@ -68,9 +70,7 @@ watch(
       props.form.unitPrice ||
       props.form.channel ||
       props.form.lowStockThreshold ||
-      props.form.ingredients ||
-      props.form.productionDate ||
-      props.form.shelfLifeValue
+      props.form.ingredients
     );
   }
 );
@@ -147,22 +147,26 @@ function onPurchaseToggle(event: Event) {
           @created="emit('storage-place-created')"
         />
 
+        <template v-if="selectedCategory?.fields.expirationEnabled">
+          <FormField label="生产日期">
+            <DateField v-model="form.productionDate" aria-label="生产日期" />
+          </FormField>
+          <ShelfLifeField v-model="form.shelfLifeValue" v-model:unit="form.shelfLifeUnit" />
+        </template>
         <ExpiryDateField
           v-if="selectedCategory?.fields.expirationEnabled"
-          v-model="form.expirationDate"
+          :model-value="form.expirationDate"
+          :source="expiry.source"
+          :estimate="expiry.estimate"
+          @update:model-value="expiry.specify"
+          @restore="expiry.restore"
           :base-date="form.productionDate || form.purchasedAt"
           span
         />
 
         <details class="extra-fields" :open="purchaseOpen" @toggle="onPurchaseToggle">
-          <summary>{{ purchaseOpen ? "收起补充信息" : "补充购买和生产信息（可跳过）" }}</summary>
+          <summary>{{ purchaseOpen ? "收起补充信息" : "补充购买信息（可跳过）" }}</summary>
           <div class="form-grid">
-            <template v-if="selectedCategory?.fields.expirationEnabled">
-              <FormField label="生产日期">
-                <DateField v-model="form.productionDate" aria-label="生产日期" />
-              </FormField>
-              <ShelfLifeField v-model="form.shelfLifeValue" v-model:unit="form.shelfLifeUnit" />
-            </template>
             <FormField label="购买日期">
               <DateField v-model="form.purchasedAt" aria-label="购买日期" />
             </FormField>

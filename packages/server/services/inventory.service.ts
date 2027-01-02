@@ -145,7 +145,7 @@ function trackingMode(value:unknown,categoryId:string):'stock'|'record'|undefine
 }
 
 function validateDate(value: string | null, fieldName: string) {
-  if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+  if (value && !isMedicineDate(value)) {
     throw createError({
       statusCode: 400,
       statusMessage: `${fieldName}格式无效`
@@ -207,7 +207,6 @@ export function parseManualStockInInput(body: Record<string, unknown>): ManualSt
   validateDate(purchasedAt, "购买日期");
   validateDate(productionDate, "生产日期");
   validateDate(expirationDate, "到期日期");
-  if(categoryId === "category-medicine" && expirationDate && !isMedicineDate(expirationDate)) throw createError({statusCode:400,statusMessage:"药品有效期不是有效的日历日期"});
   if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue <= 0)) {
     throw createError({
       statusCode: 400,
@@ -298,7 +297,6 @@ export function parseInventoryBatchUpdateInput(body: Record<string, unknown>): I
   validateDate(purchasedAt, "购买日期");
   validateDate(productionDate, "生产日期");
   validateDate(expirationDate, "到期日期");
-  if(categoryId === "category-medicine" && expirationDate && !isMedicineDate(expirationDate)) throw createError({statusCode:400,statusMessage:"药品有效期不是有效的日历日期"});
   if (shelfLifeValue !== null && (!Number.isInteger(shelfLifeValue) || shelfLifeValue <= 0)) {
     throw createError({
       statusCode: 400,

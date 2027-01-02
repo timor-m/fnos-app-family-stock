@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useExpiryCalculation } from "../composables/useExpiryCalculation";
 import IntakeGroupField from './IntakeGroupField.vue';
 import type {GroupSelection} from '../../../shared/replenishment';
 import TrackingModeField from './TrackingModeField.vue';
@@ -189,6 +190,7 @@ const uploads = ref<Record<ImageRole, UploadState>>({
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === form.value.categoryId) || null
 );
+const expiry = useExpiryCalculation(() => form.value, () => !!selectedCategory.value?.fields.expirationEnabled);
 watch(()=>selectedCategory.value?.key,key=>{if(key==='medicine')form.value.trackingMode='stock';});
 const availableStoragePlaces = computed(
   () => props.family?.locations.find((location) => location.id === form.value.locationId)?.storagePlaces || []
@@ -290,7 +292,12 @@ function discardUpload(role: ImageRole) {
   uploads.value[role] = {file:null,preview:"",progress:0,state:"idle",error:""};
 }
 function draftFields() {
-  return {...form.value, matchedFields, manualFields:manualFields.size ? [...manualFields] : undefined};
+  // Keep calculated dates out of recognition inputs so a later label can take priority.
+  return {
+    ...form.value, expirySource: expiry.source,
+    expirationDate: expiry.source === "auto" ? "" : form.value.expirationDate,
+    matchedFields, manualFields: manualFields.size ? [...manualFields] : undefined
+  };
 }
 watch(() => JSON.stringify(form.value), (next, previous) => {
   if (applyingDetail || !props.open || !canReview.value) return;
@@ -299,6 +306,7 @@ watch(() => JSON.stringify(form.value), (next, previous) => {
   for (const key of Object.keys(after)) {
     if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
       const field=key.startsWith("shelfLife") ? "shelfLife" : key;
+      if (field === "expirationDate" && expiry.source !== "manual") continue;
       manualFields.add(field);
     }
   }
@@ -405,10 +413,16 @@ function setFromValues(values: Record<string, unknown>) {
   }
   if(values.replenishment && typeof values.replenishment==='object') form.value.replenishment=values.replenishment as GroupSelection;
   const shelfLife = values.shelfLife;
-  if (shelfLife && typeof shelfLife === "object" && !Array.isArray(shelfLife)) {
+  if (!("shelfLifeValue" in values) && shelfLife && typeof shelfLife === "object" && !Array.isArray(shelfLife)) {
     const data = shelfLife as { value?: unknown; unit?: unknown };
     if (typeof data.value === "number") form.value.shelfLifeValue = String(data.value);
     if (typeof data.unit === "string") form.value.shelfLifeUnit = data.unit;
+  }
+  if (values.expirySource === "package" && form.value.expirationDate) expiry.source = "package";
+  else if (values.expirySource === "auto") expiry.restore();
+  else if (values.expirySource === "manual" || form.value.expirationDate || manualFields.has("expirationDate")) {
+    expiry.source = "manual";
+    manualFields.add("expirationDate");
   }
 }
 
@@ -430,7 +444,13 @@ function applyCandidate(candidate: Candidate) {
     preApplyValues.value.set(candidate.id, currentFieldValue(candidate.fieldKey));
   }
   const value = candidate.value;
-  if (candidate.fieldKey === "shelfLife" && value && typeof value === "object") {
+  if (candidate.fieldKey === "expirationDate") {
+    if (candidate.source === "computed") expiry.restore();
+    else {
+      expiry.source = "package";
+      form.value.expirationDate = String(value);
+    }
+  } else if (candidate.fieldKey === "shelfLife" && value && typeof value === "object") {
     const shelfLife = value as { value?: unknown; unit?: unknown };
     form.value.shelfLifeValue = typeof shelfLife.value === "number" ? String(shelfLife.value) : "";
     form.value.shelfLifeUnit = typeof shelfLife.unit === "string" ? shelfLife.unit : "month";
@@ -443,7 +463,9 @@ function applyCandidate(candidate: Candidate) {
 
 function revertCandidate(candidate: Candidate) {
   const previous = preApplyValues.value.get(candidate.id);
-  if (candidate.fieldKey === "shelfLife") {
+  if (candidate.fieldKey === "expirationDate") {
+    if (expiry.source !== "manual") expiry.restore();
+  } else if (candidate.fieldKey === "shelfLife") {
     const data = (previous || {}) as { value?: unknown; unit?: unknown };
     form.value.shelfLifeValue = typeof data.value === "number" ? String(data.value) : "";
     form.value.shelfLifeUnit = typeof data.unit === "string" ? data.unit : "month";
@@ -458,6 +480,17 @@ function revertCandidate(candidate: Candidate) {
   const next = new Set(acceptedCandidateIds.value);
   next.delete(candidate.id);
   acceptedCandidateIds.value = next;
+}
+
+function chooseExpiry(date?: string) {
+  const first = !manualFields.size;
+  manualFields.add("expirationDate");
+  if (date === undefined) expiry.restore();
+  else expiry.specify(date);
+  if (first && draftId.value) void saveDraftValues();
+  for (const candidate of detail.value?.candidates || []) {
+    if (candidate.fieldKey === "expirationDate") acceptedCandidateIds.value.delete(candidate.id);
+  }
 }
 
 function toggleCandidate(candidate: Candidate) {
@@ -475,7 +508,9 @@ function hydrateDetail(data: IntakeDetail) {
   for (const candidate of previousCandidates) {
     if (currentIds.has(candidate.id)) continue;
     if (!manualFields.has(candidate.fieldKey) && JSON.stringify(currentFieldValue(candidate.fieldKey)) === JSON.stringify(candidate.value)) {
-      if (candidate.fieldKey === "shelfLife") {
+      if (candidate.fieldKey === "expirationDate") {
+        expiry.restore();
+      } else if (candidate.fieldKey === "shelfLife") {
         form.value.shelfLifeValue = ""; form.value.shelfLifeUnit = "month";
       } else if (candidate.fieldKey in form.value) {
         (form.value[candidate.fieldKey as keyof typeof form.value] as unknown) = "";
@@ -505,7 +540,10 @@ function hydrateDetail(data: IntakeDetail) {
   if (!manualFields.has("locationId") && !form.value.locationId && data.locationId) form.value.locationId = data.locationId;
   for (const candidate of data.candidates) {
     if (manualFields.has(candidate.fieldKey) || seenCandidateIds.value.has(candidate.id)) continue;
-    const current = form.value[candidate.fieldKey as keyof typeof form.value];
+    // The live estimate uses the final fields, including edits and cross-photo results.
+    if (candidate.fieldKey === "expirationDate" && candidate.source === "computed") continue;
+    const current = candidate.fieldKey === "expirationDate" && expiry.source === "auto"
+      ? "" : form.value[candidate.fieldKey as keyof typeof form.value];
     if ((candidate.basedOnVersion === undefined || candidate.basedOnVersion === data.version) && (current === "" || current === undefined)) {
       applyCandidate(candidate);
     }
@@ -974,7 +1012,7 @@ watch(
 );
 
 watch(
-  form,
+  [form, () => expiry.source],
   () => {
     if (!props.open || submitting.value || !draftId.value || !canReview.value || !manualFields.size) return;
     if (saveTimer) window.clearTimeout(saveTimer);
@@ -1287,7 +1325,11 @@ useOverlay(toRef(props, "open"), overlayPanel, close);
             <MedicineIntakeFields v-if="form.categoryId === 'category-medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
             <ExpiryDateField
               v-if="selectedCategory?.fields.expirationEnabled"
-              v-model="form.expirationDate"
+              :model-value="form.expirationDate"
+              :source="expiry.source"
+              :estimate="expiry.estimate"
+              @update:model-value="chooseExpiry($event)"
+              @restore="chooseExpiry()"
               :required="selectedCategory.fields.required?.includes('expirationDate')"
               :error="expiryError ? '请填写到期日期' : ''"
               :base-date="form.productionDate || form.purchasedAt"

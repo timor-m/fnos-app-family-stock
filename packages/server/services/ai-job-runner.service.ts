@@ -5,7 +5,7 @@ import { getAppConfig } from "../utils/runtime-config";
 import { writeLog } from "../utils/logger";
 import { isAiConfigured, aiProviderCatalog, createAiProvider, type AiExtractionRequest, type AiFieldCandidate, type AiOcrLine } from "./ai-provider";
 import { getResolvedAiSettings } from "./ai-settings.service";
-import { calculateExpirationDate } from "./ocr-rule-parser";
+import { calculateExpirationDate } from "../../shared/expiry";
 import { createManualStockIn, parseManualStockInInput } from "./inventory.service";
 import type { RequestUser } from "../utils/request-user";
 
@@ -248,7 +248,7 @@ function buildExtractionRequest(job: AiJob): AiExtractionRequest {
       ORDER BY CASE source WHEN 'barcode' THEN 1 WHEN 'ocr_rule' THEN 2 ELSE 3 END,
         confidence DESC, created_at DESC
     `).all(job.intakeId) as Array<{ fieldKey: string; valueJson: string; source: string; confidence: number | null }>;
-  const resolvedRuleFields = new Set(resolvedRows.map((row) => row.fieldKey));
+  const resolvedRuleFields = new Set(resolvedRows.filter(row => row.source !== "computed").map((row) => row.fieldKey));
   const currentFields = parseJson<{ expirationEnabled?: boolean; enabled?: string[] }>(draft.currentFieldsJson, {});
   const enabledCategoryFields = new Set(currentFields.enabled || []);
   const commonFields = new Set(["categoryKey", "name", "brand", "specification"]);
@@ -393,7 +393,7 @@ function collectBestCandidateValues(intakeId: string) {
     FROM field_candidates
     WHERE intake_id = ? AND rejected_at IS NULL
     ORDER BY CASE source
-      WHEN 'barcode' THEN 1 WHEN 'ai' THEN 2 WHEN 'computed' THEN 3 WHEN 'ocr_rule' THEN 4 ELSE 5 END,
+      WHEN 'barcode' THEN 1 WHEN 'ai' THEN 2 WHEN 'ocr_rule' THEN 3 WHEN 'computed' THEN 4 ELSE 5 END,
       confidence DESC, created_at DESC
   `).all(intakeId) as BestCandidateRow[];
   const best = new Map<string, BestCandidateRow>();
@@ -414,6 +414,7 @@ function buildAutoStockValues(
 
   for (const [fieldKey, candidate] of best.entries()) {
     if (fieldKey === "categoryKey") continue;
+    if (fieldKey === "expirationDate" && (candidate.source === "computed" || !isEmptyValue(values.expirationDate))) continue;
     const userChangedAfterCandidate = Number(fieldVersions[fieldKey] || 0) > Number(candidate.basedOnVersion || 0);
     if (!isEmptyValue(values[fieldKey]) && userChangedAfterCandidate) continue;
     values[fieldKey] = parseJson(candidate.valueJson, null);
@@ -424,6 +425,14 @@ function buildAutoStockValues(
     values.shelfLife && typeof values.shelfLife === "object" && !Array.isArray(values.shelfLife)
       ? values.shelfLife as Record<string, unknown>
       : null;
+
+  // Recompute from the final selected fields, which may come from different photos.
+  if (!values.expirationDate) {
+    values.expirationDate = calculateExpirationDate(String(values.productionDate || ""), {
+      value: Number(shelfLife?.value ?? values.shelfLifeValue),
+      unit: String(shelfLife?.unit ?? values.shelfLifeUnit)
+    });
+  }
 
   return {
     values,
@@ -495,6 +504,12 @@ function autoStockReadiness(
   if (category.systemKey === "medicine") return {ok:false,reason:"药品分类、规格及有效期需要人工确认"};
   const fields = parseJson<{ required?: string[]; expirationEnabled?: boolean }>(category.fieldsJson, {});
   const values = auto.values;
+  if (fields.expirationEnabled === false) {
+    for (const key of ["productionDate", "shelfLife", "shelfLifeUnit", "shelfLifeValue", "expirationDate"]) {
+      delete values[key];
+      delete auto.stockInputBody[key];
+    }
+  }
   const name = typeof values.name === "string" ? values.name.trim() : "";
   const quantity = Number(values.quantity);
   const unit = typeof values.unit === "string" ? values.unit.trim() : "";
@@ -520,8 +535,7 @@ function autoStockReadiness(
 
   if (fields.expirationEnabled) {
     const hasExpirationDate = isValidDateValue(values.expirationDate);
-    const canComputeExpiration = isValidDateValue(values.productionDate) && isValidShelfLifeValue(shelfLifeFromValues(values));
-    if (!hasExpirationDate && !canComputeExpiration) {
+    if (!hasExpirationDate) {
       return { ok: false, reason: "启用保质期的品类缺少可信到期日期或生产日期+保质期" };
     }
   }
@@ -710,10 +724,11 @@ function completeJob(
     if (!best.has("expirationDate") && best.has("productionDate") && best.has("shelfLife")) {
       const productionDate = parseJson<string>(best.get("productionDate")!.valueJson, "");
       const shelfLife = parseJson<{ value: number; unit: "day" | "month" | "year" }>(best.get("shelfLife")!.valueJson, { value: 0, unit: "day" });
-      if (productionDate && shelfLife.value > 0) {
+      const expiration = calculateExpirationDate(productionDate, shelfLife);
+      if (expiration) {
         insert.run(
           createId("candidate"), job.intakeId, "expirationDate",
-          JSON.stringify(calculateExpirationDate(productionDate, shelfLife)),
+          JSON.stringify(expiration),
           Math.min(best.get("productionDate")!.confidence, best.get("shelfLife")!.confidence) * 0.9,
           JSON.stringify({
             lineIds: [

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref,onMounted,onBeforeUnmount} from 'vue';
-import { X, Images, RotateCcw, Check, LoaderCircle } from '@lucide/vue';
+import { X, Flashlight, Keyboard, Images, RotateCcw, Check, LoaderCircle } from '@lucide/vue';
 import { useOverlay } from '../composables/useOverlay';
 import { useCameraZoom } from '../composables/useCameraZoom';
 const { digital, presets, zoom, crop, initZoom, resetZoom, setZoom, onPinch } = useCameraZoom();
@@ -14,11 +14,11 @@ function clearWorker(){
   worker=undefined;
   preparing.value=false;
 }
-const props = withDefaults(defineProps<{ limit?: number; accept?: string }>(), {
+const props = withDefaults(defineProps<{ scanner?: boolean; limit?: number; accept?: string }>(), {
   limit: 12, accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif'
 });
 const limitMB = props.limit;
-const emit=defineEmits<{close:[];confirm:[file:File]}>();
+const emit=defineEmits<{close:[];scan:[value:string];manual:[];confirm:[file:File]}>();
 const panel = ref<HTMLElement | null>(null);
 useOverlay(ref(true), panel, () => emit('close'));
 const video=ref<HTMLVideoElement>(),gallery=ref<HTMLInputElement>();
@@ -26,7 +26,55 @@ const frame=ref<HTMLCanvasElement>();
 const frozen=ref(false), confirming=ref(false);
 const ready=ref(false),error=ref(''),preview=ref('');
 let stream:MediaStream|undefined, file:File|undefined, generation=0;
+const torchAvailable=ref(false),torch=ref(false),torchBusy=ref(false);
+const scanHint=ref('');
+let scanTimer:ReturnType<typeof setTimeout>;
+async function toggleTorch(){
+  const track=stream?.getVideoTracks()[0];
+  if(!track || torchBusy.value)return;
+  torchBusy.value=true;
+  const next=!torch.value;
+  try{
+    await track.applyConstraints({advanced:[{torch:next} as MediaTrackConstraintSet]});
+    if(stream?.getVideoTracks()[0]===track)torch.value=next;
+  }catch{
+    if(stream?.getVideoTracks()[0]===track)torchAvailable.value=false;
+  }finally{if(stream?.getVideoTracks()[0]===track)torchBusy.value=false;}
+}
+async function startScanner(token:number,track?:MediaStreamTrack){
+  scanHint.value='将条码或二维码对准框内';
+  try{
+    const caps=track?.getCapabilities() as MediaTrackCapabilities & {torch?:boolean;focusMode?:string[]};
+    torchAvailable.value=!!caps?.torch;
+    if(caps?.focusMode?.includes('continuous'))void track?.applyConstraints({advanced:[{focusMode:'continuous'} as MediaTrackConstraintSet]}).catch(()=>{});
+  }catch{ /* Optional controls are not exposed by every WebView. */ }
+  const current=()=>token===generation && ready.value;
+  try{
+    const {sampleVideo}=await import('../utils/barcodeDecoder');
+    const canvas=document.createElement('canvas');
+    const started=performance.now();
+    let attempt=0;
+    function tick(){
+      if(!current())return;
+      if(document.hidden){scanTimer=setTimeout(tick,800);return;}
+      const elapsed=performance.now()-started;
+      if(elapsed>5000)scanHint.value='靠近条码、避开反光，或点拍照识别';
+      try{
+        const value=sampleVideo(video.value!,canvas,crop.value,elapsed>2000 && ++attempt%2===1);
+        if(value){
+          releaseCamera();
+          emit('scan',value);
+          return;
+        }
+      }catch{scanHint.value='实时识别不可用，请拍照或选图';return;}
+      scanTimer=setTimeout(tick,240);
+    }
+    tick();
+  }catch{if(current())scanHint.value='实时识别不可用，请拍照或选图';}
+}
 function releaseCamera(){
+  clearTimeout(scanTimer);
+  torchAvailable.value=torch.value=torchBusy.value=false;
   resetZoom();
   stream?.getTracks().forEach(track=>track.stop());
   if(stream && video.value)video.value.srcObject=null;
@@ -75,7 +123,9 @@ async function start(){
     await video.value!.play();
     if(token===generation&&video.value?.videoWidth){
       ready.value=true;
-      initZoom(media.getVideoTracks?.()[0]);
+      const track=media.getVideoTracks?.()[0];
+      initZoom(track);
+      if(props.scanner)void startScanner(token,track);
     }
   }catch{if(token===generation)fail();}
   finally{if(ready.value||token!==generation)clearTimeout(timer);}
@@ -136,7 +186,7 @@ function capture(){
 function choose(){
   const photo=gallery.value?.files?.[0];
   if(gallery.value)gallery.value.value='';
-  if(photo && !frozen.value)show(photo);
+  if(photo && !frozen.value){generation++;show(photo);}
 }
 function confirm(){
   if(confirming.value)return;
@@ -147,13 +197,17 @@ onMounted(start);
 onBeforeUnmount(stop);
 </script>
 <template>
-  <div ref="panel" tabindex="-1" class="quick-camera" role="dialog" aria-modal="true" aria-label="拍照">
+  <div ref="panel" tabindex="-1" class="quick-camera" role="dialog" aria-modal="true" :aria-label="scanner?'扫码录入':'拍照'">
     <button type="button" class="close" aria-label="取消" @click="emit('close')"><X /></button>
     <canvas ref="frame" v-show="frozen" aria-label="拍摄定格画面" />
     <img v-if="preview" :key="preview" @load="clearFrame" :src="preview" alt="待上传照片" decoding="async" />
     <p v-else-if="error" role="alert">{{error}}</p>
     <video v-show="!frozen&&!preview&&!error&&!preparing" ref="video" :style="crop > 1 ? {transform: 'scale('+crop+')'} : undefined" autoplay muted playsinline
       @touchstart="onPinch" @touchmove="onPinch" @touchend="onPinch" @touchcancel="onPinch" />
+    <template v-if="scanner && ready">
+      <button v-if="torchAvailable" class="torch" type="button" aria-label="手电筒" :aria-pressed="torch" :disabled="torchBusy" @click="toggleTorch"><Flashlight/></button>
+      <div class="scan-guide"><span role="status">{{ scanHint }}</span></div>
+    </template>
     <div v-if="ready && presets.length" class="zoom-bar" role="group" aria-label="相机变焦">
       <span v-if="digital && presets.includes(zoom)" class="digital-label">数字变焦</span>
       <output v-if="!presets.some(n => label(n) === label(zoom))">{{label(zoom)}}</output>
@@ -172,12 +226,21 @@ onBeforeUnmount(stop);
       </button>
       <template v-else>
         <button type="button" class="action" aria-label="从相册选择" @click="gallery?.click()"><Images/>相册</button>
-        <button v-if="!error" type="button" class="shutter" aria-label="拍照" :disabled="!ready" @pointerdown.left.prevent="capture" @click="capture"></button>
+        <button v-if="!error" type="button" class="shutter" :aria-label="scanner?'拍照识别':'拍照'" :disabled="!ready" @pointerdown.left.prevent="capture" @click="capture"><span v-if="scanner">拍照识别</span></button>
+        <button v-if="scanner" class="action" type="button" @click="emit('manual')"><Keyboard/>手输</button>
       </template>
     </footer>
   </div>
 </template>
 <style scoped>
+.quick-camera .torch {position:absolute;top:var(--top);right:16px;width:46px;height:46px;z-index:1}
+.quick-camera .torch[aria-pressed=true]{background:#ffe485;color:#171b18}
+.scan-guide{pointer-events:none;position:absolute;box-sizing:border-box;width:min(82vw,78vh);height:min(54vw,46vh);border:2px solid #abffe3;border-radius:18px;box-shadow:0 0 0 120vmax #0005}
+.scan-guide::before{content:"";position:absolute;inset:50% 5% auto;height:2px;background:#80efce;box-shadow:0 0 9px #80efce}
+.scan-guide span{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;text-align:center;font-size:14px;background:#0009;padding:6px 12px;border-radius:18px}
+.quick-camera .shutter span{color:#162a24;font-size:12px;font-weight:600}
+@media (orientation:landscape){.quick-camera .torch{right:auto;left:16px;top:calc(var(--top) + 56px)}}
+
 .quick-camera {
   --top: calc(12px + var(--safe-top, 0px));
   --bottom: calc(24px + env(safe-area-inset-bottom, 0px));

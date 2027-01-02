@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QQBotProbeFields from "./QQBotProbeFields.vue";
 import PageSkeleton from "./PageSkeleton.vue";
 import { useUnsavedChanges } from "../composables/useUnsavedChanges";
 import { computed, onMounted, ref } from "vue";
@@ -11,12 +12,13 @@ const props = defineProps<{
   families?: Family[];
 }>();
 
-type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy" | "serverchan" | "pushplus";
+type PushChannel = "wecom" | "feishu" | "dingtalk" | "bark" | "webhook" | "ntfy" | "serverchan" | "pushplus" | "qqbot";
 type PushSchedule = "weekly" | "daily";
 
 type PushSettings = {
   enabled: boolean;
   channel: PushChannel;
+  qqbot?: {environment:"sandbox"|"production";scope:"group"|"c2c";appIdSuffix:string;boundAt:number}|null;
   serverchanConfigured: boolean;
   pushplusConfigured: boolean;
   webhookConfigured: boolean;
@@ -37,10 +39,25 @@ type PushSettings = {
   lastMessage: string | null;
 };
 
+const qqSession=ref("");
+const qqReady=ref(false);
+const qqRemove=ref(false);
+const qqKey=ref(0);
+const qqSelected=computed(()=>settings.value.channel==="qqbot");
+const qqPending=computed(()=>qqSelected.value && !qqReady.value && !qqRemove.value);
+function updateQQ(ready:boolean,id:string){
+  qqReady.value=ready;
+  qqSession.value=id;
+}
+function removeQQ(value:boolean){
+  qqRemove.value=value;
+
+}
 const channels: Array<{ value: PushChannel; label: string; hint: string }> = [
   { value: "wecom", label: "企业微信机器人", hint: "粘贴企业微信群机器人的 Webhook 地址" },
   { value: "feishu", label: "飞书机器人", hint: "粘贴飞书自定义机器人的 Webhook 地址" },
   { value: "dingtalk", label: "钉钉机器人", hint: "粘贴钉钉群机器人的 Webhook 地址" },
+  { value: "qqbot", label: "QQ 官方机器人", hint: "私聊接收明细，群聊仅显示数量" },
   { value: "serverchan", label: "Server酱", hint: "填写 Server酱 SendKey" },
   { value: "pushplus", label: "PushPlus", hint: "填写 PushPlus Token" },
   { value: "bark", label: "Bark（iOS 推送）", hint: "粘贴 Bark 推送地址（含设备路径）" },
@@ -98,15 +115,19 @@ const providerLabel = computed(() => settings.value.channel === "serverchan" ? "
   : settings.value.channel === "pushplus" ? "PushPlus Token" : "");
 function selectChannel(channel: PushChannel) {
   if (channel === settings.value.channel) return;
+  qqReady.value=qqRemove.value=false;
+  qqSession.value="";
+  notice.value=error.value="";
   providerInput.value = "";
   clearProviderKey.value = false;
   settings.value.channel = channel;
 }
-const pushConfigured = computed(() => settings.value.channel === "serverchan" ? settings.value.serverchanConfigured
+const pushConfigured = computed(() => qqSelected.value ? !!settings.value.qqbot && !qqPending.value && !qqSession.value && !qqRemove.value : settings.value.channel === "serverchan" ? settings.value.serverchanConfigured
   : settings.value.channel === "pushplus" ? settings.value.pushplusConfigured
   : settings.value.channel === 'ntfy' ? settings.value.ntfyConfigured : settings.value.webhookConfigured);
 
 function destinationInput() {
+  if (qqSelected.value) return {qqSession:qqSession.value || undefined,clearQQ:qqRemove.value};
   if (providerLabel.value) return {
     providerKey: clearProviderKey.value ? undefined : providerInput.value.trim() || undefined,
     clearProviderKey: clearProviderKey.value
@@ -121,7 +142,7 @@ function currentPlaceholder() {
 }
 
 function statusLabel(status: PushSettings["lastStatus"]) {
-  if (status === "sent") return "上次发送成功";
+  if (status === "sent") return qqSelected.value ? "上次推送已受理" : "上次发送成功";
   if (status === "skipped") return "上次无待处理项已跳过";
   if (status === "failed") return "上次发送失败";
   return "尚未发送";
@@ -140,6 +161,7 @@ function formatSentAt(value: string | null) {
 }
 
 const { markSaved } = useUnsavedChanges(() => ({
+  qqSession:qqSession.value,clearQQ:qqRemove.value,
   enabled: settings.value.enabled, channel: settings.value.channel, schedule: settings.value.schedule,
   weekday: settings.value.weekday, sendHour: settings.value.sendHour, expiringDays: settings.value.expiringDays,
   familyIds: settings.value.familyIds, includeLowStock: settings.value.includeLowStock,
@@ -179,6 +201,7 @@ function toggleFamilyScope(familyId: string) {
 }
 
 async function saveSettings() {
+  if (qqPending.value) return;
   if (saving.value || testing.value || sendingNow.value || loading.value || !loaded.value) return;
   saving.value = true;
   error.value = "";
@@ -187,7 +210,7 @@ async function saveSettings() {
     settings.value = await request<PushSettings>("notifications/push/settings", {
       method: "PUT",
       body: JSON.stringify({
-        enabled: settings.value.enabled,
+        enabled: qqRemove.value ? false : settings.value.enabled,
         channel: settings.value.channel,
         ...destinationInput(),
         schedule: settings.value.schedule,
@@ -199,6 +222,12 @@ async function saveSettings() {
         onlyWhenNonEmpty: settings.value.onlyWhenNonEmpty
       })
     });
+    if (qqSelected.value) {
+      qqSession.value="";
+      qqRemove.value=false;
+      qqReady.value=!!settings.value.qqbot;
+      qqKey.value++;
+    }
     providerInput.value = "";
     clearProviderKey.value = false;
     webhookInput.value = "";
@@ -250,7 +279,7 @@ async function sendNow() {
       method: "POST",
       body: "{}"
     });
-    notice.value = `摘要已推送：${result.digest.title}`;
+    notice.value = qqSelected.value ? "QQ 已受理摘要，请核对收件情况" : `摘要已推送：${result.digest.title}`;
     await loadSettings();
   } catch (err) {
     error.value = err instanceof Error ? err.message : "立即推送失败";
@@ -273,7 +302,7 @@ onMounted(() => {
         <p>按设定时间发送临期、低库存与订阅续费摘要</p>
       </div>
       <label class="push-switch">
-        <input v-model="settings.enabled" type="checkbox" :disabled="!loaded || loading || saving" />
+        <input v-model="settings.enabled" type="checkbox" :disabled="!loaded || loading || saving || qqRemove" />
         <span>{{ settings.enabled ? "已开启" : "未开启" }}</span>
       </label>
     </header>
@@ -287,6 +316,7 @@ onMounted(() => {
           <span>推送渠道</span>
           <FormSelect
             :model-value="settings.channel"
+            :disabled="testing || saving || sendingNow"
             :options="channels"
             aria-label="推送渠道"
             @update:model-value="selectChannel($event as PushChannel)"
@@ -298,7 +328,9 @@ onMounted(() => {
           <input v-model.number="settings.expiringDays" type="number" min="1" max="90" step="1" />
         </label>
 
-        <template v-if="providerLabel">
+        <QQBotProbeFields v-if="qqSelected" :key="qqKey" :auto-scan="!qqKey || !!settings.qqbot" :saved="settings.qqbot" :saving="saving || sendingNow"
+          @ready="updateQQ" @remove="removeQQ" />
+        <template v-else-if="providerLabel">
           <label class="field span-2">
             <span>{{ providerLabel }}</span>
             <input v-model="providerInput" :aria-label="providerLabel" type="password" autocomplete="new-password"
@@ -405,8 +437,8 @@ onMounted(() => {
       </div>
 
       <div class="push-meta">
-        <span><Shield :size="14" />{{ providerLabel ? '密钥加密保存，不回传明文' : settings.channel === 'ntfy' ? 'Token 使用本机密钥加密保存，不回传明文' : '推送地址使用本机密钥加密保存，不回传明文' }}</span>
-        <span>
+        <span><Shield :size="14" />{{ qqSelected ? '保存后，机器人密钥与接收目标将加密存储在本机' : providerLabel ? '密钥加密保存，不回传明文' : settings.channel === 'ntfy' ? 'Token 使用本机密钥加密保存，不回传明文' : '推送地址使用本机密钥加密保存，不回传明文' }}</span>
+        <span v-if="savedChannel === settings.channel && !qqSession && !qqRemove">
           <BellRing :size="14" />
           {{ statusLabel(settings.lastStatus) }} · {{ formatSentAt(settings.lastSentAt) }}
           <template v-if="settings.lastMessage"> · {{ settings.lastMessage }}</template>
@@ -417,12 +449,13 @@ onMounted(() => {
       <p v-if="notice" class="push-notice"><CheckCircle2 :size="16" />{{ notice }}</p>
 
       <footer class="push-actions">
-        <button class="secondary-action" type="button" :disabled="testing || saving || sendingNow" @click="testPush">
+        <button v-if="!qqSelected" class="secondary-action" type="button" :disabled="testing || saving || sendingNow" @click="testPush">
           <LoaderCircle v-if="testing" class="spin" :size="15" />
           <Send v-else :size="15" />
           {{ testing ? "测试中" : "发送测试" }}
         </button>
         <button
+          v-if="!qqSelected || pushConfigured"
           class="secondary-action"
           type="button"
           :disabled="!pushConfigured || savedChannel !== settings.channel || sendingNow || saving || testing"
@@ -432,7 +465,7 @@ onMounted(() => {
           <BellRing v-else :size="15" />
           {{ sendingNow ? "推送中" : "立即推送摘要" }}
         </button>
-        <button class="primary-button" type="submit" :disabled="saving">
+        <button class="primary-button" type="submit" :disabled="saving || qqPending || sendingNow">
           <LoaderCircle v-if="saving" class="spin" :size="16" />
           <Save v-else :size="16" />
           {{ saving ? "正在保存" : "保存推送配置" }}
@@ -561,5 +594,9 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+@media (max-width: 560px) {
+  .push-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .push-actions .primary-button, .push-actions button:first-child:nth-last-child(2) { grid-column: 1 / -1; }
 }
 </style>

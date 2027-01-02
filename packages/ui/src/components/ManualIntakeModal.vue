@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useExpiryCalculation } from "../composables/useExpiryCalculation";
 import IntakeGroupField from './IntakeGroupField.vue';
 import type {GroupSelection} from '../../../shared/replenishment';
 import TrackingModeField from './TrackingModeField.vue';
@@ -11,6 +12,7 @@ import type {MedicineProfile} from "../../../shared/medicine";
 import ChannelField from "./form/ChannelField.vue";
 import ChoiceChips from "./form/ChoiceChips.vue";
 import DateField from "./form/DateField.vue";
+import ShelfLifeField from "./form/ShelfLifeField.vue";
 import ExpiryDateField from "./form/ExpiryDateField.vue";
 import FormField from "./form/FormField.vue";
 import ModalFrame from "./form/ModalFrame.vue";
@@ -38,6 +40,9 @@ type ManualIntakeForm = {
   unit: string;
   specification: string;
   purchasedAt: string;
+  productionDate: string;
+  shelfLifeValue: string;
+  shelfLifeUnit: string;
   expirationDate: string;
   unitPrice: string;
   channel: string;
@@ -59,7 +64,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   submit: [another: boolean];
-  "switch-photo": [];
+  "switch-photo": [automaticExpiry: boolean];
   "storage-place-created": [];
 }>();
 
@@ -79,6 +84,7 @@ const extraOpen = ref(false);
 const selectedCategory = computed(
   () => props.categories.find((category) => category.id === props.form.categoryId) || null
 );
+const expiry = useExpiryCalculation(() => props.form, () => !!selectedCategory.value?.fields.expirationEnabled);
 const categoryOptions = computed(() => props.categories.map((category) => ({ value: category.id, label: category.name })));
 
 function extraHasValue() {
@@ -121,7 +127,7 @@ function onExtraToggle(event: Event) {
           <Pencil :size="16" />
           文字录入
         </button>
-        <button type="button" role="tab" aria-selected="false" :disabled="submitting" @click="emit('switch-photo')">
+        <button type="button" role="tab" aria-selected="false" :disabled="submitting" @click="emit('switch-photo', expiry.source === 'auto')">
           <Camera :size="16" />
           拍照录入
         </button>
@@ -179,10 +185,20 @@ function onExtraToggle(event: Event) {
         </template>
 
         <MedicineIntakeFields v-if="selectedCategory?.key === 'medicine'" v-model="form.medicine" v-model:batch-number="form.medicineBatchNumber" />
+        <template v-if="selectedCategory?.fields.expirationEnabled">
+          <FormField label="生产日期">
+            <DateField v-model="form.productionDate" aria-label="生产日期" />
+          </FormField>
+          <ShelfLifeField v-model="form.shelfLifeValue" v-model:unit="form.shelfLifeUnit" />
+        </template>
         <ExpiryDateField
           v-if="selectedCategory?.fields.expirationEnabled"
-          v-model="form.expirationDate"
-          :base-date="form.purchasedAt"
+          :model-value="form.expirationDate"
+          :source="expiry.source"
+          :estimate="expiry.estimate"
+          @update:model-value="expiry.specify"
+          @restore="expiry.restore"
+          :base-date="form.productionDate || form.purchasedAt"
           span
         />
 

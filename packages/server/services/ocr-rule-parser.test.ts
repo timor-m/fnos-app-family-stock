@@ -15,7 +15,7 @@ test("extracts Chinese dates, shelf life and computes expiration", () => {
       productionDate: "2026-07-20",
       shelfLife: { value: 12, unit: "month" },
       specification: "250mL",
-      expirationDate: "2027-07-20"
+      expirationDate: "2027-07-19"
     }
   );
 });
@@ -81,4 +81,15 @@ test("clamps month-end and leap-day shelf life calculations", () => {
 
   assert.equal(monthEnd.find((item) => item.fieldKey === "expirationDate")?.value, "2025-02-28");
   assert.equal(leapDay.find((item) => item.fieldKey === "expirationDate")?.value, "2025-02-28");
+});
+
+test("includes the production day and prefers an explicit label date", () => {
+  const lines = [
+    { id: "a", text: "生产日期 2026-10-03", confidence: 0.99 },
+    { id: "b", text: "保质期3天", confidence: 0.99 }
+  ];
+  const expiry = () => parseOcrLines("label", lines).find(item => item.fieldKey === "expirationDate")?.value;
+  assert.equal(expiry(), "2026-10-05");
+  lines.push({ id: "c", text: "有效期至 2026-10-06", confidence: 0.99 });
+  assert.equal(expiry(), "2026-10-06");
 });

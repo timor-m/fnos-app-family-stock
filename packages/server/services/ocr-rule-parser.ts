@@ -1,3 +1,5 @@
+import { calculateExpirationDate } from "../../shared/expiry.ts";
+
 export type OcrLine = {
   id: string;
   text: string;
@@ -120,28 +122,6 @@ function cleanProductName(value: string) {
     .slice(0, 80);
 }
 
-export function calculateExpirationDate(
-  dateValue: string,
-  shelfLife: { value: number; unit: "day" | "month" | "year" }
-) {
-  const [year, month, day] = dateValue.split("-").map(Number);
-  if (shelfLife.unit === "day") {
-    const date = new Date(Date.UTC(year, month - 1, day));
-    date.setUTCDate(date.getUTCDate() + shelfLife.value);
-    return date.toISOString().slice(0, 10);
-  }
-
-  const totalMonths =
-    shelfLife.unit === "month"
-      ? year * 12 + (month - 1) + shelfLife.value
-      : (year + shelfLife.value) * 12 + (month - 1);
-  const targetYear = Math.floor(totalMonths / 12);
-  const targetMonthIndex = totalMonths % 12;
-  const lastDay = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
-  const date = new Date(Date.UTC(targetYear, targetMonthIndex, Math.min(day, lastDay)));
-  return date.toISOString().slice(0, 10);
-}
-
 export function parseOcrLines(
   imageId: string,
   lines: OcrLine[],
@@ -215,7 +195,7 @@ export function parseOcrLines(
       productionDate.value as string,
       shelfLife.value as { value: number; unit: "day" | "month" | "year" }
     );
-    bestByField.set("expirationDate", {
+    if (computedValue) bestByField.set("expirationDate", {
       fieldKey: "expirationDate",
       value: computedValue,
       confidence: Math.min(productionDate.confidence, shelfLife.confidence) * 0.9,

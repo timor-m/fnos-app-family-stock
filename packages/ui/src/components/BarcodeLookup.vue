@@ -2,7 +2,7 @@
 import { ref, onBeforeUnmount, onMounted, watch, nextTick } from "vue";
 import { request, apiUrl } from "../utils/api";
 import QuickCamera from "./QuickCamera.vue";
-import { openEmbeddedCamera } from "../utils/camera";
+import { isEmbeddedAndroid, openEmbeddedCamera } from "../utils/camera";
 import { ScanBarcode } from "@lucide/vue";
 const props = defineProps<{ familyId: string; start?: boolean }>();
 const code = defineModel<string>({ required: true });
@@ -21,22 +21,15 @@ const suggestion = ref<Suggestion>();
 const emit = defineEmits<{ suggest: [value: Suggestion]; select: [product: Product] }>();
 const querying = ref(false);
 const cameraOpen = ref(false);
-let startingScanner: Promise<void> | undefined;
-const active = ref(false),
-  message = ref(""),
+const scanning = ref(false);
+const message = ref(""),
   text = ref(""),
   match = ref<Product>();
-const video = ref<HTMLVideoElement>(),
-  field = ref<HTMLInputElement>();
-let controls: { stop: () => void } | undefined,
-  sequence = 0;
+const field = ref<HTMLInputElement>();
+let sequence = 0;
 function stop() {
-  cameraOpen.value = false;
-  querying.value = false;
+  cameraOpen.value = scanning.value = querying.value = false;
   sequence++;
-  controls?.stop();
-  controls = undefined;
-  active.value = false;
 }
 watch(
   [code, () => props.familyId],
@@ -50,7 +43,7 @@ watch(
 );
 onBeforeUnmount(stop);
 defineExpose({ stop });
-async function lookup(value: string) {
+async function lookup(value: string, detected = false) {
   if (querying.value) return;
   stop();
   text.value = message.value = "";
@@ -64,6 +57,14 @@ async function lookup(value: string) {
     message.value = "未找到商品编码，可复制内容或手动填写";
     return;
   }
+  const prefix = detected ? "已识别条码 " + raw + "。" : "";
+  if (detected) {
+    try {
+      navigator.vibrate?.(60);
+    } catch {
+      /* Optional haptics */
+    }
+  }
   const familyId = props.familyId;
   code.value = raw;
   // A camera scan first updates the parent model, which invalidates the old request.
@@ -71,7 +72,7 @@ async function lookup(value: string) {
   if (familyId !== props.familyId || code.value !== raw || querying.value) return;
   querying.value = true;
   const token = ++sequence;
-  message.value = "正在查询…";
+  message.value = prefix + "正在查询…";
   try {
     const result = await request<{ item?: Product; suggestion?: Suggestion; offline: boolean; notice?: string }>(
       "inventory/barcode?" + new URLSearchParams({ familyId: props.familyId, barcode: raw }),
@@ -79,87 +80,63 @@ async function lookup(value: string) {
     if (token !== sequence) return;
     match.value = result.item;
     suggestion.value = result.suggestion;
-    message.value = result.notice || (result.offline
-      ? "外部查询失败，可手动填写"
-      : result.item || result.suggestion
-        ? ""
-        : "家庭中暂无该商品，请填写下方资料");
+    message.value =
+      prefix +
+      (result.notice ||
+        (result.offline
+          ? "外部查询失败，可手动填写"
+          : result.item || result.suggestion
+            ? ""
+            : "暂未查到商品资料，条码已保留，请填写下方资料"));
   } catch {
-    if (token === sequence) message.value = "查询失败，可重试或手动填写";
+    if (token === sequence) message.value = prefix + "查询失败，可重试或手动填写";
   } finally {
     if (token === sequence) querying.value = false;
   }
 }
-async function scan(file?: File) {
+function openCamera(live: boolean) {
   stop();
-  const token = sequence;
-  active.value = !file;
   message.value = text.value = "";
-  let url = "";
-  try {
-    const { BrowserMultiFormatReader } = await import("@zxing/browser");
-    if (token !== sequence) return;
-    const reader = new BrowserMultiFormatReader();
-    if (file) {
-      url = URL.createObjectURL(file);
-      const result = await reader.decodeFromImageUrl(url);
-      if (token === sequence) await lookup(result.getText());
-    } else {
-      const opening = reader.decodeFromConstraints(
-        { video: { facingMode: { ideal: "environment" } } },
-        video.value,
-        (result) => {
-          if (result && token === sequence) void lookup(result.getText());
-        },
-      );
-      const pending = opening.then(stream => {
-        if (token !== sequence) stream.stop();
-        else controls = stream;
-      });
-      startingScanner = pending;
-      try { await pending; }
-      finally { if (startingScanner === pending) startingScanner = undefined; }
-    }
-  } catch {
-    if (token !== sequence) return;
-    stop();
-    message.value = file ? "未识别到条码，请换图或手输" : "相机不可用，请从相册选图或手输";
-  } finally {
-    if (url) URL.revokeObjectURL(url);
-  }
+  scanning.value = live;
+  cameraOpen.value = true;
 }
-async function openPicker(event: Event) {
-  const embedded = openEmbeddedCamera(event);
+function openPicker(event: Event) {
+  if (openEmbeddedCamera(event)) openCamera(false);
+  else stop();
+}
+async function manual() {
   stop();
-  if (!embedded) return;
-  const token = sequence;
-  // ZXing may still be acquiring the same camera. Release its late stream first.
-  if (startingScanner) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        startingScanner.catch(() => undefined),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, 1000); }),
-      ]);
-    } finally { clearTimeout(timer); }
-  }
-  if (token === sequence) cameraOpen.value = true;
+  await nextTick();
+  field.value?.focus();
 }
-function readPhoto(file: File) {
-  if (!cameraOpen.value) return;
-  void scan(file);
+async function readPhoto(file: File) {
+  stop();
+  const token = sequence;
+  message.value = "正在识别图片…";
+  text.value = "";
+  const current = () => token === sequence;
+  try {
+    const { decodePhoto } = await import("../utils/barcodeDecoder");
+    if (!current()) return;
+    const result = await decodePhoto(file, current);
+    if (!current()) return;
+    if (result) await lookup(result, true);
+    else message.value = "未识别到条码，请靠近条码、避开反光后重拍，或手动输入";
+  } catch {
+    if (current()) message.value = "无法读取条码图片，请换图或手动输入";
+  }
 }
 function choose(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (file) void scan(file);
+  if (file) void readPhoto(file);
 }
 onMounted(() => {
   if (!props.start) return;
   field.value?.scrollIntoView?.({ block: "center" });
-  if (window.matchMedia?.("(pointer: coarse)").matches) void scan();
-  else void nextTick(() => field.value?.focus({preventScroll:true}));
+  if (isEmbeddedAndroid() || window.matchMedia?.("(pointer: coarse)").matches) openCamera(true);
+  else void nextTick(() => field.value?.focus({ preventScroll: true }));
 });
 </script>
 <template>
@@ -178,15 +155,23 @@ onMounted(() => {
         @keydown.enter.prevent="lookup(code)"
       />
       <button type="button" class="secondary-action" :disabled="querying" @click="lookup(code)">查询</button>
-      <button type="button" class="secondary-action" @click="active ? stop() : scan()">
-        <ScanBarcode :size="16" />{{ active ? "停止" : "扫码" }}
+      <button type="button" class="secondary-action" @click="openCamera(true)">
+        <ScanBarcode :size="16" />扫码
       </button>
-      <label>选图<input type="file" accept="image/*" aria-label="选择条码图片" @click="openPicker" @change="choose" /></label>
+      <label
+        >选图<input type="file" accept="image/*" aria-label="选择条码图片" @click="openPicker" @change="choose"
+      /></label>
     </div>
     <Teleport to="body">
-      <QuickCamera v-if="cameraOpen" @close="stop" @confirm="readPhoto" />
+      <QuickCamera
+        v-if="cameraOpen"
+        :scanner="scanning"
+        @manual="manual"
+        @scan="lookup($event, true)"
+        @close="stop"
+        @confirm="readPhoto"
+      />
     </Teleport>
-    <video v-if="active" ref="video" muted playsinline autoplay />
     <small role="status">{{ message }}</small>
     <output v-if="text">{{ text }}</output>
     <div v-if="suggestion" class="row">
@@ -229,11 +214,6 @@ onMounted(() => {
   inset: 0;
   opacity: 0;
   cursor: pointer;
-}
-video {
-  width: 100%;
-  max-height: 30vh;
-  background: var(--surface-soft);
 }
 .lookup {
   overflow-wrap: anywhere;

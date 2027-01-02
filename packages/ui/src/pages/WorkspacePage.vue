@@ -390,6 +390,9 @@ const intakeForm = ref({
   unit: "件",
   specification: "",
   purchasedAt: today,
+  productionDate: "",
+  shelfLifeValue: "",
+  shelfLifeUnit: "month",
   expirationDate: "",
   unitPrice: "",
   channel: "",
@@ -926,6 +929,9 @@ function openIntake(preset?: Partial<typeof intakeForm.value>, previousName = ""
     unit: preset?.unit || defaultCategory?.fields.defaultUnit || "件",
     specification: preset?.specification || "",
     purchasedAt: preset?.productId && !preset.unitPrice ? "" : today,
+    productionDate: "",
+    shelfLifeValue: "",
+    shelfLifeUnit: "month",
     expirationDate: "",
     unitPrice: preset?.unitPrice || "",
     channel: preset?.channel || "",
@@ -1047,11 +1053,14 @@ function openPhotoIntake(intakeId = "") {
   photoIntakeOpen.value = true;
 }
 
-function switchToPhotoIntake() {
+function switchToPhotoIntake(automaticExpiry: boolean) {
   if (submitting.value) return;
   intakeOpen.value = false;
   openPhotoIntake();
-  photoPreset.value=JSON.parse(JSON.stringify(intakeForm.value));
+  photoPreset.value = {
+    ...JSON.parse(JSON.stringify(intakeForm.value)),
+    expirySource: automaticExpiry ? "auto" : "manual"
+  };
 }
 
 function closePhotoIntake() {
@@ -1105,7 +1114,7 @@ async function submitIntake(another = false) {
   try {
     const {stockQuantity, stockUnit, separateBatch, targetBatchId, ...values} = form;
     const result = await request<{batchId:string;productId:string;merged?:boolean}>("inventory/intakes", {
-      method: "POST", body: JSON.stringify({...values, familyId, ...(form.productId ? {
+      method: "POST", body: JSON.stringify({...values, shelfLifeUnit: values.shelfLifeValue ? values.shelfLifeUnit : null, familyId, ...(form.productId ? {
         targetBatchId, restockMode: separateBatch ? "separate" : "auto",
         updateThreshold: String(form.lowStockThreshold) !== originalThreshold
       } : {})})
@@ -1696,6 +1705,9 @@ watch(
     if(selectedCategory.value.key==='medicine')intakeForm.value.trackingMode='stock';
     intakeForm.value.unit = selectedCategory.value.fields.defaultUnit;
     if (!selectedCategory.value.fields.expirationEnabled) {
+      intakeForm.value.productionDate = "";
+      intakeForm.value.shelfLifeValue = "";
+      intakeForm.value.shelfLifeUnit = "month";
       intakeForm.value.expirationDate = "";
     }
   }

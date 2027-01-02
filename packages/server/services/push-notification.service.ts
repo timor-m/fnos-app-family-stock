@@ -1,3 +1,5 @@
+import {qqSummary,readQQDestination,sendQQDigest} from "./qqbot-delivery.ts";
+import {saveQQSession,testSavedQQ} from "./qqbot-probe.service.ts";
 import {pushGroupRows} from "./replenishment.service";
 import { isProvider, postProvider, resolveProviderKey, type ProviderInput, type ProviderKeys } from "./push-provider";
 import {locationPathSql} from './location-tree.service';
@@ -27,6 +29,7 @@ export type { PushChannel, PushDigest, PushSchedule };
 export type PushSettingsView = {
   enabled: boolean;
   channel: PushChannel;
+  qqbot: ReturnType<typeof qqSummary>;
   serverchanConfigured: boolean;
   pushplusConfigured: boolean;
   webhookConfigured: boolean;
@@ -50,6 +53,7 @@ export type PushSettingsView = {
 type StoredPushSettings = {
   enabled?: boolean;
   channel?: PushChannel;
+  qqbotEncrypted?:string;
   providerKeys?: ProviderKeys;
   webhookUrlEncrypted?: string;
   ntfyServerUrl?: string;
@@ -69,7 +73,7 @@ type StoredPushSettings = {
 };
 
 const settingKey = "push_notification_settings";
-const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook", "ntfy", "serverchan", "pushplus"]);
+const validChannels = new Set<PushChannel>(["wecom", "feishu", "dingtalk", "bark", "webhook", "ntfy", "serverchan", "pushplus","qqbot"]);
 const validSchedules = new Set<PushSchedule>(["weekly", "daily"]);
 
 function parseStoredSettings(): StoredPushSettings {
@@ -167,6 +171,7 @@ export function getPushSettings(): PushSettingsView {
   return {
     enabled: Boolean(stored.enabled),
     channel: normalizeChannel(stored.channel),
+    qqbot:qqSummary(stored.qqbotEncrypted),
     serverchanConfigured: Boolean(stored.providerKeys?.serverchan),
     pushplusConfigured: Boolean(stored.providerKeys?.pushplus),
     webhookConfigured: Boolean(decryptedUrl),
@@ -188,7 +193,12 @@ export function getPushSettings(): PushSettingsView {
   };
 }
 
-export function updatePushSettings(body: Record<string, unknown>): PushSettingsView {
+export function testStoredQQ(owner:string,stage:unknown) {
+  return testSavedQQ(owner,readQQDestination(parseStoredSettings().qqbotEncrypted),stage);
+}
+
+export function updatePushSettings(body: Record<string, unknown>,owner=""): PushSettingsView {
+  if (digestSending) throw createError({statusCode:409,statusMessage:"正在推送，请稍后再保存"});
   const current = parseStoredSettings();
   const next: StoredPushSettings = {
     ...current,
@@ -210,7 +220,21 @@ export function updatePushSettings(body: Record<string, unknown>): PushSettingsV
     next.webhookUrlEncrypted = encryptAiSecret(validated);
   }
 
-  if (next.channel && isProvider(next.channel)) {
+  if (next.channel==="qqbot") {
+    if(body.clearQQ===true) {
+      next.qqbotEncrypted="";
+      next.enabled=false;
+    } else {
+      if(body.qqSession!==undefined) next.qqbotEncrypted=saveQQSession(owner,body.qqSession);
+      readQQDestination(next.qqbotEncrypted);
+    }
+    if(current.channel!=="qqbot" || current.qqbotEncrypted!==next.qqbotEncrypted){
+      // Keep the delivery period across reauthorization to avoid a second scheduled digest.
+      next.lastStatus="idle";
+      next.lastSentAt=null;
+      next.lastMessage=null;
+    }
+  } else if (next.channel && isProvider(next.channel)) {
     const key = resolveProviderKey(next.channel, current.providerKeys, body);
     if (next.enabled && !key) throw createError({statusCode:400,statusMessage:"启用推送前请填写渠道密钥"});
     if (body.clearProviderKey === true || (typeof body.providerKey === "string" && body.providerKey.trim())) {
@@ -380,6 +404,7 @@ async function postPushMessage(channel: PushChannel, destination: string, digest
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
+    if(channel==="qqbot")return await sendQQDigest(destination,digest);
     if (isProvider(channel)) return await postProvider(channel, destination, digest, controller.signal);
     const response = await fetch(destination, {
       method: "POST",
@@ -415,6 +440,11 @@ export async function testPushNotification(override?: ProviderInput & {
 }) {
   const stored = parseStoredSettings();
   const channel = normalizeChannel(override?.channel ?? stored.channel);
+  if(channel==="qqbot"){
+    const result=await testStoredQQ("saved","immediate");
+    if(result.reason)throw createError({statusCode:400,statusMessage:result.reason});
+    return {ok:true,channel,title:result.result};
+  }
   const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored, override) : undefined;
   const destination = isProvider(channel) ? resolveProviderKey(channel, stored.providerKeys, override) :
     ntfy ? ntfy.serverUrl : typeof override?.webhookUrl === "string" && override.webhookUrl.trim()
@@ -460,9 +490,10 @@ async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string
   const stored = parseStoredSettings();
   const channel = normalizeChannel(stored.channel);
   const ntfy = channel === 'ntfy' ? resolveNtfySettings(stored) : undefined;
-  const destination = isProvider(channel) ? resolveProviderKey(channel, stored.providerKeys)
+  const destination = channel==="qqbot" ? stored.qqbotEncrypted : isProvider(channel) ? resolveProviderKey(channel, stored.providerKeys)
     : ntfy ? ntfy.serverUrl : decryptWebhookUrl(stored.webhookUrlEncrypted);
   if (!destination) {
+    if(channel==="qqbot")throw createError({statusCode:400,statusMessage:"请先保存 QQ 机器人配置"});
     if (isProvider(channel)) throw createError({statusCode:400,statusMessage:"请先保存渠道密钥"});
     throw createError({ statusCode: 400, statusMessage: "尚未配置推送 Webhook 地址" });
   }
@@ -502,6 +533,7 @@ async function sendPushDigest(options: { scheduled?: boolean; periodKey?: string
     saveStoredSettings({
       ...stored,
       lastSentAt: new Date().toISOString(),
+      ...(channel==="qqbot" && options.periodKey ? {lastPeriodKey:options.periodKey}:{}),
       lastStatus: "failed",
       lastMessage: message.slice(0, 200)
     });
@@ -542,7 +574,7 @@ class PushNotificationRunner {
     try {
       const stored = parseStoredSettings();
       const channel = normalizeChannel(stored.channel);
-      const configured = isProvider(channel) ? stored.providerKeys?.[channel]
+      const configured = channel==="qqbot" ? stored.qqbotEncrypted : isProvider(channel) ? stored.providerKeys?.[channel]
         : channel === 'ntfy' ? stored.ntfyServerUrl && stored.ntfyTopic : stored.webhookUrlEncrypted;
       if (!stored.enabled || !configured) return;
       const schedule = normalizeSchedule(stored.schedule);
